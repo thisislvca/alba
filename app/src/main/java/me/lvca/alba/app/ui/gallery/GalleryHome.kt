@@ -772,7 +772,8 @@ internal fun GalleryHome(
     }
     if (sheet == GallerySheet.SharedInvitations) SharedInvitations(actions, dismiss = { sheet = null }, demo = session.accountState == ICloudAccountState.Demo)
     if (sheet == GallerySheet.SharedActivity && collection?.shared?.generation == SharedAlbumGeneration.MODERN) SharedAlbumActivity(collection, gallery.catalogItems, actions, actions::requestPreview, open = { sheet = null; actions.openMedia(it) }, dismiss = { sheet = null })
-    if (sheet == GallerySheet.SharedManage && collection?.shared != null) SharedAlbumControls(collection, actions) { sheet = null }
+    if (sheet == GallerySheet.SharedManage && collection?.shared != null) SharedAlbumControls(collection, actions, dismiss = { sheet = null },
+        preview = summaries[collection.id], retry = previewRetryVersion, requestPreview = actions::requestPreview)
     if (sheet == GallerySheet.SharedInfo && collection?.shared != null) SharedAlbumDetails(collection) { sheet = null }
     when (val current = sheet) {
         GallerySheet.CreateSharedAlbum -> CreateSharedAlbumDialog(dismiss = { sheet = null }) { name, generation ->

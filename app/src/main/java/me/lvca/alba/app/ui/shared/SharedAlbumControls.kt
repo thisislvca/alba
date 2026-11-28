@@ -4,37 +4,70 @@ import android.content.Intent
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.lvca.alba.app.R
 import me.lvca.alba.app.ui.SharedActions
+import me.lvca.alba.app.ui.collections.AlbumNameDialog
+import me.lvca.alba.app.ui.collections.CollectionPreview
+import me.lvca.alba.app.ui.collections.CoverImage
+import me.lvca.alba.app.ui.designsystem.AccountAvatar
 import me.lvca.alba.app.ui.designsystem.AlbaBottomSheet
 import me.lvca.alba.app.ui.designsystem.AlbaCard
+import me.lvca.alba.app.ui.designsystem.AlbaCover
+import me.lvca.alba.app.ui.designsystem.AlbaIcons
+import me.lvca.alba.app.ui.designsystem.AlbaListDefaults
+import me.lvca.alba.app.ui.designsystem.AlbaListGroup
+import me.lvca.alba.app.ui.designsystem.AlbaListItem
+import me.lvca.alba.app.ui.designsystem.AlbaListRow
 import me.lvca.alba.app.ui.designsystem.AlbaLoadState
+import me.lvca.alba.app.ui.designsystem.AlbaMenu
+import me.lvca.alba.app.ui.designsystem.AlbaMenuDivider
+import me.lvca.alba.app.ui.designsystem.AlbaMenuItem
 import me.lvca.alba.app.ui.designsystem.AlbaSheetBody
+import me.lvca.alba.app.ui.designsystem.AlbaSwitchRow
+import me.lvca.alba.app.ui.designsystem.LocalAccountIdentity
+import me.lvca.alba.app.ui.designsystem.MonogramAvatar
 import me.lvca.alba.app.ui.designsystem.attempt
 import me.lvca.alba.app.ui.designsystem.rememberLoadable
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
+import me.lvca.alba.app.ui.itemCount
 import me.lvca.alba.app.ui.timestampLabel
+import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 import me.lvca.alba.engine.model.*
 import me.lvca.alba.protocol.fixture.isDemoSharedId
 
@@ -47,13 +80,27 @@ internal fun sharedRole(role: SharedAlbumRole): String = stringResource(when (ro
     SharedAlbumRole.VIEWER -> R.string.shared_person_viewer
 })
 
+/**
+ * Manage shared album, laid out to be scanned rather than read: the album at a glance (its name, counts and photos),
+ * sharing its link as the one prominent action, the people in it as avatars, its settings as switches, and leaving or
+ * deleting it set apart at the end. Each person's own changes (role, removal, blocking) sit in their row's menu.
+ * [preview] is the cover and photo count the gallery already has; [requestPreview] fetches a missing cover.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SharedAlbumControls(album: GalleryCollection, actions: SharedActions, dismiss: () -> Unit) {
+internal fun SharedAlbumControls(
+    album: GalleryCollection,
+    actions: SharedActions,
+    dismiss: () -> Unit,
+    preview: CollectionPreview? = null,
+    retry: Int = 0,
+    requestPreview: (String) -> Unit = {},
+) {
     val management = rememberLoadable<SharedAlbumManagement?>(album.id, initial = null) { actions.sharedManagement(album.id) }
     val data = management.value
     var busy by remember { mutableStateOf(false) }
-    var name by rememberSaveable(album.id) { mutableStateOf(album.name) }
+    var renaming by rememberSaveable(album.id) { mutableStateOf(false) }
+    var inviting by rememberSaveable(album.id) { mutableStateOf(false) }
     var email by rememberSaveable(album.id) { mutableStateOf("") }
     var contactFailed by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<SharedCommand?>(null) }
@@ -65,64 +112,48 @@ internal fun SharedAlbumControls(album: GalleryCollection, actions: SharedAction
         runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, album.name).putExtra(Intent.EXTRA_TEXT, link), shareTitle)) }
     }
-    // The contacts app returns one email row and grants read access to it alone: no contacts permission is needed.
-    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-        val picked = runCatching {
-            context.contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull()
-        contactFailed = picked.isNullOrBlank()
-        if (!picked.isNullOrBlank()) email = picked.trim()
+    val contactPicker = rememberContactEmailPicker { picked ->
+        contactFailed = picked == null
+        if (picked != null) email = picked
     }
+    val shown = data?.album ?: album
+    val canManage = (shown.shared ?: album.shared)?.canManage == true
     AlbaBottomSheet(onDismissRequest = { if (!busy) dismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("shared-management")) {
-        AlbaSheetBody(stringResource(R.string.shared_manage), dismiss, subtitle = album.name, dismissEnabled = !busy) {
-            if (isDemoSharedId(album.id)) Text(stringResource(R.string.demo_shared_notice))
+        AlbaSheetBody(heading = {
+            SharedAlbumHeader(shown, preview, data?.participants?.size, retry, requestPreview, dismiss, enabled = !busy,
+                rename = if (canManage) ({ renaming = true }) else null)
+        }, spacing = AlbaSpacing.xl) {
+            if (isDemoSharedId(album.id)) Text(stringResource(R.string.demo_shared_notice), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             AlbaLoadState(busy || management.loading, management.failed, stringResource(R.string.shared_action_failed),
                 onReload = management::reload, reloadEnabled = !busy)
             data?.let { state ->
                 val info = requireNotNull(state.album.shared)
-                val modern = info.generation == SharedAlbumGeneration.MODERN
-                Text(sharedRole(info.role))
-                if (info.canManage) {
-                    OutlinedTextField(name, { name = it.take(255) }, label = { Text(stringResource(R.string.album_name)) }, enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { pending = SharedCommand(SharedAction.RENAME, value = name.trim()) }, enabled = !busy && name.isNotBlank() && name != state.album.name) { Text(stringResource(R.string.rename_album)) }
-                }
+                state.publicUrl?.let { SharedLinkActions(it, busy, ::shareLink) }
 
-                SectionTitle(stringResource(R.string.shared_people), "shared-section-people")
-                if (info.canManage) SharedInviteCard(email, { email = it; contactFailed = false }, contactFailed, busy,
-                    invite = { pending = SharedCommand(SharedAction.INVITE, value = email.trim()) }) {
-                    contactFailed = false
-                    runCatching { contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Email.CONTENT_URI)) }
-                        .onFailure { contactFailed = true }
-                }
-                SharedPeople(state, busy) { pending = it }
-                SharedLinks(state, busy, ::shareLink) { pending = it }
-
-                SectionTitle(stringResource(R.string.shared_section_settings), "shared-section-settings")
-                if (info.canManage) {
-                    if (!modern) {
-                        SharedToggle(stringResource(R.string.shared_allow_posts), state.allowContributions, !busy) { pending = SharedCommand(SharedAction.CONTRIBUTIONS, enabled = it) }
-                    } else {
-                        SharedToggle(stringResource(R.string.shared_access_requests), state.allowAccessRequests, !busy) { pending = SharedCommand(SharedAction.ACCESS_REQUESTS, enabled = it) }
-                        SharedToggle(stringResource(R.string.shared_temporary), state.temporary, !busy) { pending = SharedCommand(SharedAction.TEMPORARY, enabled = it) }
+                SharedPeople(state, busy, change = { pending = it }, invite = if (!info.canManage) null else ({
+                    SharedInviteSegment(inviting, { inviting = !inviting }, email, { email = it; contactFailed = false }, contactFailed, busy,
+                        invite = { pending = SharedCommand(SharedAction.INVITE, value = email.trim()) }) {
+                        contactFailed = false
+                        runCatching { contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Email.CONTENT_URI)) }
+                            .onFailure { contactFailed = true }
                     }
-                }
-                SharedNotificationsToggle(actions)
+                }))
+                SharedLinkSettings(state, busy, ::shareLink) { pending = it }
 
-                HorizontalDivider()
-                if (info.role == SharedAlbumRole.OWNER) {
-                    OutlinedButton(onClick = { pending = SharedCommand(SharedAction.DELETE_ALBUM) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.shared_delete_album), color = MaterialTheme.colorScheme.error) }
-                } else {
-                    OutlinedButton(onClick = { pending = SharedCommand(SharedAction.LEAVE) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.shared_leave)) }
-                }
+                SharedSettings(state, busy, actions) { pending = it }
+                // Leaving or deleting is set apart from everything else, in the error colour.
+                val owner = info.role == SharedAlbumRole.OWNER
+                SharedLeaveRow(owner, busy) { pending = SharedCommand(if (owner) SharedAction.DELETE_ALBUM else SharedAction.LEAVE) }
             }
         }
     }
+    if (renaming) AlbumNameDialog(stringResource(R.string.rename_album), shown.name, dismiss = { renaming = false }) { name ->
+        renaming = false
+        if (name != shown.name) pending = SharedCommand(SharedAction.RENAME, value = name)
+    }
     pending?.let { command -> SharedChangeConfirmation(command,
-        target = data?.participants?.firstOrNull { it.id == command.subject }?.name
-            ?: data?.requests?.firstOrNull { it.id == command.subject }?.name
-            ?: data?.blocked?.firstOrNull { it.id == command.subject }?.name,
+        target = data?.personName(command.subject),
         cancel = { pending = null }) {
         focus.clearFocus(); pending = null; busy = true; management.failed = false
         scope.launch {
@@ -130,153 +161,319 @@ internal fun SharedAlbumControls(album: GalleryCollection, actions: SharedAction
                 management.failed = !attempt {
                     actions.changeSharedAlbum(album.id, command)
                     if (command.action in setOf(SharedAction.DELETE_ALBUM, SharedAction.LEAVE)) dismiss()
-                    else { email = ""; management.reload() }
+                    else {
+                        if (command.action == SharedAction.INVITE) { email = ""; inviting = false }
+                        management.reload()
+                    }
                 }
             } finally { busy = false }
         }
     } }
 }
 
+/** The name of the participant, requester or declined person with [id], for confirmations. */
+private fun SharedAlbumManagement.personName(id: String): String? = participants.firstOrNull { it.id == id }?.name
+    ?: requests.firstOrNull { it.id == id }?.name ?: blocked.firstOrNull { it.id == id }?.name
+
+/**
+ * Picks an email address from the contacts app, which returns one email row and grants read access to it alone: no
+ * contacts permission is needed. [picked] gets the address, or null when the contact has none.
+ */
 @Composable
-private fun SectionTitle(title: String, tag: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = AlbaSpacing.sm).testTag(tag))
+private fun rememberContactEmailPicker(picked: (String?) -> Unit) = LocalContext.current.let { context ->
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        picked(runCatching {
+            context.contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()?.trim()?.takeIf { it.isNotBlank() })
+    }
 }
 
-/** The invitation form: an email address typed in or picked from contacts. */
+/** The album's own switches, for a manager, and the activity notifications that apply to every shared album. */
 @Composable
-private fun SharedInviteCard(email: String, changeEmail: (String) -> Unit, contactFailed: Boolean, busy: Boolean, invite: () -> Unit, pickContact: () -> Unit) {
-    AlbaCard {
-        Column(Modifier.padding(AlbaSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(email, changeEmail, label = { Text(stringResource(R.string.shared_invite_email)) }, enabled = !busy, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth().testTag("shared-invite-email"))
-            if (contactFailed) {
-                Text(stringResource(R.string.shared_contact_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+private fun SharedSettings(state: SharedAlbumManagement, busy: Boolean, actions: SharedActions, change: (SharedCommand) -> Unit) {
+    val info = requireNotNull(state.album.shared)
+    AlbaListGroup(Modifier.testTag("shared-section-settings"), title = stringResource(R.string.shared_section_settings)) {
+        if (info.canManage && info.generation == SharedAlbumGeneration.LEGACY) {
+            AlbaSwitchRow(stringResource(R.string.shared_allow_posts), state.allowContributions,
+                { change(SharedCommand(SharedAction.CONTRIBUTIONS, enabled = it)) }, enabled = !busy)
+        } else if (info.canManage) {
+            AlbaSwitchRow(stringResource(R.string.shared_access_requests), state.allowAccessRequests,
+                { change(SharedCommand(SharedAction.ACCESS_REQUESTS, enabled = it)) }, enabled = !busy)
+            AlbaSwitchRow(stringResource(R.string.shared_temporary), state.temporary,
+                { change(SharedCommand(SharedAction.TEMPORARY, enabled = it)) }, enabled = !busy)
+        }
+        SharedNotificationsToggle(actions)
+    }
+}
+
+/** Deleting the album (its owner) or leaving it (anyone else), on its own at the end in the error colour. */
+@Composable
+private fun SharedLeaveRow(owner: Boolean, busy: Boolean, click: () -> Unit) {
+    AlbaListGroup(Modifier.padding(top = AlbaSpacing.sm)) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
+            AlbaListRow(stringResource(if (owner) R.string.shared_delete_album else R.string.shared_leave), onClick = click,
+                modifier = Modifier.alpha(if (busy) DISABLED_ALPHA else 1f).testTag(if (owner) "shared-delete-album" else "shared-leave"),
+                enabled = !busy, leading = { Icon(if (owner) AlbaIcons.DeleteOutline else AlbaIcons.ExitToApp, null) })
+        }
+    }
+}
+
+/**
+ * The album at a glance: its name and how many photos and people it has, with rename and close, over a strip of its
+ * first photos (the cover first). An album with no photos yet has no strip.
+ */
+@Composable
+private fun SharedAlbumHeader(album: GalleryCollection, preview: CollectionPreview?, people: Int?, retry: Int,
+    requestPreview: (String) -> Unit, dismiss: () -> Unit, enabled: Boolean, rename: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().padding(top = AlbaSpacing.sm).testTag("shared-header"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.lg)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xxs)) {
+                Text(album.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() })
+                val counts = listOfNotNull(preview?.let { itemCount(it.count) },
+                    people?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.shared_participants, it, it) })
+                val line = if (counts.size == 2) stringResource(R.string.label_with_detail, counts[0], counts[1]) else counts.firstOrNull()
+                line?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("shared-header-counts")) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = invite, enabled = !busy && email.contains('@')) { Text(stringResource(R.string.shared_invite)) }
-                TextButton(onClick = pickContact, enabled = !busy, modifier = Modifier.testTag("shared-add-from-contacts")) {
-                    Text(stringResource(R.string.shared_add_people))
+            rename?.let {
+                IconButton(onClick = it, enabled = enabled, modifier = Modifier.testTag("shared-rename")) {
+                    Icon(AlbaIcons.Edit, stringResource(R.string.rename_album), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+            IconButton(onClick = dismiss, enabled = enabled) {
+                Icon(AlbaIcons.Close, stringResource(R.string.close_surface), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        val media = preview?.media.orEmpty().let { items ->
+            val cover = items.firstOrNull { it.id == album.coverMediaId }
+            (listOfNotNull(cover) + items.filter { it.id != cover?.id }).take(MOSAIC_TILES)
+        }
+        if (media.isNotEmpty()) AlbaCover(Modifier.fillMaxWidth().height(MosaicHeight).testTag("shared-header-mosaic")) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(MosaicGap)) {
+                media.forEach { CoverImage(it, retry, requestPreview, Modifier.weight(1f).fillMaxHeight()) }
             }
         }
     }
 }
 
-/** Access requests, participants with their roles, and blocked people. */
+/** Sharing the album's link: the sheet's one prominent action, with copying beside it. */
 @Composable
-private fun SharedPeople(state: SharedAlbumManagement, busy: Boolean, change: (SharedCommand) -> Unit) {
+private fun SharedLinkActions(url: String, busy: Boolean, share: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(COPIED_MILLIS); copied = false } }
+    val fade = if (reduceGalleryMotion()) snap<Float>() else tween<Float>(ICON_FADE_MILLIS)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = { share(url) }, enabled = !busy, contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+            modifier = Modifier.weight(1f).heightIn(min = ActionHeight).testTag("shared-share-link")) {
+            Icon(AlbaIcons.Share, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.shared_share_link))
+        }
+        FilledTonalIconButton(onClick = { clipboard.setText(AnnotatedString(url)); copied = true }, enabled = !busy,
+            modifier = Modifier.size(ActionHeight).testTag("shared-copy-link")) {
+            // A check confirms the copy for a moment, then the copy glyph returns.
+            Crossfade(copied, animationSpec = fade, label = "copied") { done ->
+                Icon(if (done) AlbaIcons.Check else AlbaIcons.ContentCopy, stringResource(R.string.shared_copy_link))
+            }
+        }
+    }
+}
+
+/** The invite row, which opens the invitation form under it: an email address typed in or picked from contacts. */
+@Composable
+private fun SharedInviteSegment(open: Boolean, toggle: () -> Unit, email: String, changeEmail: (String) -> Unit, contactFailed: Boolean,
+    busy: Boolean, invite: () -> Unit, pickContact: () -> Unit) {
+    AlbaListRow(stringResource(R.string.shared_invite_people), onClick = toggle, modifier = Modifier.testTag("shared-invite"), enabled = !busy,
+        leading = {
+            Surface(Modifier.size(AvatarSize), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                Box(contentAlignment = Alignment.Center) { Icon(AlbaIcons.Add, null) }
+            }
+        })
+    // The form unfolds from its row on a critically damped spring; under reduced motion it only fades.
+    val reduce = reduceGalleryMotion()
+    val unfold = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, IntSize.VisibilityThreshold)
+    AnimatedVisibility(open,
+        enter = if (reduce) fadeIn() else fadeIn() + expandVertically(unfold, expandFrom = Alignment.Top),
+        exit = if (reduce) fadeOut() else fadeOut() + shrinkVertically(unfold, shrinkTowards = Alignment.Top)) {
+        AlbaListItem {
+            OutlinedTextField(email, changeEmail, label = { Text(stringResource(R.string.shared_invite_email)) }, enabled = !busy, singleLine = true,
+                isError = contactFailed, supportingText = if (contactFailed) ({ Text(stringResource(R.string.shared_contact_failed)) }) else null,
+                trailingIcon = {
+                    IconButton(onClick = pickContact, enabled = !busy, modifier = Modifier.testTag("shared-add-from-contacts")) {
+                        Icon(AlbaIcons.Person, stringResource(R.string.shared_add_people))
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth().testTag("shared-invite-email"))
+            Button(onClick = invite, enabled = !busy && email.contains('@'), modifier = Modifier.align(Alignment.End).testTag("shared-invite-send")) {
+                Text(stringResource(R.string.shared_invite))
+            }
+        }
+    }
+}
+
+/** Access requests, the participants as avatars with names, and declined people. */
+@Composable
+private fun SharedPeople(state: SharedAlbumManagement, busy: Boolean, change: (SharedCommand) -> Unit, invite: (@Composable () -> Unit)?) {
     val info = requireNotNull(state.album.shared)
     val modern = info.generation == SharedAlbumGeneration.MODERN
-    if (state.participants.isEmpty()) Text(stringResource(R.string.shared_no_people))
-    if (info.canManage) state.requests.forEach { request ->
-        Text(request.name)
-        Row {
-            TextButton(onClick = { change(SharedCommand(SharedAction.APPROVE_REQUEST, request.id)) }, enabled = !busy) {
-                Text(stringResource(R.string.shared_approve))
-            }
-            TextButton(onClick = { change(SharedCommand(SharedAction.DENY_REQUEST, request.id)) }, enabled = !busy) {
-                Text(stringResource(R.string.shared_deny))
-            }
-        }
-    }
-    state.participants.forEach { p ->
-        AlbaCard {
-            Column(Modifier.fillMaxWidth().padding(AlbaSpacing.lg)) {
-                Text(p.name, style = MaterialTheme.typography.titleSmall)
-                Text(if (p.pending) stringResource(R.string.label_with_detail, sharedRole(p.role), stringResource(R.string.shared_invited)) else sharedRole(p.role),
-                    style = MaterialTheme.typography.bodySmall)
-                if (info.canManage && p.role != SharedAlbumRole.OWNER && !p.isCurrentUser) {
-                    if (modern) FlowRow {
-                        listOf("contributor" to SharedAlbumRole.CONTRIBUTOR, "commenter" to SharedAlbumRole.COMMENTER, "manager" to SharedAlbumRole.MANAGER)
-                            .forEach { (wire, role) ->
-                                TextButton(onClick = { change(SharedCommand(SharedAction.ROLE, p.id, wire)) }, enabled = !busy && p.role != role) {
-                                    Text(sharedRole(role))
-                                }
-                            }
-                    }
-                    FlowRow {
-                        TextButton(onClick = { change(SharedCommand(SharedAction.REMOVE_PARTICIPANT, p.id)) }, enabled = !busy) {
-                            Text(stringResource(R.string.shared_remove_person))
+    AlbaListGroup(Modifier.testTag("shared-section-people"), title = stringResource(R.string.shared_people)) {
+        invite?.invoke()
+        if (info.canManage) state.requests.forEach { request ->
+            AlbaListRow(request.name, onClick = null, modifier = Modifier.testTag("shared-request-${request.id}"),
+                subtitle = stringResource(R.string.shared_request_detail), leading = { MonogramAvatar(request.name, AvatarSize) },
+                contentPadding = PersonRowPadding, trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {
+                        IconButton(onClick = { change(SharedCommand(SharedAction.DENY_REQUEST, request.id)) }, enabled = !busy,
+                            modifier = Modifier.testTag("shared-deny-${request.id}")) {
+                            Icon(AlbaIcons.Close, stringResource(R.string.shared_deny))
                         }
-                        // Blocking needs an Apple identity, so it is offered once the person has joined.
-                        if (modern && !p.pending) TextButton(onClick = { change(SharedCommand(SharedAction.BLOCK, p.id)) }, enabled = !busy,
-                            modifier = Modifier.testTag("shared-block-${p.id}")) {
-                            Text(stringResource(R.string.shared_block), color = MaterialTheme.colorScheme.error)
+                        FilledTonalIconButton(onClick = { change(SharedCommand(SharedAction.APPROVE_REQUEST, request.id)) }, enabled = !busy,
+                            modifier = Modifier.testTag("shared-approve-${request.id}")) {
+                            Icon(AlbaIcons.Check, stringResource(R.string.shared_approve))
                         }
                     }
-                }
-            }
+                })
+        }
+        state.participants.forEach { person -> SharedPersonRow(person, info.canManage, modern, busy, change) }
+        if (state.participants.isEmpty() && (!info.canManage || state.requests.isEmpty())) AlbaListItem {
+            Text(stringResource(R.string.shared_no_people), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (info.canManage && state.blocked.isNotEmpty()) {
-        Text(stringResource(R.string.shared_blocked), style = MaterialTheme.typography.titleSmall)
+    if (info.canManage && state.blocked.isNotEmpty()) AlbaListGroup(title = stringResource(R.string.shared_blocked)) {
         state.blocked.forEach { person ->
-            Text(person.name)
-            TextButton(onClick = { change(SharedCommand(SharedAction.UNBLOCK, person.id)) }, enabled = !busy) { Text(stringResource(R.string.shared_unblock)) }
+            AlbaListRow(person.name, onClick = null, leading = { MonogramAvatar(person.name, AvatarSize, Modifier.alpha(PENDING_ALPHA)) },
+                contentPadding = PersonRowPadding, trailing = {
+                    TextButton(onClick = { change(SharedCommand(SharedAction.UNBLOCK, person.id)) }, enabled = !busy) {
+                        Text(stringResource(R.string.shared_unblock))
+                    }
+                })
         }
     }
 }
 
-/** The public link and one-time invitation links, each shareable through Android's share sheet or copyable. */
+/**
+ * One person: their avatar and name, with a short line only when it says something (You, a role other than the usual
+ * contributor, a pending invitation). A manager changes someone's role, removes or blocks them from the row's menu.
+ */
 @Composable
-private fun SharedLinks(state: SharedAlbumManagement, busy: Boolean, share: (String) -> Unit, change: (SharedCommand) -> Unit) {
-    val info = requireNotNull(state.album.shared)
-    val clipboard = LocalClipboardManager.current
-    if (!info.canManage && state.publicUrl == null) return
-    SectionTitle(stringResource(R.string.shared_section_link), "shared-section-link")
-    if (info.canManage) SharedToggle(stringResource(R.string.shared_public), state.publicAccess, !busy) {
-        change(SharedCommand(SharedAction.PUBLIC_ACCESS, enabled = it))
-    }
-    state.publicUrl?.let { url ->
-        Row(horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
-            Button(onClick = { share(url) }, enabled = !busy, modifier = Modifier.testTag("shared-share-link")) {
-                Text(stringResource(R.string.shared_share_link))
+private fun SharedPersonRow(person: SharedParticipant, canManage: Boolean, modern: Boolean, busy: Boolean, change: (SharedCommand) -> Unit) {
+    val details = listOfNotNull(
+        stringResource(R.string.shared_you).takeIf { person.isCurrentUser },
+        sharedRole(person.role).takeIf { person.role != SharedAlbumRole.CONTRIBUTOR },
+        stringResource(R.string.shared_invited).takeIf { person.pending },
+    )
+    var detail: String? = details.firstOrNull()
+    details.drop(1).forEach { next -> detail = stringResource(R.string.label_with_detail, detail.orEmpty(), next) }
+    val manageable = canManage && person.role != SharedAlbumRole.OWNER && !person.isCurrentUser
+    AlbaListRow(person.name, onClick = null, modifier = Modifier.testTag("shared-person-${person.id}"), subtitle = detail,
+        contentPadding = if (manageable) ActionRowPadding else PersonRowPadding,
+        leading = {
+            val faded = Modifier.alpha(if (person.pending) PENDING_ALPHA else 1f)
+            if (person.isCurrentUser) {
+                val account = LocalAccountIdentity.current
+                AccountAvatar(account.photo, account.name ?: person.name, AvatarSize, faded)
+            } else MonogramAvatar(person.name, AvatarSize, faded)
+        },
+        trailing = if (!manageable) null else ({ SharedPersonMenu(person, modern, busy, change) }))
+}
+
+@Composable
+private fun SharedPersonMenu(person: SharedParticipant, modern: Boolean, busy: Boolean, change: (SharedCommand) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.testTag("shared-person-menu-${person.id}")) {
+            Icon(AlbaIcons.MoreVert, stringResource(R.string.shared_person_options, person.name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AlbaMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (modern) {
+                listOf("contributor" to SharedAlbumRole.CONTRIBUTOR, "commenter" to SharedAlbumRole.COMMENTER, "manager" to SharedAlbumRole.MANAGER)
+                    .forEach { (wire, role) ->
+                        val current = person.role == role
+                        AlbaMenuItem(sharedRole(role), onClick = { open = false; change(SharedCommand(SharedAction.ROLE, person.id, wire)) },
+                            enabled = !current, trailingIcon = if (current) ({ Icon(AlbaIcons.Check, null) }) else null)
+                    }
+                AlbaMenuDivider()
             }
-            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(url)) }, enabled = !busy) { Text(stringResource(R.string.shared_copy_link)) }
+            AlbaMenuItem(stringResource(R.string.shared_remove_person),
+                onClick = { open = false; change(SharedCommand(SharedAction.REMOVE_PARTICIPANT, person.id)) },
+                modifier = Modifier.testTag("shared-remove-${person.id}"))
+            // Blocking needs an Apple identity, so it is offered once the person has joined.
+            if (modern && !person.pending) AlbaMenuItem(stringResource(R.string.shared_block),
+                onClick = { open = false; change(SharedCommand(SharedAction.BLOCK, person.id)) }, modifier = Modifier.testTag("shared-block-${person.id}"))
         }
-    }
-    if (!info.canManage || info.generation != SharedAlbumGeneration.MODERN || state.publicAccess) return
-    OutlinedButton(onClick = { change(SharedCommand(SharedAction.CREATE_INVITE_LINK)) }, enabled = !busy) { Text(stringResource(R.string.shared_create_link)) }
-    state.invitationLinks.forEachIndexed { index, link ->
-        FlowRow {
-            TextButton(onClick = { share(link) }, enabled = !busy) { Text(stringResource(R.string.shared_share_invite_link, index + 1)) }
-            TextButton(onClick = { clipboard.setText(AnnotatedString(link)) }, enabled = !busy) { Text(stringResource(R.string.shared_copy_invite_link, index + 1)) }
-        }
-    }
-    if (state.invitationLinks.isNotEmpty()) TextButton(onClick = { change(SharedCommand(SharedAction.REVOKE_INVITE_LINKS)) }, enabled = !busy) {
-        Text(stringResource(R.string.shared_revoke_links))
     }
 }
 
-/** The switch for Shared Album activity notifications, which applies to every shared album. */
+/** A manager's link settings: whether anyone with the link can open the album, and one-time invitation links. */
+@Composable
+private fun SharedLinkSettings(state: SharedAlbumManagement, busy: Boolean, share: (String) -> Unit, change: (SharedCommand) -> Unit) {
+    val info = requireNotNull(state.album.shared)
+    if (!info.canManage) return
+    val clipboard = LocalClipboardManager.current
+    AlbaListGroup(Modifier.testTag("shared-section-link"), title = stringResource(R.string.shared_section_link)) {
+        AlbaSwitchRow(stringResource(R.string.shared_public), state.publicAccess, { change(SharedCommand(SharedAction.PUBLIC_ACCESS, enabled = it)) },
+            enabled = !busy)
+        if (info.generation != SharedAlbumGeneration.MODERN || state.publicAccess) return@AlbaListGroup
+        state.invitationLinks.forEachIndexed { index, link ->
+            AlbaListRow(stringResource(R.string.shared_share_invite_link, index + 1), onClick = { share(link) }, enabled = !busy,
+                leading = { Icon(AlbaIcons.Share, null) }, contentPadding = ActionRowPadding, trailing = {
+                    IconButton(onClick = { clipboard.setText(AnnotatedString(link)) }, enabled = !busy) {
+                        Icon(AlbaIcons.ContentCopy, stringResource(R.string.shared_copy_invite_link, index + 1))
+                    }
+                })
+        }
+        AlbaListRow(stringResource(R.string.shared_create_link), onClick = { change(SharedCommand(SharedAction.CREATE_INVITE_LINK)) },
+            modifier = Modifier.testTag("shared-create-link"), enabled = !busy, leading = { Icon(AlbaIcons.Add, null) })
+        if (state.invitationLinks.isNotEmpty()) AlbaListRow(stringResource(R.string.shared_revoke_links),
+            onClick = { change(SharedCommand(SharedAction.REVOKE_INVITE_LINKS)) }, enabled = !busy, leading = { Icon(AlbaIcons.DeleteOutline, null) })
+    }
+}
+
+/**
+ * The switch for Shared Album activity notifications, which applies to every shared album. While Android doesn't allow
+ * Alba's notifications the switch shows off, and a line under it offers Android's settings.
+ */
 @Composable
 internal fun SharedNotificationsToggle(actions: SharedActions) {
     val enabled = LocalSharedActivity.current.notificationsEnabled
     val access = LocalNotificationAccess.current
-    // The switch shows what will actually happen: off while Android does not allow Alba's notifications.
-    Column(Modifier.testTag("shared-notifications")) {
-        SharedToggle(stringResource(R.string.shared_activity_notifications), enabled && access.granted, true) { on ->
+    Column(Modifier.fillMaxWidth().testTag("shared-notifications"), verticalArrangement = Arrangement.spacedBy(AlbaListDefaults.SegmentGap)) {
+        AlbaSwitchRow(stringResource(R.string.shared_activity_notifications), enabled && access.granted, { on ->
             if (!on) actions.setSharedActivityNotifications(false)
             else if (access.granted) actions.setSharedActivityNotifications(true)
             else { actions.sharedNotificationsAsked(); access.request() }
-        }
-        Text(stringResource(R.string.shared_activity_notifications_detail), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall)
-        if (!access.granted) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.shared_notifications_off_in_android), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = access.openSettings, modifier = Modifier.testTag("shared-allow-notifications")) {
-                Text(stringResource(R.string.shared_allow_notifications))
+        }, subtitle = stringResource(R.string.shared_activity_notifications_detail))
+        if (!access.granted) AlbaListItem(contentPadding = PaddingValues(start = AlbaListDefaults.Padding, end = AlbaSpacing.xs,
+            top = AlbaSpacing.xs, bottom = AlbaSpacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.shared_notifications_off_in_android), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = access.openSettings, modifier = Modifier.testTag("shared-allow-notifications")) {
+                    Text(stringResource(R.string.shared_allow_notifications))
+                }
             }
         }
     }
 }
 
-@Composable
-private fun SharedToggle(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f)); Switch(checked, null, enabled = enabled)
-    }
-}
+private val MosaicHeight = 120.dp
+private val MosaicGap = 2.dp
+private const val MOSAIC_TILES = 3
+private val AvatarSize = 40.dp
+private val ActionHeight = 48.dp
+private val PersonRowPadding = PaddingValues(horizontal = AlbaSpacing.lg, vertical = 10.dp)
+
+/** A row ending in an icon button keeps the button's own padding at its end. */
+private val ActionRowPadding = PaddingValues(start = AlbaSpacing.lg, end = AlbaSpacing.xs, top = 10.dp, bottom = 10.dp)
+private const val PENDING_ALPHA = .55f
+private const val DISABLED_ALPHA = .38f
+private const val COPIED_MILLIS = 1_500L
+private const val ICON_FADE_MILLIS = 150
 
 @Composable
 internal fun SharedPhotoControls(media: GalleryMedia, actions: SharedActions, dismiss: () -> Unit) =

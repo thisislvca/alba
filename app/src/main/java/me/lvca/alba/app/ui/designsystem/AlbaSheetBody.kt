@@ -42,10 +42,19 @@ internal fun AlbaSheetBody(
     dismissEnabled: Boolean = true,
     spacing: Dp = AlbaSpacing.md,
     content: @Composable ColumnScope.() -> Unit,
+) = AlbaSheetBody(heading = { AlbaSheetHeading(title, subtitle, dismiss, dismissEnabled) }, modifier, spacing, content)
+
+/** As above, for a sheet that draws its own [heading] in place of the standard title and close button. */
+@Composable
+internal fun AlbaSheetBody(
+    heading: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    spacing: Dp = AlbaSpacing.md,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = AlbaSpacing.xl)
         .navigationBarsPadding().padding(bottom = AlbaSpacing.xxl), verticalArrangement = Arrangement.spacedBy(spacing)) {
-        AlbaSheetHeading(title, subtitle, dismiss, dismissEnabled)
+        heading()
         content()
     }
 }

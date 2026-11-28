@@ -47,14 +47,19 @@ class SharedAlbumControlsTest {
             commands += c
             if(c.action == SharedAction.INVITE) state = state.copy(participants = state.participants + SharedParticipant("guest", c.value, SharedAlbumRole.CONTRIBUTOR, pending = true))
         }), {}) } }
-        compose.waitUntil { compose.onAllNodesWithTag("shared-invite-email").fetchSemanticsNodes().isNotEmpty() }
+        // The form stays folded under its row until asked for.
+        compose.waitUntil { compose.onAllNodesWithTag("shared-invite").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("shared-invite-email").assertDoesNotExist()
+        compose.onNodeWithTag("shared-invite").performScrollTo().performClick()
         compose.onNodeWithTag("shared-invite-email").performScrollTo().performTextInput("family@example.com")
         compose.hideKeyboard()
-        compose.onNodeWithText(label(R.string.shared_invite)).performScrollTo().performClick()
+        compose.onNodeWithTag("shared-invite-send").performScrollTo().performClick()
         assertTrue(commands.isEmpty())
         compose.onNodeWithText(label(R.string.shared_confirm_access)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.shared_confirm)).performClick()
-        compose.waitUntil { commands.size == 1 && compose.onAllNodesWithText(label(R.string.shared_person_contributor) + " · " + label(R.string.shared_invited)).fetchSemanticsNodes().isNotEmpty() }
+        // A contributor needs no role line: the new person reads only as invited, and the form folds away.
+        compose.waitUntil { commands.size == 1 && compose.onAllNodesWithText(label(R.string.shared_invited)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("shared-invite-email").assertDoesNotExist()
         compose.onNodeWithText("family@example.com").performScrollTo()
         compose.waitForIdle()
         compose.onNodeWithText("family@example.com").assertIsDisplayed()
@@ -64,7 +69,9 @@ class SharedAlbumControlsTest {
         val commands = mutableListOf<SharedCommand>()
         compose.setContent { AlbaTheme(darkTheme = false) { SharedAlbumControls(album, testAlbaActions(sharedManagement = { SharedAlbumManagement(album, emptyList()) }, changeSharedAlbum = { _, c -> commands += c }), {}) } }
         compose.waitUntil { compose.onAllNodesWithText(label(R.string.shared_leave)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("shared-invite-email").assertDoesNotExist()
+        compose.onNodeWithTag("shared-invite").assertDoesNotExist()
+        compose.onNodeWithTag("shared-rename").assertDoesNotExist()
+        compose.onNodeWithTag("shared-section-link").assertDoesNotExist()
         compose.onNodeWithText(label(R.string.shared_delete_album)).assertDoesNotExist()
         compose.onNodeWithText(label(R.string.shared_leave)).performScrollTo().performClick()
         compose.onNodeWithText(label(R.string.shared_confirm_leave)).assertIsDisplayed()
@@ -107,8 +114,9 @@ class SharedAlbumControlsTest {
                 else -> error("Unexpected mutation")
             }
         }), {}) } }
-        compose.waitUntil { compose.onAllNodesWithText(label(R.string.shared_deny)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(label(R.string.shared_deny)).performScrollTo().performClick()
+        compose.waitUntil { compose.onAllNodesWithTag("shared-deny-guest").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(label(R.string.shared_request_detail)).assertExists()
+        compose.onNodeWithTag("shared-deny-guest").performScrollTo().performClick()
         compose.onNodeWithText(label(R.string.shared_confirm_deny)).assertIsDisplayed()
         assertTrue(changes.isEmpty())
         compose.onNodeWithText(label(R.string.shared_confirm)).performClick()
@@ -167,8 +175,12 @@ class SharedAlbumControlsTest {
         compose.setContent { MaterialTheme { SharedAlbumControls(album, testAlbaActions(sharedManagement = { state }, changeSharedAlbum = { _, c ->
             commands += c; state = state.copy(participants = state.participants - guest, blocked = listOf(SharedAccessRequest("guest-identity", guest.name)))
         }), {}) } }
-        compose.waitUntil { compose.onAllNodesWithTag("shared-block-guest").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("shared-block-guest").performScrollTo().performClick()
+        // Blocking is in the person's menu, not spelled out under every name.
+        compose.waitUntil { compose.onAllNodesWithTag("shared-person-menu-guest").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("shared-block-guest").assertDoesNotExist()
+        compose.onNodeWithTag("shared-person-menu-owner").assertDoesNotExist()
+        compose.onNodeWithTag("shared-person-menu-guest").performScrollTo().performClick()
+        compose.onNodeWithTag("shared-block-guest").performClick()
         compose.onNodeWithText(label(R.string.shared_confirm_block)).assertIsDisplayed()
         assertTrue(commands.isEmpty())
         compose.onNodeWithText(label(R.string.shared_confirm)).performClick()
@@ -182,7 +194,9 @@ class SharedAlbumControlsTest {
             SharedParticipant("guest", "Guest test", SharedAlbumRole.CONTRIBUTOR)))
         compose.setContent { MaterialTheme { SharedAlbumControls(legacy, testAlbaActions(sharedManagement = { state }), {}) } }
         compose.waitUntil { compose.onAllNodesWithText("Guest test").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("shared-person-menu-guest").performScrollTo().performClick()
         compose.onNodeWithText(label(R.string.shared_remove_person)).assertExists()
+        compose.onNodeWithText(label(R.string.shared_role_manager)).assertDoesNotExist()
         compose.onNodeWithTag("shared-block-guest").assertDoesNotExist()
     }
 
@@ -198,9 +212,52 @@ class SharedAlbumControlsTest {
             compose.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
         }
         assertEquals(sections.sorted(), sections)
-        compose.onNodeWithText(label(R.string.shared_add_people)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("shared-invite").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(label(R.string.shared_add_people)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("shared-copy-link").performClick()
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        compose.runOnIdle { assertEquals(state.publicUrl, clipboard.primaryClip?.getItemAt(0)?.text?.toString()) }
         compose.onNodeWithText(label(R.string.shared_activity_notifications)).performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(false), toggles) }
+    }
+
+    @Test fun headerShowsTheAlbumAtAGlanceAndPeopleWithoutRepeatingTheUsualRole() {
+        val joined = GalleryCollection("shared:test:shared:owner:album", "Summer test",
+            shared = SharedAlbumInfo(SharedAlbumGeneration.MODERN, SharedAlbumRole.CONTRIBUTOR))
+        val state = SharedAlbumManagement(joined, listOf(SharedParticipant("owner", "Sam Owner", SharedAlbumRole.OWNER),
+            SharedParticipant("me", "Robin Test", SharedAlbumRole.CONTRIBUTOR, isCurrentUser = true),
+            SharedParticipant("kai", "Kai Test", SharedAlbumRole.CONTRIBUTOR)))
+        compose.setContent { MaterialTheme { SharedAlbumControls(joined, testAlbaActions(sharedManagement = { state }), {},
+            preview = me.lvca.alba.app.ui.collections.CollectionPreview(count = 12)) } }
+        compose.waitUntil { compose.onAllNodesWithText("Kai Test").fetchSemanticsNodes().isNotEmpty() }
+        val counts = context.getString(R.string.label_with_detail, context.resources.getQuantityString(R.plurals.item_count, 12, 12),
+            context.resources.getQuantityString(R.plurals.shared_participants, 3, 3))
+        compose.onNodeWithTag("shared-header-counts").assertTextEquals(counts)
+        compose.onNodeWithText("Summer test").assertIsDisplayed()
+        // Without photos to show yet, the header has no empty strip.
+        compose.onNodeWithTag("shared-header-mosaic").assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.shared_manage)).assertDoesNotExist()
+        // Only what sets someone apart gets a line: the owner, and You. Contributors are the norm and say nothing.
+        compose.onNodeWithText(label(R.string.shared_person_owner)).assertExists()
+        compose.onNodeWithText(label(R.string.shared_you)).assertExists()
+        compose.onNodeWithText(label(R.string.shared_person_contributor)).assertDoesNotExist()
+        compose.onNodeWithTag("shared-person-menu-kai").assertDoesNotExist()
+        compose.onNodeWithTag("shared-share-link").assertDoesNotExist()
+        compose.onNodeWithTag("shared-leave").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun renamingFromTheHeaderNeedsConfirmation() {
+        val commands = mutableListOf<SharedCommand>()
+        compose.setContent { MaterialTheme { SharedAlbumControls(album, testAlbaActions(sharedManagement = { SharedAlbumManagement(album, emptyList()) },
+            changeSharedAlbum = { _, c -> commands += c }), {}) } }
+        compose.waitUntil { compose.onAllNodesWithTag("shared-section-people").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("shared-rename").performClick()
+        compose.onNodeWithTag("album-name-field").performTextReplacement("Family renamed")
+        compose.onNodeWithTag("album-name-save").performClick()
+        assertTrue(commands.isEmpty())
+        compose.onNodeWithTag("shared-confirm").performClick()
+        compose.waitUntil { commands.isNotEmpty() }
+        assertEquals(SharedCommand(SharedAction.RENAME, value = "Family renamed"), commands.single())
     }
 
     @Test fun deletingSaysEveryoneElseLosesTheAlbum() {
