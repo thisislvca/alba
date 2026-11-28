@@ -19,9 +19,10 @@ import org.junit.runners.model.Statement
  *
  * [onboarded] starts past sign-in with the demo selected, and its catalog in the repository and on screen
  * before the test's first Compose call ([DemoCatalogRule]). `false` starts at sign-in as a fresh install does.
+ * [onboarded] without [demo] is a first run an earlier version finished with no account.
  */
-class AlbaAppRule(private val onboarded: Boolean = true) : TestRule {
-    private val onboarding = OnboardingRule(onboarded)
+class AlbaAppRule(private val onboarded: Boolean = true, private val demo: Boolean = onboarded) : TestRule {
+    private val onboarding = OnboardingRule(onboarded, demo)
 
     val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> = createAndroidComposeRule<MainActivity>()
 
@@ -38,7 +39,7 @@ class AlbaAppRule(private val onboarded: Boolean = true) : TestRule {
 
     override fun apply(base: Statement, description: Description): Statement {
         val chain = RuleChain.outerRule(onboarding)
-        val test = (if (onboarded) chain.around(DemoCatalogRule(compose)) else chain).around(compose).apply(base, description)
+        val test = (if (demo) chain.around(DemoCatalogRule(compose)) else chain).around(compose).apply(base, description)
         return object : Statement() {
             override fun evaluate() {
                 try {

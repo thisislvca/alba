@@ -308,6 +308,9 @@
     <string name="select_all_shown">Select all shown</string>
     <string name="send_another_code">Send another code</string>
     <string name="session_expired">Your iCloud session expired. Sign in again to reconnect.</string>
+    <string name="session_expired_prompt_title">Sign in again</string>
+    <string name="session_expired_prompt_message">Apple ended your iCloud session, so backup and sync are paused. Your saved photos are still here.</string>
+    <string name="session_expired_prompt_sign_in">Sign in</string>
     <string name="set_up_automatic_backup">Set up automatic backup</string>
     <string name="share">Share</string>
     <string name="show">Show</string>

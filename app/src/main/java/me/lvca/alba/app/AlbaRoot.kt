@@ -87,6 +87,8 @@ import me.lvca.alba.app.ui.InvitationActions
 import me.lvca.alba.app.ui.LocalSignInFirst
 import me.lvca.alba.app.ui.account.BackupDisclosure
 import me.lvca.alba.app.ui.account.ProfilePage
+import me.lvca.alba.app.ui.account.SessionExpiredPrompt
+import me.lvca.alba.app.ui.account.showsExpiredPrompt
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.designsystem.theme.LocalWallpaperColors
 import me.lvca.alba.app.ui.designsystem.theme.WallpaperColorsSetting
@@ -214,6 +216,10 @@ internal fun AlbaRoot(
             if (signInHandsOff(accountState, signInFirst)) viewModel.account.closeAccount()
             onboarding.complete()
             signInFirst = false
+        } else if (accountState == ICloudAccountState.SignedOut) {
+            // No account, whatever an earlier version recorded about the first run (0.2.0 finished it without one):
+            // sign-in is the start, never a library of only the phone's photos.
+            signInFirst = true
         }
     }
     val startAtSignIn = signInFirst && incoming.request == null
@@ -587,6 +593,13 @@ private fun AlbaMain(
             onIncomingChange(IncomingSession(IncomingRequest.Media(listOf(uri.toString()), savedCopy = true), returnToCaller = false))
         })
     } }
+
+    // Apple ended the saved session: backup and sync have stopped, so say so once per launch instead of only on the avatar.
+    var expiredPromptShown by rememberSaveable { mutableStateOf(false) }
+    if (showsExpiredPrompt(session.accountState, expiredPromptShown, session.isAccountOpen, dialog != null)) SessionExpiredPrompt(
+        onSignIn = { expiredPromptShown = true; viewModel.account.openAccount(ProfilePage.SIGN_IN) },
+        onDismiss = { expiredPromptShown = true },
+    )
 
     if (dialog == RootDialog.DemoUpload) AlertDialog(
         onDismissRequest = { dialog = null },
