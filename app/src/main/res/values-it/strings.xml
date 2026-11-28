@@ -308,6 +308,9 @@
     <string name="select_all_shown">Seleziona tutti</string>
     <string name="send_another_code">Invia un altro codice</string>
     <string name="session_expired">La sessione iCloud è scaduta. Accedi di nuovo per riconnetterti.</string>
+    <string name="session_expired_prompt_title">Accedi di nuovo</string>
+    <string name="session_expired_prompt_message">Apple ha chiuso la sessione iCloud, quindi backup e sincronizzazione sono in pausa. Le foto salvate sono ancora qui.</string>
+    <string name="session_expired_prompt_sign_in">Accedi</string>
     <string name="set_up_automatic_backup">Configura backup automatico</string>
     <string name="share">Condividi</string>
     <string name="show">Mostra</string>
