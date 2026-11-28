@@ -674,7 +674,7 @@
     <string name="shared_confirm_revoke_links">Unused invitation links will stop working. People who already joined keep their access.</string>
     <string name="shared_you">You</string>
     <string name="shared_blocked">Declined people</string>
-    <string name="shared_unblock">Allow access requests again</string>
+    <string name="shared_unblock">Allow again</string>
     <string name="shared_confirm_deny">Declining also blocks this person from requesting access again. You can undo this in Declined people.</string>
     <string name="shared_confirm_unblock">Allow this person to request access again. This does not invite them or grant access to the album.</string>
     <string name="shared_invalid_link">This isn’t a supported iCloud shared album link.</string>
@@ -817,9 +817,9 @@
     <string name="shared_notification_channel">Shared Albums</string>
     <string name="shared_notification_new_photos">New photos in %1$s</string>
     <string name="shared_new_activity">New activity</string>
-    <string name="shared_activity_notifications">Shared Album activity notifications</string>
-    <string name="shared_activity_notifications_detail">New invitations and new photos, checked a few times a day. Applies to all your shared albums.</string>
-    <string name="shared_notifications_off_in_android">Android isn’t allowing Alba’s notifications.</string>
+    <string name="shared_activity_notifications">Activity notifications</string>
+    <string name="shared_activity_notifications_detail">New photos and invitations, in all shared albums</string>
+    <string name="shared_notifications_off_in_android">Off in Android settings</string>
     <string name="shared_added_to_album">Added to %1$s</string>
     <string name="album_sort_custom">Custom order</string>
     <string name="album_sort_activity">Recent activity</string>
@@ -860,7 +860,9 @@
     <plurals name="shared_reactions"><item quantity="one">%,d reaction</item><item quantity="other">%,d reactions</item></plurals>
     <string name="shared_posted_without_caption">Posted without a caption. Apple didn’t accept the caption for this album.</string>
     <string name="shared_notification_public">New Shared Album activity</string>
-    <string name="shared_allow_notifications">Allow notifications</string>
+    <string name="shared_allow_notifications">Allow</string>
+    <string name="shared_request_detail">Asked to join</string>
+    <string name="shared_person_options">Options for %1$s</string>
     <!-- Hidden: iCloud's Hidden album, locked behind the phone's unlock. -->
     <string name="hidden">Hidden</string>
     <string name="hidden_locked">Unlock to view</string>
