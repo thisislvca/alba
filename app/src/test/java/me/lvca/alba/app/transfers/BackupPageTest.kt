@@ -7,6 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -39,9 +42,11 @@ import me.lvca.alba.app.ui.gallery.LocalBackupBadges
 import me.lvca.alba.app.ui.gallery.MediaTile
 import me.lvca.alba.engine.model.BackupDraftId
 import me.lvca.alba.engine.model.BackupLibrarySummary
+import me.lvca.alba.engine.model.BackupProgress
 import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.BackupView
+import me.lvca.alba.engine.model.CloudStorageUsage
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.LARGE_ITEM_BYTES
@@ -71,11 +76,47 @@ class BackupPageTest {
     private val on = BackupView(enabled = true, destinationLabel = "alex@example.com", scope = BackupScope.CAMERA_MEDIA)
 
     @Test
-    fun theBackupPageSaysWhatBackedUpMeansAndThatEveryByteIsCheckedBeforeAPhoneCopyIsRemoved() {
+    fun theBackupPageShowsWhatBackedUpMeansAsStepsAndTheByteCheckBehindItsInfoIcon() {
         render(TransferState(backup = on))
         compose.onNodeWithTag("backup-how-it-works").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.backup_how_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.backup_how_body)).assertIsDisplayed()
+        listOf(R.string.backup_how_step_phone, R.string.backup_how_step_icloud, R.string.backup_how_step_free).forEach {
+            compose.onNodeWithText(context.getString(it)).assertIsDisplayed()
+        }
+        compose.onNodeWithText(context.getString(R.string.backup_how_body)).assertDoesNotExist()
+        compose.onNodeWithTag("backup-how-info").performClick()
+        compose.onNodeWithText(context.getString(R.string.backup_how_body)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theStatusRingCountsWhatIsBackedUpOfEverythingBackupCovers() {
+        render(TransferState(backup = on, backupProgress = BackupProgress(backedUp = 412, eligible = 980, pending = 568)))
+        compose.onNodeWithTag("backup-progress").assertContentDescriptionEquals(context.getString(R.string.backup_progress, 412, 980))
+        compose.onNodeWithText("412", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(context.getString(R.string.backup_ring_of, 980), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("backup-headline").assertTextEquals(context.resources.getQuantityString(R.plurals.backup_chip_backing_up, 568, 568))
+    }
+
+    @Test
+    fun whyBackupWaitsIsBehindTheInfoIconBesideTheStatus() {
+        val waiting = TransferView(TransferId("a"), "device:1", "a.jpg", TransferViewState.WAITING, 1, 1, automatic = true)
+        render(TransferState(backup = on, queue = listOf(waiting)), network = NetworkStatus(true, metered = true))
+        compose.onNodeWithTag("backup-headline").assertTextEquals(context.getString(R.string.backup_status_wifi))
+        val why = context.resources.getQuantityString(R.plurals.backup_detail_wifi, 1, 1)
+        compose.onNodeWithText(why).assertDoesNotExist()
+        compose.onNodeWithTag("backup-status-info").performClick()
+        compose.onNodeWithTag("backup-status-detail").assertTextEquals(why)
+        compose.onNodeWithTag("backup-status-info").performClick()
+        compose.onNodeWithTag("backup-status-detail").assertDoesNotExist()
+    }
+
+    @Test
+    fun backupSettingsAreTitlesWithNoExplanationUnderThem() {
+        render(TransferState(backup = on))
+        listOf("backup-photos-mobile", "backup-videos-mobile", "backup-roaming", "backup-only-while-charging", "backup-pause").forEach { tag ->
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            assertEquals(1, compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.size)
+        }
     }
 
     @Test
@@ -96,6 +137,7 @@ class BackupPageTest {
         renderState(state)
 
         compose.onNodeWithText(context.getString(R.string.backup_chip_paused)).assertIsDisplayed()
+        compose.onNodeWithTag("backup-status-info").performClick()
         compose.onNodeWithText(context.getString(R.string.backup_paused_icloud_change_detail)).assertIsDisplayed()
 
         state.value = state.value.copy(backup = on.copy(protocolPause = pause.copy(messages = mapOf("en" to "Uploads are paused until Friday."))))
@@ -302,15 +344,17 @@ class BackupPageTest {
         val accepted = mutableListOf<Boolean>()
         compose.setContent {
             AlbaTheme(darkTheme = false) {
-                BackupDisclosure(BackupSetup(BackupDraftId("draft"), "alex@example.com"), storageFull = false,
+                BackupDisclosure(BackupSetup(BackupDraftId("draft"), "alex@example.com"), storage = null,
                     accept = { accepted += it }, dismiss = {})
             }
         }
         compose.onNodeWithTag("backup-choice-existing").assertIsSelected()
-        compose.onNodeWithText(context.getString(R.string.backup_existing_choice_all_detail)).assertIsDisplayed()
+        compose.onNodeWithTag("backup-choice-detail").assertTextEquals(context.getString(R.string.backup_choice_everything_uncounted))
+        compose.onNodeWithText(context.getString(R.string.backup_check_destination, "alex@example.com")).assertIsDisplayed()
         compose.onNodeWithTag("backup-disclosure-accept").performClick()
         compose.onNodeWithTag("backup-choice-new-only").performClick()
         compose.onNodeWithTag("backup-choice-new-only").assertIsSelected()
+        compose.onNodeWithTag("backup-choice-detail").assertTextEquals(context.getString(R.string.backup_choice_new_only_detail))
         compose.onNodeWithTag("backup-disclosure-accept").performClick()
         assertEquals(listOf(true, false), accepted)
     }
@@ -320,17 +364,46 @@ class BackupPageTest {
         var setup by mutableStateOf(BackupSetup(BackupDraftId("draft"), "alex@example.com"))
         compose.setContent {
             AlbaTheme(darkTheme = false) {
-                BackupDisclosure(setup, storageFull = false, accept = {}, dismiss = {})
+                BackupDisclosure(setup, storage = null, accept = {}, dismiss = {})
             }
         }
         // Until MediaStore is counted, or without full access to count it, no number is named.
-        compose.onNodeWithText("Back up all photos and videos").assertIsDisplayed()
-        compose.onNodeWithText("Only new photos and videos").assertIsDisplayed()
+        compose.onNodeWithText("Everything").assertIsDisplayed()
+        compose.onNodeWithText("New only").assertIsDisplayed()
+        compose.onNodeWithTag("backup-choice-detail").assertTextEquals("Everything already on this phone, newest first")
 
-        setup = setup.copy(library = BackupLibrarySummary(items = 1_234, bytes = 5_000_000_000L))
-        val size = android.text.format.Formatter.formatShortFileSize(context, 5_000_000_000L)
-        compose.onNodeWithText("Back up all 1,234 photos and videos ($size)").assertIsDisplayed()
+        setup = setup.copy(library = BackupLibrarySummary(items = 1_234, bytes = 5L * 1024 * 1024 * 1024))
+        compose.onNodeWithTag("backup-choice-detail").assertTextEquals("1,234 photos and videos · 5 GB")
         compose.onNodeWithTag("backup-choice-existing").assertIsSelected()
+    }
+
+    @Test
+    fun theDisclosureShowsHowMuchBackingUpEverythingAddsToICloud() {
+        val storage = CloudStorageUsage(usedBytes = 50_000_000_000L, totalBytes = 200_000_000_000L, categories = emptyList(), checkedAtEpochMillis = 0)
+        compose.setContent {
+            AlbaTheme(darkTheme = false) {
+                BackupDisclosure(BackupSetup(BackupDraftId("draft"), "alex@example.com",
+                    library = BackupLibrarySummary(items = 1_234, bytes = 5L * 1024 * 1024 * 1024)), storage = storage, accept = {}, dismiss = {})
+            }
+        }
+        compose.onNodeWithTag("backup-storage-meter").assertIsDisplayed()
+        compose.onNodeWithTag("backup-storage-full-warning").assertDoesNotExist()
+        compose.onNodeWithText("+5 GB from this phone").assertIsDisplayed()
+        // Only new items adds nothing yet, so the projection goes.
+        compose.onNodeWithTag("backup-choice-new-only").performClick()
+        compose.onNodeWithTag("backup-storage-adds").assertDoesNotExist()
+    }
+
+    @Test
+    fun theDisclosureWarnsWhenICloudIsAlreadyFull() {
+        val storage = CloudStorageUsage(usedBytes = 200_000_000_000L, totalBytes = 200_000_000_000L, categories = emptyList(), checkedAtEpochMillis = 0)
+        compose.setContent {
+            AlbaTheme(darkTheme = false) {
+                BackupDisclosure(BackupSetup(BackupDraftId("draft"), "alex@example.com"), storage = storage, accept = {}, dismiss = {})
+            }
+        }
+        compose.onNodeWithTag("backup-storage-full-warning").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.backup_chip_storage_full)).assertIsDisplayed()
     }
 
     @Test

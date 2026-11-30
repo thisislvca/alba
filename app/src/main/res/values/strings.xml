@@ -20,7 +20,6 @@
     <string name="back_to_gallery">Back to gallery</string>
     <string name="back_to_library">Back to library</string>
     <string name="back_up_new_photos">Back up your photos?</string>
-    <string name="backup_disclosure">Alba will back up photos and videos from your camera and any folders you choose, uploading the originals straight to %1$s. Backup uses Wi-Fi unless you allow mobile data in its settings, and it pauses if photo access, your consent or the account changes.</string>
     <string name="backup_on_for">On for %1$s. Each photo and video is uploaded once, then checked in iCloud.</string>
     <string name="backups">Backups</string>
     <string name="batch_done">%1$s · %2$,d of %3$,d done</string>
@@ -933,8 +932,6 @@
     <string name="mobile_data_prompt_remember">Remember my choice</string>
     <string name="mobile_data_prompt_use">Use mobile data</string>
     <string name="mobile_data_prompt_wait">Wait for Wi-Fi</string>
-    <string name="backup_disclosure_notifications">Alba will also ask to send notifications, so you know when backup needs you.</string>
-    <string name="backup_disclosure_storage_full">Your iCloud storage is full. Nothing can back up until there’s space.</string>
     <string name="backup_chip_review">Review backup</string>
     <string name="backup_chip_sign_in">Backup paused: sign in</string>
     <string name="backup_chip_storage_full">iCloud storage full</string>
@@ -959,8 +956,14 @@
     <string name="backup_status_done">Backup complete</string>
     <string name="backup_progress">%1$,d of %2$,d backed up</string>
     <string name="backup_last_backed_up">Last backed up %1$s</string>
+    <string name="backup_ring_of">of %1$,d</string>
+    <string name="backup_status_more">Why</string>
     <string name="backup_queue_title">In progress</string>
     <string name="backup_how_title">How backup works</string>
+    <string name="backup_how_step_phone">On your phone</string>
+    <string name="backup_how_step_icloud">Confirmed in iCloud</string>
+    <string name="backup_how_step_free">Safe to free up</string>
+    <string name="backup_how_more">How Alba checks</string>
     <string name="backup_how_body">“Backed up” means iCloud confirmed it received this exact file. Backing up never removes anything from your phone. Before Alba removes a phone copy, it downloads the photo from iCloud again and compares every byte.</string>
     <string name="cancel_uploads">Cancel uploads</string>
     <string name="free_up_space_title">Free up space</string>
@@ -973,12 +976,9 @@
     <string name="retry">Retry</string>
     <string name="backup_settings_section">Settings</string>
     <string name="backup_photos_mobile_data">Back up photos over mobile data</string>
-    <string name="backup_mobile_data_detail">Otherwise backup waits for Wi-Fi.</string>
     <string name="backup_videos_mobile_data">Back up videos over mobile data</string>
     <string name="backup_while_roaming">Back up while roaming</string>
-    <string name="backup_while_roaming_detail">Uses mobile data abroad, which may cost more.</string>
     <string name="backup_only_while_charging">Only while charging</string>
-    <string name="backup_only_while_charging_detail">Backs up only while the phone is charging.</string>
     <string name="backup_motion_photos">Motion photos</string>
     <string name="backup_motion_photos_title">Back up motion photos</string>
     <string name="backup_motion_photos_intro">Motion photos are photos with a short video inside, taken by many Android cameras.</string>
@@ -989,11 +989,16 @@
     <string name="backup_motion_photos_live">As Live Photo</string>
     <string name="backup_motion_photos_live_detail">Plays like a Live Photo on iPhone, Mac and iCloud.com. Alba attaches the motion after the photo backs up.</string>
     <string name="backup_pause">Pause backup</string>
-    <string name="backup_pause_detail">Stops automatic uploads until you turn this off.</string>
     <string name="backup_disclosure_title">Turn on backup?</string>
-    <string name="backup_existing_choice_all">Back up all photos and videos</string>
-    <string name="backup_existing_choice_all_detail">Newest first, after anything new. Items Alba already backed up are not uploaded again.</string>
-    <string name="backup_existing_choice_new">Only new photos and videos</string>
+    <string name="backup_check_destination">Originals go to %1$s</string>
+    <string name="backup_check_wifi">Wi-Fi only, unless you allow mobile data</string>
+    <string name="backup_check_pauses">Pauses if photo access or your account changes</string>
+    <string name="backup_check_notifications">Tells you when it needs you</string>
+    <string name="backup_storage_adds">+%1$s from this phone</string>
+    <string name="backup_choice_everything">Everything</string>
+    <string name="backup_choice_new_only">New only</string>
+    <string name="backup_choice_everything_uncounted">Everything already on this phone, newest first</string>
+    <string name="backup_choice_new_only_detail">What you take from now on</string>
     <string name="backup_existing_started">Existing photos and videos will back up, newest first.</string>
     <string name="backup_existing_row_title">Back up existing photos and videos</string>
     <string name="backup_existing_row_detail">Right now, only items added since you turned on backup are backed up.</string>
@@ -1058,9 +1063,9 @@
         <item quantity="one">Backing up %,d item</item>
         <item quantity="other">Backing up %,d items</item>
     </plurals>
-    <plurals name="backup_existing_choice_all_count">
-        <item quantity="one">Back up %1$,d photo or video (%2$s)</item>
-        <item quantity="other">Back up all %1$,d photos and videos (%2$s)</item>
+    <plurals name="backup_choice_everything_count">
+        <item quantity="one">%1$,d photo or video · %2$s</item>
+        <item quantity="other">%1$,d photos and videos · %2$s</item>
     </plurals>
     <plurals name="backup_hero_left">
         <item quantity="one">%1$,d left · %2$s</item>

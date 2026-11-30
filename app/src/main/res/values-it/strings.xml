@@ -20,7 +20,6 @@
     <string name="back_to_gallery">Torna alla galleria</string>
     <string name="back_to_library">Torna alla libreria</string>
     <string name="back_up_new_photos">Eseguire il backup delle foto?</string>
-    <string name="backup_disclosure">Alba eseguirà il backup di foto e video della fotocamera e delle cartelle che scegli, caricando gli originali direttamente su %1$s. Il backup usa il Wi-Fi, a meno che tu non consenta i dati mobili nelle impostazioni, e si mette in pausa se cambiano l’accesso alle foto, il consenso o l’account.</string>
     <string name="backup_on_for">Attivo per %1$s. Ogni foto e video viene caricato una sola volta e poi controllato su iCloud.</string>
     <string name="backups">Backup</string>
     <string name="batch_done">%1$s · %2$,d di %3$,d completati</string>
@@ -949,8 +948,6 @@
     <string name="mobile_data_prompt_remember">Ricorda la mia scelta</string>
     <string name="mobile_data_prompt_use">Usa dati mobili</string>
     <string name="mobile_data_prompt_wait">Attendi il Wi-Fi</string>
-    <string name="backup_disclosure_notifications">Alba chiederà anche di inviare notifiche, così saprai quando il backup ha bisogno di te.</string>
-    <string name="backup_disclosure_storage_full">Lo spazio iCloud è esaurito. Il backup non può partire finché non c’è spazio.</string>
     <string name="backup_chip_review">Rivedi il backup</string>
     <string name="backup_chip_sign_in">Backup in pausa: accedi</string>
     <string name="backup_chip_storage_full">Spazio iCloud esaurito</string>
@@ -975,8 +972,14 @@
     <string name="backup_status_done">Backup completato</string>
     <string name="backup_progress">Backup: %1$,d di %2$,d</string>
     <string name="backup_last_backed_up">Ultimo backup: %1$s</string>
+    <string name="backup_ring_of">di %1$,d</string>
+    <string name="backup_status_more">Perché</string>
     <string name="backup_queue_title">In corso</string>
     <string name="backup_how_title">Come funziona il backup</string>
+    <string name="backup_how_step_phone">Sul telefono</string>
+    <string name="backup_how_step_icloud">Confermato su iCloud</string>
+    <string name="backup_how_step_free">Spazio liberabile</string>
+    <string name="backup_how_more">Come controlla Alba</string>
     <string name="backup_how_body">“Backup eseguito” significa che iCloud ha confermato di aver ricevuto esattamente questo file. Il backup non rimuove mai nulla dal telefono. Prima di rimuovere una copia dal telefono, Alba scarica di nuovo la foto da iCloud e confronta ogni byte.</string>
     <string name="cancel_uploads">Annulla caricamenti</string>
     <string name="free_up_space_title">Libera spazio</string>
@@ -989,12 +992,9 @@
     <string name="retry">Riprova</string>
     <string name="backup_settings_section">Impostazioni</string>
     <string name="backup_photos_mobile_data">Backup delle foto con dati mobili</string>
-    <string name="backup_mobile_data_detail">Altrimenti il backup attende il Wi-Fi.</string>
     <string name="backup_videos_mobile_data">Backup dei video con dati mobili</string>
     <string name="backup_while_roaming">Backup in roaming</string>
-    <string name="backup_while_roaming_detail">Usa i dati mobili all’estero, che possono costare di più.</string>
     <string name="backup_only_while_charging">Solo durante la ricarica</string>
-    <string name="backup_only_while_charging_detail">Esegue il backup solo mentre il telefono è in carica.</string>
     <string name="backup_motion_photos">Foto in movimento</string>
     <string name="backup_motion_photos_title">Backup delle foto in movimento</string>
     <string name="backup_motion_photos_intro">Le foto in movimento contengono un breve video, e le scattano molte fotocamere Android.</string>
@@ -1005,11 +1005,16 @@
     <string name="backup_motion_photos_live">Come Live Photo</string>
     <string name="backup_motion_photos_live_detail">Si riproduce come una Live Photo su iPhone, Mac e iCloud.com. Alba aggiunge il movimento dopo il backup della foto.</string>
     <string name="backup_pause">Metti in pausa il backup</string>
-    <string name="backup_pause_detail">Interrompe i caricamenti automatici finché non lo disattivi.</string>
     <string name="backup_disclosure_title">Attivare il backup?</string>
-    <string name="backup_existing_choice_all">Esegui il backup di tutte le foto e i video</string>
-    <string name="backup_existing_choice_all_detail">Dai più recenti, dopo gli elementi nuovi. Gli elementi di cui Alba ha già eseguito il backup non vengono caricati di nuovo.</string>
-    <string name="backup_existing_choice_new">Solo nuove foto e nuovi video</string>
+    <string name="backup_check_destination">Gli originali vanno su %1$s</string>
+    <string name="backup_check_wifi">Solo Wi-Fi, salvo che tu consenta i dati mobili</string>
+    <string name="backup_check_pauses">Si ferma se cambiano l’accesso alle foto o l’account</string>
+    <string name="backup_check_notifications">Ti avvisa quando serve il tuo intervento</string>
+    <string name="backup_storage_adds">+%1$s da questo telefono</string>
+    <string name="backup_choice_everything">Tutto</string>
+    <string name="backup_choice_new_only">Solo nuovi</string>
+    <string name="backup_choice_everything_uncounted">Tutto ciò che è già sul telefono, dai più recenti</string>
+    <string name="backup_choice_new_only_detail">Ciò che scatti da ora in poi</string>
     <string name="backup_existing_started">Verrà eseguito il backup di foto e video già presenti, dai più recenti.</string>
     <string name="backup_existing_row_title">Backup di foto e video già presenti</string>
     <string name="backup_existing_row_detail">Per ora viene eseguito il backup solo degli elementi aggiunti dopo l’attivazione.</string>
@@ -1080,10 +1085,10 @@
         <item quantity="other">Backup di %,d elementi</item>
         <item quantity="many">Backup di %,d elementi</item>
     </plurals>
-    <plurals name="backup_existing_choice_all_count">
-        <item quantity="one">Esegui il backup di %1$,d foto o video (%2$s)</item>
-        <item quantity="other">Esegui il backup di tutti i %1$,d elementi tra foto e video (%2$s)</item>
-        <item quantity="many">Esegui il backup di tutti i %1$,d elementi tra foto e video (%2$s)</item>
+    <plurals name="backup_choice_everything_count">
+        <item quantity="one">%1$,d foto o video · %2$s</item>
+        <item quantity="other">%1$,d tra foto e video · %2$s</item>
+        <item quantity="many">%1$,d tra foto e video · %2$s</item>
     </plurals>
     <plurals name="backup_hero_left">
         <item quantity="one">%1$,d rimanente · %2$s</item>
