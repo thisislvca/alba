@@ -1,12 +1,15 @@
 package me.lvca.alba.app.ui.account
 
 import android.text.format.Formatter
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -14,9 +17,14 @@ import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.PhoneStorageState
 import me.lvca.alba.app.ui.StorageActions
+import me.lvca.alba.app.ui.designsystem.AlbaBigNumber
+import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
 import me.lvca.alba.app.ui.designsystem.AlbaListGroup
 import me.lvca.alba.app.ui.designsystem.AlbaListItem
 import me.lvca.alba.app.ui.designsystem.AlbaListRow
+import me.lvca.alba.app.ui.designsystem.AlbaMeter
+import me.lvca.alba.app.ui.designsystem.AlbaMeterSegment
+import me.lvca.alba.app.ui.designsystem.AlbaReveal
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 import me.lvca.alba.app.ui.localized
 import me.lvca.alba.engine.model.LocalMediaCategory
@@ -33,16 +41,16 @@ internal fun PhoneStorageDetails(state: PhoneStorageState, busy: Boolean, action
         state.usage?.let { usage ->
             Column {
                 AlbaListGroup(title = stringResource(R.string.phone_storage_used_section)) {
-                    AlbaListItem { Text(phoneStorageSummary(usage), style = MaterialTheme.typography.bodyLarge) }
+                    val colors = categoryColors()
+                    PhoneStorageMeter(usage, colors, ::bytes)
                     usage.byCategory().forEach { (category, size) ->
-                        AlbaListRow(stringResource(category.title()), onClick = null, subtitle = bytes(size), trailing = {
+                        AlbaListRow(stringResource(category.title()), onClick = null, subtitle = bytes(size),
+                            leading = { Box(Modifier.size(10.dp).background(colors.getValue(category), CircleShape)) }, trailing = {
                             TextButton(onClick = { confirming = category }, enabled = size > 0 && !busy,
                                 modifier = Modifier.testTag("clear-storage-$category")) { Text(stringResource(R.string.clear_storage)) }
                         }, contentPadding = PaddingValues(start = AlbaSpacing.lg, end = AlbaSpacing.xs, top = AlbaSpacing.sm, bottom = AlbaSpacing.sm))
                     }
                 }
-                Text(stringResource(R.string.thumbnails_retained_by_default), Modifier.padding(horizontal = AlbaSpacing.lg, vertical = AlbaSpacing.sm),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         AlbaListGroup(title = stringResource(R.string.phone_storage_limits_section)) {
@@ -70,6 +78,39 @@ internal fun PhoneStorageDetails(state: PhoneStorageState, busy: Boolean, action
             dismissButton = { TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.cancel)) } })
     }
 }
+
+/**
+ * What Alba keeps on the phone as a big number, then a bar of each category against the phone's free space, with what
+ * is free under it. Why thumbnails stay is behind the info icon.
+ */
+@Composable
+private fun PhoneStorageMeter(usage: LocalMediaStorage, colors: Map<LocalMediaCategory, Color>, bytes: (Long) -> String) {
+    var more by rememberSaveable { mutableStateOf(false) }
+    val room = (usage.totalBytes + usage.availableBytes).coerceAtLeast(1).toFloat()
+    AlbaListItem(Modifier.testTag("phone-storage-summary"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AlbaBigNumber(bytes(usage.totalBytes), stringResource(R.string.phone_storage_saved_label), Modifier.weight(1f),
+                valueModifier = Modifier.testTag("phone-storage-total"))
+            AlbaInfoToggle(more, { more = it }, stringResource(R.string.details), Modifier.testTag("phone-storage-info"))
+        }
+        AlbaMeter(usage.byCategory().map { (category, size) -> AlbaMeterSegment(size / room, colors.getValue(category)) },
+            phoneStorageSummary(usage))
+        Text(stringResource(R.string.storage_available, bytes(usage.availableBytes)), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        AlbaReveal(more) {
+            Text(stringResource(R.string.thumbnails_retained_by_default), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** One colour per category, shared by the bar and the rows' dots. */
+@Composable
+private fun categoryColors(): Map<LocalMediaCategory, Color> = mapOf(
+    LocalMediaCategory.PREVIEWS to MaterialTheme.colorScheme.primary,
+    LocalMediaCategory.VIEWERS to MaterialTheme.colorScheme.tertiary,
+    LocalMediaCategory.ORIGINALS to MaterialTheme.colorScheme.secondary,
+)
 
 /** What Alba keeps on the phone, per category, in the order every storage view lists it. */
 internal fun LocalMediaStorage.byCategory(): List<Pair<LocalMediaCategory, Long>> = LocalMediaCategory.entries.map { category ->

@@ -528,6 +528,7 @@
     <string name="clear_storage_title">Liberare %1$s?</string>
     <string name="refresh_phone_storage">Aggiorna spazio sul telefono</string>
     <string name="thumbnails_retained_by_default">Le miniature delle foto più recenti restano su questo telefono, così puoi sfogliarle senza connessione.</string>
+    <string name="phone_storage_saved_label">salvati da Alba su questo telefono</string>
     <string name="offline_photos">Foto offline</string>
     <string name="offline_photos_explanation">Tieni le foto disponibili offline per sfogliare la libreria senza connessione. Se la libreria richiede più spazio, vengono conservate le foto più recenti.</string>
     <string name="offline_photos_progress">%1$s di %2$s disponibili offline</string>
@@ -715,7 +716,6 @@
     <string name="about_hide_notices">Nascondi licenze</string>
     <string name="icloud_photos_still_preparing">Foto di iCloud sta ancora preparando questa libreria. Riprova tra qualche minuto.</string>
     <string name="library_preparing_title">Apple sta preparando le tue Foto di iCloud</string>
-    <string name="library_preparing_body">Con le librerie grandi può volerci un po’. Alba continua a controllare e carica le tue foto appena sono pronte.</string>
     <string name="library_preparing_progress">Pronto al %1$d%%</string>
     <string name="library_preparing_status">Preparazione di Foto di iCloud…</string>
     <string name="library_preparing_status_progress">Preparazione di Foto di iCloud… %1$d%%</string>
@@ -1031,6 +1031,7 @@
     <string name="backup_device_folders_empty">Nessun’altra cartella con foto o video.</string>
     <string name="backup_camera_folder">%1$s (fotocamera)</string>
     <string name="free_up_space_intro">Queste foto e questi video hanno una copia identica su iCloud. Alba li ricontrolla uno per uno prima che Android ti chieda di spostarli nel cestino del telefono, dove restano per 30 giorni.</string>
+    <string name="free_up_space_checked">Copie esatte su iCloud, ricontrollate prima</string>
     <string name="free_up_space_nothing">Ancora niente da liberare. Qui compariranno le foto e i video di questo telefono con backup eseguito.</string>
     <string name="free_up_space_checking">Controllo %1$,d di %2$,d</string>
     <string name="free_up_space_button">Libera %1$s</string>
@@ -1135,10 +1136,20 @@
         <item quantity="other">%,d elementi</item>
         <item quantity="many">%,d elementi</item>
     </plurals>
-    <plurals name="free_up_space_summary">
-        <item quantity="one">%1$,d elemento · %2$s</item>
-        <item quantity="other">%1$,d elementi · %2$s</item>
-        <item quantity="many">%1$,d elementi · %2$s</item>
+    <plurals name="free_up_space_big_label">
+        <item quantity="one">liberabili da %1$,d elemento</item>
+        <item quantity="other">liberabili da %1$,d elementi</item>
+        <item quantity="many">liberabili da %1$,d elementi</item>
+    </plurals>
+    <plurals name="backup_folders_back_up">
+        <item quantity="one">foto o video nel backup</item>
+        <item quantity="other">foto e video nel backup</item>
+        <item quantity="many">foto e video nel backup</item>
+    </plurals>
+    <plurals name="backup_folders_count">
+        <item quantity="one">%1$,d cartella</item>
+        <item quantity="other">%1$,d cartelle</item>
+        <item quantity="many">%1$,d cartelle</item>
     </plurals>
     <string name="free_up_space_needs_wifi">Hai scelto di attendere il Wi-Fi. Libera spazio controlla ogni originale su iCloud, quindi connettiti prima al Wi-Fi.</string>
     <string name="could_not_reach_icloud_to_check">Impossibile raggiungere iCloud per il controllo. Non è stato rimosso nulla.</string>

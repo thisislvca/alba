@@ -447,6 +447,28 @@ class BackupPageTest {
     }
 
     @Test
+    fun deviceFoldersSumUpWhatBacksUpAsABigNumberWithTheIntroBehindTheInfoIcon() {
+        val folders = listOf(
+            DeviceFolder("device-folder:external_primary:1", "Camera", "DCIM/Camera/", 1_210, isCamera = true),
+            DeviceFolder("device-folder:external_primary:2", "Screenshots", "Pictures/Screenshots/", 40, isCamera = false, isScreenshots = true),
+            DeviceFolder("device-folder:external_primary:3", "WhatsApp Images", "Pictures/WhatsApp Images/", 7, isCamera = false),
+        )
+        compose.setContent {
+            AlbaTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Column {
+                    DeviceFoldersPage(TransferState(backup = on, backupSettings = BackupSettings(deviceFolders = setOf(DeviceFolder.SCREENSHOTS)),
+                        deviceFolders = folders), testAlbaActions())
+                }
+            }
+        }
+        compose.onNodeWithTag("backup-folders-items").assertTextEquals("1,250")
+        compose.onNodeWithText("photos and videos back up · 2 folders").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.backup_device_folders_intro)).assertDoesNotExist()
+        compose.onNodeWithTag("backup-folders-info").performClick()
+        compose.onNodeWithText(context.getString(R.string.backup_device_folders_intro)).assertIsDisplayed()
+    }
+
+    @Test
     fun turningOffAScreenshotsFolderTurnsOffScreenshotsEverywhere() {
         val saved = mutableListOf<BackupSettings>()
         val shots = DeviceFolder("device-folder:external_primary:2", "Screenshots", "Pictures/Screenshots/", 4, isCamera = false, isScreenshots = true)

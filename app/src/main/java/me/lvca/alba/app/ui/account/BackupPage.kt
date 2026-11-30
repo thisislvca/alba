@@ -47,6 +47,8 @@ import me.lvca.alba.app.platform.FREE_UP_SPACE_ENABLED
 import me.lvca.alba.app.platform.PHONE_TRASH_LIMIT
 import me.lvca.alba.app.transfers.TransferState
 import me.lvca.alba.app.ui.AccountScreenActions
+import me.lvca.alba.app.ui.countLabel
+import me.lvca.alba.app.ui.designsystem.AlbaBigNumber
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
 import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
 import me.lvca.alba.app.ui.designsystem.AlbaListGroup
@@ -62,6 +64,7 @@ import me.lvca.alba.app.ui.designsystem.AlbaTone
 import me.lvca.alba.app.ui.designsystem.color
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
+import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.localized
 import me.lvca.alba.app.ui.timestampLabel
 import me.lvca.alba.app.ui.transfers.FailureGroups
@@ -494,18 +497,20 @@ private fun BackupRow(title: String, subtitle: String, icon: ImageVector, tag: S
 internal fun DeviceFoldersPage(transfers: TransferState, actions: AccountScreenActions) {
     LaunchedEffect(Unit) { actions.loadDeviceFolders() }
     val settings = transfers.backupSettings
-    Text(stringResource(R.string.backup_device_folders_intro), style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(AlbaSpacing.lg))
     val folders = transfers.deviceFolders
     if (folders == null) {
         Text(stringResource(R.string.checking), style = MaterialTheme.typography.bodyMedium)
         return
     }
     if (folders.isEmpty()) {
+        Text(stringResource(R.string.backup_device_folders_intro), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(AlbaSpacing.lg))
         Text(stringResource(R.string.backup_device_folders_empty), style = MaterialTheme.typography.bodyMedium)
         return
     }
+    FoldersSummary(folders, settings.deviceFolders)
+    Spacer(Modifier.height(AlbaSpacing.lg))
     AlbaListGroup(Modifier.testTag("backup-folder-list")) {
         folders.forEach { folder ->
             // Screenshots folders are chosen together, by path, so one made later is covered too.
@@ -528,6 +533,36 @@ internal fun DeviceFoldersPage(transfers: TransferState, actions: AccountScreenA
     }
 }
 
+/** Whether [folder] backs up: the camera always, and the folders the user chose; screenshots folders go together. */
+private fun DeviceFolder.backsUp(chosen: Set<String>): Boolean =
+    isCamera || id in chosen || (isScreenshots && DeviceFolder.SCREENSHOTS in chosen)
+
+/**
+ * What the folder choices add up to, as a big number: how many photos and videos back up, from how many folders. Which
+ * folders always back up, and why, is behind the info icon.
+ */
+@Composable
+private fun FoldersSummary(folders: List<DeviceFolder>, chosen: Set<String>) {
+    var more by rememberSaveable { mutableStateOf(false) }
+    val backingUp = folders.filter { it.backsUp(chosen) }
+    val items = backingUp.sumOf { it.itemCount }
+    AlbaListGroup(Modifier.testTag("backup-folders-summary")) {
+        AlbaListItem {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AlbaBigNumber(countLabel(items), stringResource(R.string.label_with_detail,
+                    pluralStringResource(R.plurals.backup_folders_back_up, items),
+                    pluralStringResource(R.plurals.backup_folders_count, backingUp.size, backingUp.size)),
+                    Modifier.weight(1f), valueModifier = Modifier.testTag("backup-folders-items"))
+                AlbaInfoToggle(more, { more = it }, stringResource(R.string.details), Modifier.testTag("backup-folders-info"))
+            }
+            AlbaReveal(more) {
+                Text(stringResource(R.string.backup_device_folders_intro), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 /**
  * "Free up space": how many backed-up phone items and how much space can go, a batch re-check with progress, then
  * Android's own trash request. Nothing leaves the phone without that request, and items stay in Android's trash.
@@ -538,10 +573,19 @@ internal fun FreeUpSpacePage(transfers: TransferState, actions: AccountScreenAct
     val context = LocalContext.current
     val state = transfers.freeUpSpace
     val candidates = state.candidates
-    Text(stringResource(R.string.free_up_space_intro), style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(AlbaSpacing.lg))
+    var more by rememberSaveable { mutableStateOf(false) }
     AlbaListGroup(Modifier.testTag("free-up-space")) {
+        // That every item has an exact copy in iCloud, checked again first, in one line; how, behind the info icon.
+        AlbaListRow(stringResource(R.string.free_up_space_checked), onClick = null,
+            leading = { Icon(AlbaIcons.VerifiedUser, null, tint = AlbaTheme.colors.success) },
+            trailing = { AlbaInfoToggle(more, { more = it }, stringResource(R.string.details), Modifier.testTag("free-up-space-info")) },
+            contentPadding = PaddingValues(start = AlbaSpacing.lg, end = AlbaSpacing.xs, top = AlbaSpacing.xs, bottom = AlbaSpacing.xs))
+        AlbaReveal(more) {
+            AlbaListItem {
+                Text(stringResource(R.string.free_up_space_intro), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         AlbaListItem(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 candidates == null -> Text(stringResource(R.string.checking), style = MaterialTheme.typography.bodyMedium)
@@ -552,8 +596,8 @@ internal fun FreeUpSpacePage(transfers: TransferState, actions: AccountScreenAct
                     val now = candidates.mediaIds.size.coerceAtMost(PHONE_TRASH_LIMIT)
                     val bytes = Formatter.formatShortFileSize(context,
                         candidates.byteCounts.take(now).sum().takeIf { candidates.byteCounts.isNotEmpty() } ?: candidates.byteCount)
-                    Text(pluralStringResource(R.plurals.free_up_space_summary, now, now, bytes),
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("free-up-space-summary"))
+                    AlbaBigNumber(bytes, pluralStringResource(R.plurals.free_up_space_big_label, now, now),
+                        Modifier.testTag("free-up-space-summary"), color = MaterialTheme.colorScheme.primary)
                     val more = candidates.mediaIds.size - now
                     if (more > 0) {
                         Text(pluralStringResource(R.plurals.free_up_space_more_remain, more, more), style = MaterialTheme.typography.bodySmall,
