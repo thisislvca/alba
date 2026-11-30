@@ -251,6 +251,11 @@ class SignInFormTest {
     @Test fun webAccessOffExplainsWhatToTurnOn() {
         render(SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), webAccessOff = true))
         compose.onNodeWithTag("web-access-off").performScrollTo().assertIsDisplayed()
+        // Three numbered steps instead of a paragraph.
+        listOf(R.string.web_access_step_settings, R.string.web_access_step_icloud, R.string.web_access_step_turn_on).forEach {
+            compose.onNodeWithText(string(it)).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText(string(R.string.web_access_off_message)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.web_access_off_help)).performScrollTo().performClick()
         assertEquals(listOf("https://support.apple.com/102630"), opened)
     }

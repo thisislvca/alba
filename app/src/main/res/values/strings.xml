@@ -331,7 +331,6 @@
     <string name="source">Source</string>
     <string name="staging_original">Preparing upload</string>
     <string name="storage_available">%1$s available</string>
-    <string name="storage_is_full_uploads_may_be_refused">Storage is full. Uploads may fail.</string>
     <string name="storage_usage_is_not_available_yet">Storage usage is not available yet.</string>
     <string name="storage_used">%1$s of %2$s used</string>
     <string name="storage_family">Family</string>
@@ -716,8 +715,10 @@
     <string name="icloud_photos_is_not_active">iCloud Photos isn’t active</string>
     <string name="icloud_web_only_explanation">Your Apple Account sign-in worked, but Apple did not offer iCloud Photos for this session. That happens when iCloud Photos has never been turned on, for new web-only accounts, and sometimes for accounts with a device on an iOS beta. Check again in a few minutes.</string>
     <string name="how_to_activate_icloud_photos">Activate it once on an Apple device</string>
-    <string name="activate_icloud_photos_steps">Sign in on an iPhone, iPad or Mac, then turn on iCloud Photos in that device’s iCloud settings. Come back to Alba and check again.</string>
-    <string name="icloud_plus_not_required">iCloud+ is optional. Activating the full iCloud account already includes 5 GB of free storage.</string>
+    <string name="activate_step_sign_in">Sign in on an iPhone, iPad or Mac</string>
+    <string name="activate_step_turn_on">Turn on iCloud Photos in its iCloud settings</string>
+    <string name="activate_step_check">Come back here and check again</string>
+    <string name="icloud_plus_optional">No iCloud+ needed: 5 GB is free</string>
     <string name="check_again">Check again</string>
     <string name="see_all">See all</string>
     <string name="view_album">View album</string>
@@ -745,7 +746,6 @@
     <string name="profile_about_detail">Privacy, diagnostics and app information</string>
     <string name="profile_plan_storage">iCloud plan &amp; storage</string>
     <string name="profile_example_allowance">Example storage · not your account</string>
-    <string name="profile_account_allowance">Storage available to your account</string>
     <string name="profile_demo_storage">Connect your Apple Account to see your storage allowance and usage.</string>
     <string name="profile_manage_plan">View plan on iCloud.com</string>
     <string name="profile_plan_note">Plan, billing and sharing details are available on iCloud.com.</string>
@@ -1182,6 +1182,9 @@
     <string name="web_access_off_title">Turn on web access to iCloud data</string>
     <string name="web_access_off_message">Access iCloud Data on the Web is off for this account. Advanced Data Protection turns it off by default. On your iPhone, open Settings, tap your name, then iCloud, and turn it on.</string>
     <string name="web_access_off_help">How to turn it on</string>
+    <string name="web_access_step_settings">On your iPhone, open Settings</string>
+    <string name="web_access_step_icloud">Tap your name, then iCloud</string>
+    <string name="web_access_step_turn_on">Turn on Access iCloud Data on the Web</string>
     <string name="browser_unavailable">No browser is available to open this link.</string>
     <!-- Sign-out confirmation. -->
     <string name="sign_out_confirm_title">Sign out of iCloud?</string>
@@ -1306,6 +1309,13 @@
     <string name="permission_change">Change</string>
     <string name="permission_open_settings">Open settings</string>
     <string name="permission_allowed_description">Allowed</string>
+    <string name="permission_word_denied">Not allowed</string>
+    <string name="permission_word_selected">Selected only</string>
+    <string name="permission_word_unrestricted">Unrestricted</string>
+    <string name="permission_word_optimized">Optimized</string>
+    <string name="permission_word_restricted">Restricted</string>
+    <string name="permission_word_on">On</string>
+    <string name="permission_word_off">Off</string>
     <string name="permission_photos">Photos and videos</string>
     <string name="permission_photos_full">Full access</string>
     <string name="permission_photos_selected">Selected photos only: automatic backup needs full access</string>

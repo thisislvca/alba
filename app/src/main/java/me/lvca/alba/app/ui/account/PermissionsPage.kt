@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -24,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -44,6 +46,9 @@ import me.lvca.alba.app.ui.designsystem.AlbaIcons
 import me.lvca.alba.app.ui.designsystem.AlbaListGroup
 import me.lvca.alba.app.ui.designsystem.AlbaListItem
 import me.lvca.alba.app.ui.designsystem.AlbaListRow
+import me.lvca.alba.app.ui.designsystem.AlbaReveal
+import me.lvca.alba.app.ui.designsystem.AlbaStatusDot
+import me.lvca.alba.app.ui.designsystem.AlbaTone
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 
@@ -119,14 +124,29 @@ private fun PermissionsSummary(permissions: AppPermissions) {
     }
 }
 
+/**
+ * A permission as its glyph and name over a status dot and one word ("Allowed", "Optimized"), with Allow or Open
+ * settings at the end. Tapping the row says what the state means for backup, in one line.
+ */
 @Composable
 private fun PermissionRow(permission: AppPermission, permissions: AppPermissions, fix: PermissionFix?, apply: (PermissionFix) -> Unit) {
+    var open by rememberSaveable(permission.id) { mutableStateOf(false) }
     AlbaListRow(
         title = stringResource(permission.title()),
-        onClick = null,
+        onClick = { open = !open },
         modifier = Modifier.testTag("permission-${permission.id}"),
-        subtitle = permissionStatus(permission, permissions),
-        subtitleModifier = Modifier.testTag("permission-status-${permission.id}"),
+        leading = { Icon(permission.icon(), null, tint = MaterialTheme.colorScheme.primary) },
+        supporting = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
+                AlbaStatusDot(if (fix == null) AlbaTone.GOOD else AlbaTone.PROBLEM)
+                Text(stringResource(permissionWord(permission, permissions)), Modifier.testTag("permission-status-${permission.id}"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            AlbaReveal(open) {
+                Text(permissionStatus(permission, permissions), Modifier.padding(top = AlbaSpacing.xs).testTag("permission-detail-${permission.id}"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
         trailing = {
             if (fix == null) {
                 Icon(AlbaIcons.Check, stringResource(R.string.permission_allowed_description), tint = MaterialTheme.colorScheme.primary)
@@ -140,6 +160,31 @@ private fun PermissionRow(permission: AppPermission, permissions: AppPermissions
     )
 }
 
+private fun AppPermission.icon(): ImageVector = when (this) {
+    AppPermission.PHOTOS -> AlbaIcons.PhotoLibrary
+    AppPermission.LOCATION -> AlbaIcons.Place
+    AppPermission.NOTIFICATIONS -> AlbaIcons.Notifications
+    AppPermission.BATTERY -> AlbaIcons.BatteryCharging
+    AppPermission.BACKGROUND_DATA -> AlbaIcons.SignalCellular
+    AppPermission.ICLOUD_LINKS -> AlbaIcons.Link
+}
+
+/** The state in a word, beside its dot. */
+private fun permissionWord(permission: AppPermission, permissions: AppPermissions): Int = when (permission) {
+    AppPermission.PHOTOS -> when (permissions.photos) {
+        PhotoAccess.FULL -> R.string.permission_photos_full
+        PhotoAccess.SELECTED -> R.string.permission_word_selected
+        PhotoAccess.NONE -> R.string.permission_word_denied
+    }
+    AppPermission.LOCATION -> if (permissions.location) R.string.permission_allowed_description else R.string.permission_word_denied
+    AppPermission.NOTIFICATIONS -> if (permissions.notifications != false) R.string.permission_allowed_description
+        else R.string.permission_word_denied
+    AppPermission.BATTERY -> if (permissions.batteryUnrestricted) R.string.permission_word_unrestricted else R.string.permission_word_optimized
+    AppPermission.BACKGROUND_DATA -> if (permissions.backgroundDataRestricted) R.string.permission_word_restricted
+        else R.string.permission_allowed_description
+    AppPermission.ICLOUD_LINKS -> if (permissions.iCloudLinks != false) R.string.permission_word_on else R.string.permission_word_off
+}
+
 private fun AppPermission.title(): Int = when (this) {
     AppPermission.PHOTOS -> R.string.permission_photos
     AppPermission.LOCATION -> R.string.permission_location
@@ -149,7 +194,7 @@ private fun AppPermission.title(): Int = when (this) {
     AppPermission.ICLOUD_LINKS -> R.string.permission_icloud_links
 }
 
-/** The row's status, with why it matters in the same short line. */
+/** What the row's state means for backup, in one short line, shown when the row is tapped. */
 @Composable
 private fun permissionStatus(permission: AppPermission, permissions: AppPermissions): String = stringResource(when (permission) {
     AppPermission.PHOTOS -> when (permissions.photos) {

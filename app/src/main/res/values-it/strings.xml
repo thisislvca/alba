@@ -331,7 +331,6 @@
     <string name="source">Origine</string>
     <string name="staging_original">Preparazione del caricamento</string>
     <string name="storage_available">%1$s disponibili</string>
-    <string name="storage_is_full_uploads_may_be_refused">Lo spazio è esaurito. I caricamenti potrebbero non riuscire.</string>
     <string name="storage_usage_is_not_available_yet">L’utilizzo dello spazio non è ancora disponibile.</string>
     <string name="storage_used">%1$s utilizzati su %2$s</string>
     <string name="storage_family">Famiglia</string>
@@ -719,8 +718,10 @@
     <string name="icloud_photos_is_not_active">Foto di iCloud non è attivo</string>
     <string name="icloud_web_only_explanation">L’accesso all’Account Apple è riuscito, ma Apple non ha reso disponibile Foto di iCloud per questa sessione. Succede se Foto di iCloud non è mai stato attivato, per i nuovi account creati sul web e a volte per gli account con un dispositivo con iOS beta. Controlla di nuovo tra qualche minuto.</string>
     <string name="how_to_activate_icloud_photos">Attiva Foto di iCloud su un dispositivo Apple</string>
-    <string name="activate_icloud_photos_steps">Accedi su un iPhone, iPad o Mac, poi attiva Foto di iCloud nelle impostazioni iCloud del dispositivo. Torna su Alba e controlla di nuovo.</string>
-    <string name="icloud_plus_not_required">iCloud+ è facoltativo. Attivando l’account iCloud completo ottieni già 5 GB di spazio gratuito.</string>
+    <string name="activate_step_sign_in">Accedi su un iPhone, iPad o Mac</string>
+    <string name="activate_step_turn_on">Attiva Foto di iCloud nelle sue impostazioni iCloud</string>
+    <string name="activate_step_check">Torna qui e controlla di nuovo</string>
+    <string name="icloud_plus_optional">Non serve iCloud+: 5 GB sono gratuiti</string>
     <string name="check_again">Controlla di nuovo</string>
     <string name="see_all">Mostra tutto</string>
     <string name="view_album">Apri album</string>
@@ -748,7 +749,6 @@
     <string name="profile_about_detail">Privacy, diagnostica e informazioni sull’app</string>
     <string name="profile_plan_storage">Piano e spazio iCloud</string>
     <string name="profile_example_allowance">Spazio di esempio · non del tuo account</string>
-    <string name="profile_account_allowance">Spazio previsto per il tuo account</string>
     <string name="profile_demo_storage">Collega il tuo Account Apple per vedere lo spazio disponibile e utilizzato.</string>
     <string name="profile_manage_plan">Visualizza piano su iCloud.com</string>
     <string name="profile_plan_note">I dettagli del piano, della fatturazione e della condivisione sono disponibili su iCloud.com.</string>
@@ -1218,6 +1218,9 @@
     <string name="web_access_off_title">Attiva l’accesso web ai dati di iCloud</string>
     <string name="web_access_off_message">“Accedi ai dati di iCloud sul web” è disattivato per questo account. La Protezione avanzata dei dati lo disattiva per impostazione predefinita. Sull’iPhone apri Impostazioni, tocca il tuo nome, poi iCloud, e attivalo.</string>
     <string name="web_access_off_help">Come attivarlo</string>
+    <string name="web_access_step_settings">Sull’iPhone, apri Impostazioni</string>
+    <string name="web_access_step_icloud">Tocca il tuo nome, poi iCloud</string>
+    <string name="web_access_step_turn_on">Attiva Accedi ai dati di iCloud sul web</string>
     <string name="browser_unavailable">Nessun browser disponibile per aprire questo link.</string>
     <string name="sign_out_confirm_title">Uscire da iCloud?</string>
     <string name="remove_saved_account_confirm_title">Rimuovere l’account salvato?</string>
@@ -1346,6 +1349,13 @@
     <string name="permission_change">Modifica</string>
     <string name="permission_open_settings">Apri impostazioni</string>
     <string name="permission_allowed_description">Consentito</string>
+    <string name="permission_word_denied">Non consentito</string>
+    <string name="permission_word_selected">Solo alcune</string>
+    <string name="permission_word_unrestricted">Senza restrizioni</string>
+    <string name="permission_word_optimized">Ottimizzata</string>
+    <string name="permission_word_restricted">Limitati</string>
+    <string name="permission_word_on">Attivi</string>
+    <string name="permission_word_off">Disattivati</string>
     <string name="permission_photos">Foto e video</string>
     <string name="permission_photos_full">Accesso completo</string>
     <string name="permission_photos_selected">Solo foto selezionate: il backup automatico richiede l’accesso completo</string>
