@@ -3,6 +3,7 @@ package me.lvca.alba.protocol.photos
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
 import me.lvca.alba.protocol.auth.AppleProtocolError
 import me.lvca.alba.protocol.auth.AppleProtocolException
+import me.lvca.alba.protocol.auth.AppleSharedAlbumsThrottledException
 import me.lvca.alba.protocol.auth.AppleThrottledException
 import me.lvca.alba.protocol.network.AppleClientProfile.addWebClientBuild
 import me.lvca.alba.protocol.network.AppleEndpointPolicy
@@ -155,6 +156,9 @@ internal enum class CloudKitFailures {
                 else -> "Apple Photos returned HTTP $code."
             },
         )
+        // Shared albums stay "unavailable" to their callers, but a refresh can tell Apple is shedding load and wait.
+        code in THROTTLING_STATUSES -> AppleSharedAlbumsThrottledException("Shared albums returned HTTP $code. Refresh to check access.",
+            retryAfterMillis)
         else -> AppleProtocolException(
             if (rejectsSession(code)) AppleProtocolError.SESSION_EXPIRED else AppleProtocolError.PHOTOS_UNAVAILABLE,
             "Shared albums returned HTTP $code. Refresh to check access.",

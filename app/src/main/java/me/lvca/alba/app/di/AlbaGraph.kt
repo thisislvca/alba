@@ -115,6 +115,7 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics) {
         cache = MediaFileCache(appContext, cacheLimitBytes = { storageLimits.cacheLimit.value.bytes }),
         protocolStatus = protocolStatus,
         thumbnailBudget = { storageLimits.thumbnailBudget.value },
+        diagnostics = diagnostics.refresh,
     )
 
     /** Saves the offline set's thumbnails; the worker runs it, and changing the budget stops it first. */

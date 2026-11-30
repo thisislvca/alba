@@ -37,3 +37,12 @@ class AppleThrottledException(
     message: String,
     override val retryAfterMillis: Long?,
 ) : AppleProtocolException(AppleProtocolError.NETWORK, message), me.lvca.alba.engine.source.ThrottledFailure
+
+/**
+ * Shared albums answered HTTP 429 or 503. Callers still see the albums as unavailable, as for any shared-album failure,
+ * while a library refresh waits [retryAfterMillis] or a growing wait and asks again, as for the personal library.
+ */
+class AppleSharedAlbumsThrottledException(
+    message: String,
+    override val retryAfterMillis: Long?,
+) : AppleProtocolException(AppleProtocolError.PHOTOS_UNAVAILABLE, message), me.lvca.alba.engine.source.ThrottledFailure
