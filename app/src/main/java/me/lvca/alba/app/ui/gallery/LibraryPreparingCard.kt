@@ -31,8 +31,8 @@ internal fun libraryPreparingLabel(preparing: LibraryPreparing): String =
 
 /**
  * Apple is still indexing the iCloud library: a calm, lasting note above the phone's own photos rather than an error
- * and an empty library. Alba checks again by itself; [checkNow] is there for the impatient. Nothing in it moves, and
- * the bar only shows a percentage Apple reported.
+ * and an empty library, with no paragraph to repeat what the bar says. Alba checks again by itself; [checkNow] is
+ * there for the impatient. Nothing in it moves, and the bar only shows a percentage Apple reported.
  */
 @Composable
 internal fun LibraryPreparingCard(preparing: LibraryPreparing, checking: Boolean, checkNow: () -> Unit, modifier: Modifier = Modifier) {
@@ -41,12 +41,11 @@ internal fun LibraryPreparingCard(preparing: LibraryPreparing, checking: Boolean
             Icon(AlbaIcons.CloudQueue, null, Modifier.padding(top = 2.dp).size(AlbaIconSize.standard), tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.library_preparing_title), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.library_preparing_body), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 preparing.progress?.let { progress ->
-                    LinearProgressIndicator(progress = { progress / PERCENT }, modifier = Modifier.fillMaxWidth().testTag("library-preparing-bar"))
+                    // The percentage is the figure that matters, so it is large, over the bar it fills.
                     Text(stringResource(R.string.library_preparing_progress, progress), Modifier.testTag("library-preparing-progress"),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                    LinearProgressIndicator(progress = { progress / PERCENT }, modifier = Modifier.fillMaxWidth().testTag("library-preparing-bar"))
                 }
                 TextButton(onClick = checkNow, enabled = !checking, contentPadding = PaddingValues(horizontal = 0.dp),
                     modifier = Modifier.testTag("library-preparing-check")) {

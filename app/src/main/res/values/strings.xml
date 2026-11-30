@@ -525,6 +525,7 @@
     <string name="clear_storage_title">Clear %1$s?</string>
     <string name="refresh_phone_storage">Refresh phone storage</string>
     <string name="thumbnails_retained_by_default">Thumbnails of your newest photos stay on this phone, so you can browse without a connection.</string>
+    <string name="phone_storage_saved_label">saved on this phone by Alba</string>
     <string name="offline_photos">Offline photos</string>
     <string name="offline_photos_explanation">Keep photos available offline so you can browse your library without a connection. If your library needs more room, your newest photos are kept.</string>
     <string name="offline_photos_progress">%1$s of %2$s available offline</string>
@@ -712,7 +713,6 @@
     <string name="about_hide_notices">Hide notices</string>
     <string name="icloud_photos_still_preparing">iCloud Photos is still preparing this library. Try again in a few minutes.</string>
     <string name="library_preparing_title">Apple is getting your iCloud Photos ready</string>
-    <string name="library_preparing_body">This can take a while for large libraries. Alba keeps checking and loads your photos as soon as they’re ready.</string>
     <string name="library_preparing_progress">%1$d%% ready</string>
     <string name="library_preparing_status">Getting iCloud Photos ready…</string>
     <string name="library_preparing_status_progress">Getting iCloud Photos ready… %1$d%%</string>
@@ -1015,6 +1015,7 @@
     <string name="backup_device_folders_empty">No other folders with photos or videos.</string>
     <string name="backup_camera_folder">%1$s (camera)</string>
     <string name="free_up_space_intro">These photos and videos have an exact copy in iCloud. Alba checks each one again before Android asks you to move them to the phone trash, where they stay for 30 days.</string>
+    <string name="free_up_space_checked">Exact copies in iCloud, checked again first</string>
     <string name="free_up_space_nothing">Nothing to free up yet. Backed-up photos and videos on this phone will appear here.</string>
     <string name="free_up_space_checking">Checking %1$,d of %2$,d</string>
     <string name="free_up_space_button">Free up %1$s</string>
@@ -1104,9 +1105,17 @@
         <item quantity="one">%,d item</item>
         <item quantity="other">%,d items</item>
     </plurals>
-    <plurals name="free_up_space_summary">
-        <item quantity="one">%1$,d item · %2$s</item>
-        <item quantity="other">%1$,d items · %2$s</item>
+    <plurals name="free_up_space_big_label">
+        <item quantity="one">can be freed from %1$,d item</item>
+        <item quantity="other">can be freed from %1$,d items</item>
+    </plurals>
+    <plurals name="backup_folders_back_up">
+        <item quantity="one">photo or video backs up</item>
+        <item quantity="other">photos and videos back up</item>
+    </plurals>
+    <plurals name="backup_folders_count">
+        <item quantity="one">%1$,d folder</item>
+        <item quantity="other">%1$,d folders</item>
     </plurals>
     <string name="free_up_space_needs_wifi">You chose to wait for Wi-Fi. Free up space checks each original in iCloud, so connect to Wi-Fi first.</string>
     <string name="could_not_reach_icloud_to_check">Couldn’t reach iCloud to check. Nothing was removed.</string>
