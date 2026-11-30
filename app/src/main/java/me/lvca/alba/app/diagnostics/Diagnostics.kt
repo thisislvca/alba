@@ -34,6 +34,9 @@ private const val ITEM_PHASE_SAMPLE_RATE = 0.25
 enum class DiagnosticOperation(val wireName: String, val sampleRate: Double) {
     APP_INITIALIZED("app.initialized", 1.0),
     GALLERY_REFRESH("gallery.refresh", 1.0),
+
+    /** One step of a library refresh: the library read, Recently Deleted, Hidden, albums, shared albums, publishing. */
+    GALLERY_REFRESH_STEP("gallery.refresh_step", 1.0),
     DEVICE_REFRESH("gallery.device_refresh", 0.25),
     PREVIEW_DOWNLOAD("media.preview", 0.10),
     VIEWER_DOWNLOAD("media.viewer", 0.25),
@@ -120,6 +123,9 @@ class SentryAlbaDiagnostics(context: Context) : AlbaDiagnostics, AccountTelemetr
 
     /** Backup's spans, breadcrumbs and events, sent only while diagnostics are on. */
     val backup: me.lvca.alba.engine.model.BackupDiagnostics = SentryBackupTracing { enabled.value && initialized.get() }
+
+    /** How long each library refresh step took, sent only while diagnostics are on. */
+    val refresh: me.lvca.alba.engine.model.RefreshDiagnostics = SentryRefreshTracing { enabled.value && initialized.get() }
 
     fun initialize() {
         if (mutableEnabled.value) initializeSentry()

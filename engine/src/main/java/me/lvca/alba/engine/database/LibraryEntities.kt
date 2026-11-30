@@ -38,6 +38,11 @@ interface LibraryDao {
     @Transaction @Query("SELECT * FROM collection_members") fun observeMembers(): Flow<List<CollectionMemberEntity>>
     @Query("DELETE FROM collections") suspend fun clearCollections()
     @Query("DELETE FROM collection_members WHERE account NOT LIKE 'device:%'") suspend fun clearMembers()
+    @Query("""DELETE FROM collection_members WHERE account = :account AND collectionId IN
+        (SELECT collectionId FROM collections WHERE account = :account AND sharedGeneration IS NOT NULL)""")
+    suspend fun clearSharedMembers(account: String)
+    @Query("DELETE FROM collections WHERE account = :account AND sharedGeneration IS NOT NULL")
+    suspend fun clearSharedCollections(account: String)
     @Upsert suspend fun putCollections(items: List<CollectionEntity>)
     @Upsert suspend fun putMembers(items: List<CollectionMemberEntity>)
     @Transaction @Query("SELECT * FROM batch_items ORDER BY createdAt, batchId, mediaId") fun observeBatches(): Flow<List<BatchItemEntity>>
