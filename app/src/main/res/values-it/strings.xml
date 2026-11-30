@@ -598,6 +598,13 @@
     <string name="shared_album_info">Dettagli dell’album condiviso</string>
     <string name="shared_copy_notice">Una copia condivisa è separata dalla libreria personale. Salvarla sul telefono non esegue il backup dell’originale.</string>
     <string name="shared_upgrade_notice">L’aggiornamento riguarda i nuovi elementi condivisi: non ripristina i dettagli persi nelle vecchie copie. Gli album esistenti non vengono mai aggiornati automaticamente.</string>
+    <string name="shared_fact_original">Risoluzione originale</string>
+    <string name="shared_fact_owner_storage">Usa lo spazio iCloud del proprietario</string>
+    <string name="shared_fact_link">Invita persone con un link</string>
+    <string name="shared_fact_lower">Copie a risoluzione ridotta</string>
+    <string name="shared_fact_no_quota">Non usa lo spazio iCloud</string>
+    <string name="shared_fact_owner_decides">Il proprietario decide chi può aggiungere</string>
+    <string name="shared_fact_separate">Separate dalla tua libreria</string>
     <string name="shared_understood">Ho capito</string>
     <string name="shared_empty">Qui trovi i tuoi album condivisi e quelli condivisi con te.</string>
     <string name="shared_create">Nuovo album condiviso</string>
@@ -612,7 +619,6 @@
 <string name="shared_contribute_failed">Impossibile confermare l’aggiunta delle foto. Controlla l’album su iCloud. Riprovando con la stessa selezione, Alba controlla prima, così niente viene aggiunto due volte.</string>
 <string name="shared_album_empty">Non ci sono ancora foto condivise.</string>
 <string name="shared_create_private_notice">L’album nasce privato, con te come unico partecipante. Invita altre persone quando vuoi.</string>
-<string name="shared_manage_explanation">Gestisci persone, commenti e inviti supportati in Alba. Apri iCloud per aggiornare gli album e per i formati di invito che richiedono Apple.</string>
 <string name="shared_manage_icloud">Altro su iCloud</string>
     <string name="shared_legacy_formats">Gli album classici accettano JPEG, PNG, HEIC, MP4 e MOV. Live Photo e altri formati sono esclusi, così non si perde nulla senza avviso. Per questi usa un nuovo album condiviso.</string>
     <string name="shared_refresh_unavailable">Le tue foto sono aggiornate, ma non è stato possibile aggiornare gli Album condivisi. Le foto condivise salvate sono ancora disponibili. Trascina verso il basso per riprovare.</string>
