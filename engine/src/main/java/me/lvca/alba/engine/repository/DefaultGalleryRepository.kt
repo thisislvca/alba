@@ -589,6 +589,8 @@ class DefaultGalleryRepository(
     /** This account's last shared albums as the catalog stores them, with their cached bytes. */
     private suspend fun storedSharedAlbums(account: String): SharedCatalogSnapshot {
         val previous = library.observeCollections().first().filter { it.account == account && it.sharedGeneration != null }
+        // No shared albums yet: nothing to keep, and the refresh reads no more of the catalog for them.
+        if (previous.isEmpty()) return SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()))
         val collectionIds = previous.map { it.collectionId }.toSet()
         val records = sync.cloudItemsWithPrefix(sharedPrefix(account)).map(::toRemote)
         val recordIds = records.map { it.id }.toSet()
@@ -613,12 +615,12 @@ class DefaultGalleryRepository(
         checkAccount(account, StoredMessage.ACCOUNT_CHANGED_DURING_REFRESH.code)
         pacing.traced(RefreshStep.PUBLISH_SHARED) { exclusiveCatalog {
             checkAccount(account, "Account changed before publishing shared albums")
-            database.withTransaction {
+            val removed = database.withTransaction {
                 val prefix = sharedPrefix(account)
                 // Only this account's shared rows, albums and members are replaced; the library published already.
                 sync.unstampWithPrefix(prefix)
                 writeRecords(shared.records, UUID.randomUUID().toString())
-                sync.deleteUnstampedWithPrefix(prefix)
+                val gone = sync.deleteUnstampedWithPrefix(prefix)
                 library.clearSharedMembers(account)
                 library.clearSharedCollections(account)
                 library.putCollections(shared.collections.collections.map { it.toEntity(account) })
@@ -627,8 +629,10 @@ class DefaultGalleryRepository(
                 library.putMembers(shared.collections.members.flatMap { (id, members) ->
                     members.filter { it in present }.map { CollectionMemberEntity(account, id, it) }
                 })
+                gone
             }
-            cache.pruneTo(sync.cloudCachePaths().toSet())
+            // Only photos that left a shared album can free cached bytes, so the catalog is read again only then.
+            if (removed > 0) cache.pruneTo(sync.cloudCachePaths().toSet())
         } }
         return true
     }

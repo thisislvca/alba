@@ -250,9 +250,9 @@ interface CatalogSyncDao {
     @Query("UPDATE catalog_items SET lastSeenScanId = '' WHERE origin = 'ICLOUD' AND substr(mediaId, 1, length(:prefix)) = :prefix")
     suspend fun unstampWithPrefix(prefix: String)
 
-    /** Removes the unseen iCloud rows whose media id starts with [prefix], leaving every other row as it is. */
+    /** Removes the unseen iCloud rows whose media id starts with [prefix], leaving every other row as it is; returns how many. */
     @Query("DELETE FROM catalog_items WHERE origin = 'ICLOUD' AND lastSeenScanId = '' AND substr(mediaId, 1, length(:prefix)) = :prefix")
-    suspend fun deleteUnstampedWithPrefix(prefix: String)
+    suspend fun deleteUnstampedWithPrefix(prefix: String): Int
 
     /** Every cached file an iCloud row still points at, for pruning the cache without loading the catalog. */
     @Transaction
