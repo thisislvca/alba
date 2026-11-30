@@ -39,7 +39,19 @@ abstract class ActivitySheetScreenshots(private val variant: String, private val
         captureScreenRoboImage("src/test/screenshots/$variant/$name.png", roborazziOptions = strict)
     }
 
-    @Test fun activity() {
+    // One capture per test: CI's golden update counts one Roborazzi result per screenshot test.
+    @Test fun heldBack() {
+        show()
+        capture("activity-sheet-held-back")
+    }
+
+    @Test fun queue() {
+        show()
+        compose.onNodeWithTag("transfer-row-picked").performScrollTo()
+        capture("activity-sheet-held-back-queue")
+    }
+
+    private fun show() {
         val queue = listOf(
             TransferView(TransferId("video"), library[0].id, "IMG_0412.MOV", TransferViewState.WAITING, LARGE_ITEM_BYTES + 1, 1, automatic = true),
             TransferView(TransferId("access"), library[1].id, "IMG_0413.HEIC", TransferViewState.NEEDS_ATTENTION, 1, 1, automatic = true,
@@ -55,9 +67,6 @@ abstract class ActivitySheetScreenshots(private val variant: String, private val
                 includesExisting = true), queue = queue),
             darkTheme = darkTheme)
         compose.onNodeWithTag("activity-button").performClick()
-        capture("activity-sheet-held-back")
-        compose.onNodeWithTag("transfer-row-picked").performScrollTo()
-        capture("activity-sheet-held-back-queue")
     }
 }
 
