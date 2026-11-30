@@ -713,7 +713,7 @@ private fun AlbaMain(
         RootDialog.DemoUpload, null -> Unit
     }
     transfers.backupSetup?.takeUnless { it.awaitingPermissions }?.let { setup ->
-        BackupDisclosure(setup, storageFull = session.accountInfo.storage?.let { !it.isDemo && it.usedBytes >= it.totalBytes } == true,
+        BackupDisclosure(setup, storage = session.accountInfo.storage?.takeUnless { it.isDemo },
             accept = viewModel.transfers::acceptBackupDisclosure, dismiss = viewModel.transfers::dismissBackupSetup)
     }
     LaunchedEffect(notificationAnswered) {
