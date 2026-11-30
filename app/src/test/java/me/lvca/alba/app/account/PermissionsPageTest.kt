@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,19 +78,33 @@ class PermissionsPageTest {
         allowEverything()
         render()
         summary(app.getString(R.string.permissions_summary_allowed))
-        status(AppPermission.PHOTOS, R.string.permission_photos_full)
-        status(AppPermission.LOCATION, R.string.permission_location_allowed)
-        status(AppPermission.NOTIFICATIONS, R.string.permission_notifications_allowed)
-        status(AppPermission.BATTERY, R.string.permission_battery_unrestricted)
-        status(AppPermission.BACKGROUND_DATA, R.string.permission_background_data_allowed)
+        status(AppPermission.PHOTOS, R.string.permission_photos_full, R.string.permission_photos_full)
+        status(AppPermission.LOCATION, R.string.permission_allowed_description, R.string.permission_location_allowed)
+        status(AppPermission.NOTIFICATIONS, R.string.permission_allowed_description, R.string.permission_notifications_allowed)
+        status(AppPermission.BATTERY, R.string.permission_word_unrestricted, R.string.permission_battery_unrestricted)
+        status(AppPermission.BACKGROUND_DATA, R.string.permission_allowed_description, R.string.permission_background_data_allowed)
         AppPermission.entries.forEach { compose.onNodeWithTag("permission-action-${it.id}").assertDoesNotExist() }
+    }
+
+    @Test fun eachRowIsADotAndOneWordAndSaysWhatItMeansOnlyWhenTapped() {
+        allowEverything()
+        render()
+        val location = AppPermission.LOCATION.id
+        compose.onNodeWithTag("permission-status-$location", useUnmergedTree = true).performScrollTo()
+            .assertTextEquals(app.getString(R.string.permission_allowed_description))
+        compose.onNodeWithTag("permission-detail-$location", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("permission-$location").performClick()
+        compose.onNodeWithTag("permission-detail-$location", useUnmergedTree = true)
+            .assertTextEquals(app.getString(R.string.permission_location_allowed))
+        compose.onNodeWithTag("permission-$location").performClick()
+        compose.onNodeWithTag("permission-detail-$location", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun nothingAllowedCountsEveryRowAndAsksForPhotosThroughTheAppsPhotoRequest() {
         render()
         // Photos, location, notifications and battery; background data is not restricted by default.
         summary(app.resources.getQuantityString(R.plurals.permissions_summary_attention, 4, 4))
-        status(AppPermission.PHOTOS, R.string.permission_photos_none)
+        status(AppPermission.PHOTOS, R.string.permission_word_denied, R.string.permission_photos_none)
         action(AppPermission.PHOTOS, R.string.permission_allow).performClick()
         compose.runOnIdle { assertEquals(1, photoRequests) }
     }
@@ -106,7 +122,7 @@ class PermissionsPageTest {
         shadowOf(app).denyPermissions(*fullPhotos)
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
         render()
-        status(AppPermission.PHOTOS, R.string.permission_photos_selected)
+        status(AppPermission.PHOTOS, R.string.permission_word_selected, R.string.permission_photos_selected)
         action(AppPermission.PHOTOS, R.string.permission_change).performClick()
         compose.runOnIdle { assertEquals(1, photoRequests) }
     }
@@ -123,7 +139,7 @@ class PermissionsPageTest {
         allowEverything()
         shadowOf(app).denyPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
         render()
-        status(AppPermission.LOCATION, R.string.permission_location_denied)
+        status(AppPermission.LOCATION, R.string.permission_word_denied, R.string.permission_location_denied)
         action(AppPermission.LOCATION, R.string.permission_allow).performClick()
         compose.runOnIdle {
             val requested = shadowOf(compose.activity).lastRequestedPermission
@@ -145,7 +161,7 @@ class PermissionsPageTest {
         allowEverything()
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         render()
-        status(AppPermission.NOTIFICATIONS, R.string.permission_notifications_denied)
+        status(AppPermission.NOTIFICATIONS, R.string.permission_word_denied, R.string.permission_notifications_denied)
         action(AppPermission.NOTIFICATIONS, R.string.permission_allow).performClick()
         compose.runOnIdle {
             assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -157,7 +173,7 @@ class PermissionsPageTest {
         allowEverything()
         shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
         render()
-        status(AppPermission.NOTIFICATIONS, R.string.permission_notifications_denied)
+        status(AppPermission.NOTIFICATIONS, R.string.permission_word_denied, R.string.permission_notifications_denied)
         action(AppPermission.NOTIFICATIONS, R.string.permission_open_settings).performClick()
         val opened = shadowOf(compose.activity).nextStartedActivity
         assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, opened.action)
@@ -170,7 +186,7 @@ class PermissionsPageTest {
         exemptFromBatteryOptimisation()
         render()
         compose.onNodeWithTag("permission-notifications").assertDoesNotExist()
-        status(AppPermission.PHOTOS, R.string.permission_photos_full)
+        status(AppPermission.PHOTOS, R.string.permission_photos_full, R.string.permission_photos_full)
         summary(app.getString(R.string.permissions_summary_allowed))
     }
 
@@ -178,7 +194,7 @@ class PermissionsPageTest {
         allowEverything()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(app.packageName, false)
         render()
-        status(AppPermission.BATTERY, R.string.permission_battery_optimized)
+        status(AppPermission.BATTERY, R.string.permission_word_optimized, R.string.permission_battery_optimized)
         action(AppPermission.BATTERY, R.string.permission_open_settings).performClick()
         // The settings list, never the direct exemption request Play restricts.
         assertEquals(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, shadowOf(compose.activity).nextStartedActivity.action)
@@ -189,7 +205,7 @@ class PermissionsPageTest {
         shadowOf(app.getSystemService(ConnectivityManager::class.java))
             .setRestrictBackgroundStatus(ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED)
         render()
-        status(AppPermission.BACKGROUND_DATA, R.string.permission_background_data_restricted)
+        status(AppPermission.BACKGROUND_DATA, R.string.permission_word_restricted, R.string.permission_background_data_restricted)
         summary(app.resources.getQuantityString(R.plurals.permissions_summary_attention, 1, 1))
         action(AppPermission.BACKGROUND_DATA, R.string.permission_open_settings).performClick()
         val opened = shadowOf(compose.activity).nextStartedActivity
@@ -201,14 +217,14 @@ class PermissionsPageTest {
         allowEverything()
         shadowOf(app).denyPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
         render()
-        status(AppPermission.LOCATION, R.string.permission_location_denied)
+        status(AppPermission.LOCATION, R.string.permission_word_denied, R.string.permission_location_denied)
 
         // The user allows it in Settings and returns to Alba.
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_MEDIA_LOCATION)
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
 
-        status(AppPermission.LOCATION, R.string.permission_location_allowed)
+        status(AppPermission.LOCATION, R.string.permission_allowed_description, R.string.permission_location_allowed)
         summary(app.getString(R.string.permissions_summary_allowed))
         compose.onNodeWithTag("permission-action-location").assertDoesNotExist()
     }
@@ -216,7 +232,7 @@ class PermissionsPageTest {
     @Test fun iCloudLinksOffExplainAndOpenAlbasOpenByDefaultSettings() {
         allowEverything()
         render(links = false)
-        status(AppPermission.ICLOUD_LINKS, R.string.permission_icloud_links_off)
+        status(AppPermission.ICLOUD_LINKS, R.string.permission_word_off, R.string.permission_icloud_links_off)
         // Opening links in Alba is a convenience: the summary, also shown on Profile and Backup, doesn't count it.
         summary(app.getString(R.string.permissions_summary_allowed))
         action(AppPermission.ICLOUD_LINKS, R.string.permission_open_settings).performClick()
@@ -228,7 +244,7 @@ class PermissionsPageTest {
     @Test fun iCloudLinksOnShowAsAllowed() {
         allowEverything()
         render(links = true)
-        status(AppPermission.ICLOUD_LINKS, R.string.permission_icloud_links_allowed)
+        status(AppPermission.ICLOUD_LINKS, R.string.permission_word_on, R.string.permission_icloud_links_allowed)
         compose.onNodeWithTag("permission-action-icloud-links").assertDoesNotExist()
         summary(app.getString(R.string.permissions_summary_allowed))
     }
@@ -328,8 +344,14 @@ class PermissionsPageTest {
 
     private fun summary(text: String) = compose.onNodeWithTag("permissions-summary").assertTextEquals(text)
 
-    private fun status(permission: AppPermission, text: Int) =
-        compose.onNodeWithTag("permission-status-${permission.id}", useUnmergedTree = true).performScrollTo().assertTextEquals(app.getString(text))
+    /** The row's one word beside its dot, and, once the row is tapped, what that means in one line. */
+    private fun status(permission: AppPermission, word: Int, detail: Int) {
+        compose.onNodeWithTag("permission-status-${permission.id}", useUnmergedTree = true).performScrollTo().assertTextEquals(app.getString(word))
+        if (compose.onAllNodesWithTag("permission-detail-${permission.id}", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("permission-${permission.id}").performSemanticsAction(SemanticsActions.OnClick)
+        }
+        compose.onNodeWithTag("permission-detail-${permission.id}", useUnmergedTree = true).assertTextEquals(app.getString(detail))
+    }
 
     private fun action(permission: AppPermission, label: Int) =
         compose.onNodeWithTag("permission-action-${permission.id}").performScrollTo().assertTextEquals(app.getString(label))

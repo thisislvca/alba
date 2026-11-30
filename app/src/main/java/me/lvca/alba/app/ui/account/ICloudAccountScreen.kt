@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,9 +56,15 @@ import me.lvca.alba.app.account.SignInProblem
 import me.lvca.alba.app.transfers.TransferState
 import me.lvca.alba.app.ui.AccountScreenActions
 import me.lvca.alba.app.ui.designsystem.AlbaCard
+import me.lvca.alba.app.ui.designsystem.AlbaIconLine
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
+import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
+import me.lvca.alba.app.ui.designsystem.AlbaNumberedSteps
 import me.lvca.alba.app.ui.designsystem.AlbaPageScaffold
+import me.lvca.alba.app.ui.designsystem.AlbaReveal
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
+import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
+import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.navigation.BackPhase
 import me.lvca.alba.app.ui.navigation.NavigationDirection
 import me.lvca.alba.app.ui.navigation.NavigationMotion
@@ -235,32 +242,37 @@ private fun PhotosNotEnabledAccount(
     onCheckConnection: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    AlbaCard(color = MaterialTheme.colorScheme.tertiaryContainer) {
+    var why by rememberSaveable { mutableStateOf(false) }
+    AlbaCard(Modifier.testTag("photos-not-enabled")) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(AlbaIcons.Info, contentDescription = null, modifier = Modifier.size(AlbaIconSize.large))
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(AlbaIcons.PhotoLibrary, contentDescription = null, modifier = Modifier.size(AlbaIconSize.large), tint = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.weight(1f))
+                // Why Apple held iCloud Photos back is a diagnosis, not a step: it waits behind the info icon.
+                AlbaInfoToggle(why, { why = it }, stringResource(R.string.details), Modifier.testTag("photos-not-enabled-info"))
+            }
             Text(stringResource(R.string.icloud_photos_is_not_active), style = MaterialTheme.typography.titleLarge)
-            Text(appleId, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                stringResource(R.string.icloud_web_only_explanation),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
+            Text(appleId, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AlbaReveal(why) {
+                Text(
+                    stringResource(R.string.icloud_web_only_explanation),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("photos-not-enabled-why"),
+                )
+            }
         }
     }
     Spacer(Modifier.height(22.dp))
     Text(stringResource(R.string.how_to_activate_icloud_photos), style = MaterialTheme.typography.titleMedium)
-    Spacer(Modifier.height(8.dp))
-    Text(
-        stringResource(R.string.activate_icloud_photos_steps),
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(8.dp))
-    Text(
-        stringResource(R.string.icloud_plus_not_required),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Spacer(Modifier.height(AlbaSpacing.md))
+    AlbaNumberedSteps(listOf(
+        stringResource(R.string.activate_step_sign_in),
+        stringResource(R.string.activate_step_turn_on),
+        stringResource(R.string.activate_step_check),
+    ), Modifier.testTag("activate-steps"))
+    Spacer(Modifier.height(AlbaSpacing.lg))
+    AlbaIconLine(AlbaIcons.CheckCircle, stringResource(R.string.icloud_plus_optional), tint = AlbaTheme.colors.success)
     Spacer(Modifier.height(22.dp))
     Button(onClick = onCheckConnection, enabled = !checking, modifier = Modifier.fillMaxWidth()) {
         Text(if (checking) stringResource(R.string.checking) else stringResource(R.string.check_again))
@@ -333,14 +345,17 @@ internal fun ConfirmSignOutButton(
     )
 }
 
-/** iCloud refused the library because "Access iCloud Data on the Web" is off: what to change, and Apple's guide. */
+/** iCloud refused the library because "Access iCloud Data on the Web" is off: the three steps to turn it on, and Apple's guide. */
 @Composable
 internal fun WebAccessOffCard() {
-    AlbaCard(Modifier.testTag("web-access-off"), color = MaterialTheme.colorScheme.tertiaryContainer) {
+    AlbaCard(Modifier.testTag("web-access-off")) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.web_access_off_title), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.web_access_off_message), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer)
+            AlbaNumberedSteps(listOf(
+                stringResource(R.string.web_access_step_settings),
+                stringResource(R.string.web_access_step_icloud),
+                stringResource(R.string.web_access_step_turn_on),
+            ), Modifier.padding(vertical = AlbaSpacing.xs).testTag("web-access-steps"))
             HelpLink(R.string.web_access_off_help, WEB_ACCESS_URL)
         }
     }

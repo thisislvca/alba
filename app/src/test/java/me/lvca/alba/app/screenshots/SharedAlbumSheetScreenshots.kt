@@ -53,9 +53,14 @@ abstract class SharedAlbumSheetScreenshots(private val variant: String, private 
         captureScreenRoboImage("src/test/screenshots/$variant/$name.png", roborazziOptions = strict)
     }
 
+    // One capture per test: CI's golden update expects one Roborazzi result per screenshot test.
     @Test fun owner() {
         show(owned, ownedState)
         capture("shared-album-sheet-owner")
+    }
+
+    @Test fun ownerEnd() {
+        show(owned, ownedState)
         compose.onNodeWithTag("shared-delete-album").performScrollTo()
         capture("shared-album-sheet-owner-end")
     }
@@ -63,6 +68,10 @@ abstract class SharedAlbumSheetScreenshots(private val variant: String, private 
     @Test fun member() {
         show(joined, joinedState)
         capture("shared-album-sheet-member")
+    }
+
+    @Test fun memberEnd() {
+        show(joined, joinedState)
         compose.onNodeWithTag("shared-leave").performScrollTo()
         capture("shared-album-sheet-member-end")
     }

@@ -2,7 +2,11 @@ package me.lvca.alba.app.account
 
 import android.text.format.Formatter
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.*
@@ -15,6 +19,7 @@ import me.lvca.alba.app.ui.account.PhoneStorageDetails
 import me.lvca.alba.app.ui.designsystem.AlbaPageScaffold
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.engine.model.*
+import me.lvca.alba.engine.model.LocalMediaStorage
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -60,13 +65,13 @@ class PhoneStorageTest {
             offlinePhotos = OfflinePhotosStatus(OfflineThumbnailProgress(libraryCount = 12_606, setSize = 12_606, savedCount = 8_400),
                 wait = OfflinePhotosWait.WIFI_AND_CHARGING)))
 
-        // One row: the setting, how far it has got and why it waits as supporting text, and the budget at the end.
-        val summary = app.getString(R.string.label_with_detail, app.getString(R.string.offline_photos_progress, "8,400", "12,606"),
-            text(R.string.offline_photos_waiting))
+        // The setting's row keeps its budget; under it, a big percentage, the counts, a bar and why it waits as a chip.
         compose.onNodeWithTag("offline-photos-setting").performScrollTo()
-            .assert(hasText(text(R.string.offline_photos))).assert(hasText(summary)).assert(hasText(text(R.string.storage_limit_1_gb)))
-        compose.onNodeWithTag("offline-photos-progress", useUnmergedTree = true).assertTextEquals(summary)
-        assertEquals("8,400 of 12,606 available offline · Waiting for Wi‑Fi and charging", summary)
+            .assert(hasText(text(R.string.offline_photos))).assert(hasText(text(R.string.storage_limit_1_gb)))
+        compose.onNodeWithTag("offline-photos-percent").performScrollTo().assertTextEquals("67%")
+        compose.onNodeWithTag("offline-photos-progress").assertTextEquals("8,400 of 12,606 available offline")
+        compose.onNodeWithTag("offline-photos-bar").assertContentDescriptionEquals("8,400 of 12,606 available offline")
+        compose.onNodeWithTag("offline-photos-wait", useUnmergedTree = true).assertTextEquals(text(R.string.offline_photos_waiting))
         // 1 GB holds the whole library: no suggestion.
         compose.onNodeWithTag("offline-photos-suggestion").assertDoesNotExist()
     }
@@ -74,16 +79,26 @@ class PhoneStorageTest {
     @Test fun offlinePhotosSaysWhenStorageIsLow() {
         val progress = OfflineThumbnailProgress(libraryCount = 500, setSize = 500, savedCount = 120)
         show(PhoneStorageState(offlinePhotos = OfflinePhotosStatus(progress, wait = OfflinePhotosWait.STORAGE_LOW)))
-        compose.onNodeWithTag("offline-photos-setting").performScrollTo()
-        compose.onNodeWithTag("offline-photos-progress", useUnmergedTree = true).assertTextEquals(app.getString(R.string.label_with_detail,
-            app.getString(R.string.offline_photos_progress, "120", "500"), text(R.string.offline_photos_storage_low)))
+        compose.onNodeWithTag("offline-photos-progress").performScrollTo()
+            .assertTextEquals(app.getString(R.string.offline_photos_progress, "120", "500"))
+        compose.onNodeWithTag("offline-photos-wait", useUnmergedTree = true).assertTextEquals(text(R.string.offline_photos_storage_low))
     }
 
     @Test fun aCompleteSetSaysNothingMore() {
         show(PhoneStorageState(offlinePhotos = OfflinePhotosStatus(OfflineThumbnailProgress(libraryCount = 500, setSize = 500, savedCount = 500))))
-        compose.onNodeWithTag("offline-photos-setting").performScrollTo()
-        compose.onNodeWithTag("offline-photos-progress", useUnmergedTree = true)
+        compose.onNodeWithTag("offline-photos-progress").performScrollTo()
             .assertTextEquals(app.getString(R.string.offline_photos_progress, "500", "500"))
+        compose.onNodeWithTag("offline-photos-percent").assertTextEquals("100%")
+        compose.onNodeWithTag("offline-photos-wait", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun whatAlbaKeepsIsABigNumberOverABarWithWhyThumbnailsStayBehindTheInfoIcon() {
+        val usage = LocalMediaStorage(previewBytes = 300_000_000, viewerBytes = 150_000_000, originalBytes = 50_000_000, availableBytes = 8_000_000_000)
+        show(PhoneStorageState(usage = usage))
+        compose.onNodeWithTag("phone-storage-total").assertTextEquals(Formatter.formatShortFileSize(app, usage.totalBytes))
+        compose.onNodeWithText(text(R.string.thumbnails_retained_by_default)).assertDoesNotExist()
+        compose.onNodeWithTag("phone-storage-info").performClick()
+        compose.onNodeWithText(text(R.string.thumbnails_retained_by_default)).assertIsDisplayed()
     }
 
     @Test fun aBudgetTooSmallSuggestsRaisingIt() {

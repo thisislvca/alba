@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,13 +29,16 @@ import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.PhoneStorageState
 import me.lvca.alba.app.account.SessionState
+import me.lvca.alba.app.ui.dayMonthLabel
 import me.lvca.alba.app.ui.designsystem.AccountAvatar
 import me.lvca.alba.app.ui.designsystem.AlbaCard
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
 import me.lvca.alba.app.ui.designsystem.AlbaListGroup
 import me.lvca.alba.app.ui.designsystem.AlbaListItem
 import me.lvca.alba.app.ui.designsystem.AlbaListRow
+import me.lvca.alba.app.ui.designsystem.AlbaStatusChip
 import me.lvca.alba.app.ui.designsystem.AlbaSwitchRow
+import me.lvca.alba.app.ui.designsystem.AlbaTone
 import me.lvca.alba.app.ui.designsystem.DemoBadge
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
@@ -43,12 +47,15 @@ import me.lvca.alba.app.ui.designsystem.theme.LocalWallpaperColors
 import me.lvca.alba.app.ui.designsystem.theme.StorageColors
 import me.lvca.alba.app.ui.localized
 import me.lvca.alba.app.ui.storageCategoryLabel
+import me.lvca.alba.app.ui.timeLabel
 import me.lvca.alba.app.ui.timestampLabel
 import me.lvca.alba.engine.model.BackupView
 import me.lvca.alba.engine.model.CloudPlanSource
 import me.lvca.alba.protocol.account.ICloudAccountState
 import me.lvca.alba.protocol.account.SessionStatus
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 
 enum class ProfilePage(val title: Int) {
@@ -228,7 +235,19 @@ internal fun ProfileStorage(session: SessionState, demo: Boolean, hasAccount: Bo
     val categoryColors = AlbaTheme.colors.profile.storage
     AlbaCard {
         Column(Modifier.padding(AlbaSpacing.xl).testTag("profile-storage"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
-            Text(stringResource(labelRes), style = MaterialTheme.typography.titleMedium)
+            // The title, then when Apple last reported usage and a small refresh, instead of sentences under the legend.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {
+                Text(stringResource(labelRes), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (storage != null && !demo) {
+                    val lastChecked = stringResource(R.string.last_checked_at, timestampLabel(Instant.ofEpochMilli(storage.checkedAtEpochMillis)))
+                    Text(shortCheckedLabel(storage.checkedAtEpochMillis), Modifier.testTag("storage-checked-at").semantics { contentDescription = lastChecked },
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (hasAccount) IconButton(onClick = check, enabled = !info.checking && !session.accountBusy,
+                        modifier = Modifier.size(AlbaIconSize.hero).testTag("storage-refresh")) {
+                        Icon(AlbaIcons.Refresh, stringResource(R.string.check_again), Modifier.size(AlbaIconSize.inline))
+                    }
+                }
+            }
             if (storage != null) {
                 // iCloud figures in Apple's units, so a 2 TB plan reads "2 TB" as on an iPhone.
                 val usageLabel = stringResource(R.string.storage_used, icloudSize(storage.usedBytes), icloudSize(storage.totalBytes))
@@ -247,8 +266,13 @@ internal fun ProfileStorage(session: SessionState, demo: Boolean, hasAccount: Bo
                         drawn += segment.bytes
                     }
                 }
-                Text(stringResource(R.string.storage_available, icloudSize((storage.totalBytes - storage.usedBytes).coerceAtLeast(0))),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (storage.usedBytes >= storage.totalBytes) {
+                    AlbaStatusChip(stringResource(R.string.backup_chip_storage_full), AlbaTone.PROBLEM, Modifier.testTag("storage-full"),
+                        icon = AlbaIcons.CloudOff)
+                } else {
+                    Text(stringResource(R.string.storage_available, icloudSize((storage.totalBytes - storage.usedBytes).coerceAtLeast(0))),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 segments.forEachIndexed { index, segment ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("storage-legend-${segment.key}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -257,11 +281,6 @@ internal fun ProfileStorage(session: SessionState, demo: Boolean, hasAccount: Bo
                         Text(icloudSize(segment.bytes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (storage.usedBytes >= storage.totalBytes) Text(stringResource(R.string.storage_is_full_uploads_may_be_refused), color = MaterialTheme.colorScheme.error)
-                if (!demo) Text(stringResource(R.string.profile_account_allowance),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!demo) Text(stringResource(R.string.last_checked_at, timestampLabel(Instant.ofEpochMilli(storage.checkedAtEpochMillis))),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Text(stringResource(if (info.checking) R.string.checking_storage else if (demo)
                 R.string.profile_demo_storage else R.string.storage_usage_is_not_available_yet), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -271,6 +290,15 @@ internal fun ProfileStorage(session: SessionState, demo: Boolean, hasAccount: Bo
             }
         }
     }
+}
+
+/** The check time as the header shows it: the time today, the day and month before that. */
+@Composable
+private fun shortCheckedLabel(checkedAtEpochMillis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val day = Instant.ofEpochMilli(checkedAtEpochMillis).atZone(zone).toLocalDate()
+    return if (day == today) timeLabel(checkedAtEpochMillis) else dayMonthLabel(checkedAtEpochMillis)
 }
 
 private val StorageSegment.key: String get() = when (this) {
