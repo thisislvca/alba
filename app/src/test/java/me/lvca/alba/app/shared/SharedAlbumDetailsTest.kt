@@ -39,9 +39,28 @@ class SharedAlbumDetailsTest {
         compose.onNodeWithTag("shared-version-badge").performClick()
         compose.onNodeWithText(label(R.string.shared_legacy_title)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.shared_role_viewer)).assertIsDisplayed()
-        compose.onNodeWithText(label(R.string.shared_copy_notice)).assertIsDisplayed()
+        // The facts are glyphs and a few words; the longer notes wait behind the info icon.
+        listOf(R.string.shared_fact_lower, R.string.shared_fact_no_quota, R.string.shared_fact_owner_decides, R.string.shared_fact_separate)
+            .forEach { compose.onNodeWithText(label(it)).performScrollTo().assertIsDisplayed() }
+        compose.onNodeWithText(label(R.string.shared_copy_notice)).assertDoesNotExist()
+        compose.onNodeWithTag("shared-details-info").performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.shared_copy_notice)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.shared_upgrade_notice)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(label(R.string.shared_understood)).performScrollTo().performClick()
         compose.onNodeWithTag("shared-album-details").assertDoesNotExist()
+    }
+
+    @Test fun modernDetailsNameTheirFactsAndWhoSharedTheAlbum() {
+        val album = GalleryCollection("shared:test:private:owner:recital", "Spring recital",
+            shared = SharedAlbumInfo(SharedAlbumGeneration.MODERN, SharedAlbumRole.CONTRIBUTOR, ownerName = "Sam Rivera", participantCount = 4))
+        compose.setContent { AlbaTheme(darkTheme = false) { SharedAlbumDetails(album) {} } }
+        compose.onNodeWithTag("shared-details-generation").assertIsDisplayed()
+        listOf(R.string.shared_fact_original, R.string.shared_fact_owner_storage, R.string.shared_fact_link)
+            .forEach { compose.onNodeWithText(label(it)).assertIsDisplayed() }
+        compose.onNodeWithText(label(R.string.shared_fact_lower)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.shared_role_contributor)).assertIsDisplayed()
+        compose.onNodeWithText("${context.getString(R.string.shared_owner, "Sam Rivera")} · " +
+            context.resources.getQuantityString(R.plurals.shared_participants, 4, 4)).assertIsDisplayed()
     }
     @Test fun modernDetailsExplainOwnerStorageAndContributionPickerUsesExplicitSelection() {
         val album = GalleryCollection("shared:test:private:owner:album", "Family moments", shared = SharedAlbumInfo(SharedAlbumGeneration.MODERN, SharedAlbumRole.OWNER, participantCount = 1))

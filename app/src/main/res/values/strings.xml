@@ -595,6 +595,13 @@
     <string name="shared_album_info">Shared album details</string>
     <string name="shared_copy_notice">A shared copy is separate from your personal library. Saving it to your phone doesn’t back up the original.</string>
     <string name="shared_upgrade_notice">Upgrading affects newly shared items; it does not restore detail lost in older shared copies. Existing albums are never upgraded automatically.</string>
+    <string name="shared_fact_original">Original resolution</string>
+    <string name="shared_fact_owner_storage">Uses the owner’s iCloud storage</string>
+    <string name="shared_fact_link">Invite people with a link</string>
+    <string name="shared_fact_lower">Lower-resolution copies</string>
+    <string name="shared_fact_no_quota">Doesn’t use iCloud storage</string>
+    <string name="shared_fact_owner_decides">The owner decides who can add</string>
+    <string name="shared_fact_separate">Separate from your library</string>
     <string name="shared_understood">Got it</string>
     <string name="shared_empty">Albums you own and albums shared with you appear here.</string>
     <string name="shared_create">New shared album</string>
@@ -609,7 +616,6 @@
 <string name="shared_contribute_failed">Couldn’t confirm the photos were added. Check the album in iCloud. Trying again with the same selection checks first, so nothing is added twice.</string>
 <string name="shared_album_empty">No shared photos yet.</string>
 <string name="shared_create_private_notice">The album starts private, with you as its only participant. Invite people when you are ready.</string>
-<string name="shared_manage_explanation">Manage people, comments and supported invitations in Alba. Open iCloud for album upgrades and invitation formats that require Apple.</string>
 <string name="shared_manage_icloud">More in iCloud</string>
     <string name="shared_legacy_formats">Legacy albums accept JPEG, PNG, HEIC, MP4 and MOV. Live Photos and other formats are left out so nothing is lost without warning. Use a new shared album for those.</string>
     <string name="shared_refresh_unavailable">Your photos are up to date, but Shared Albums couldn’t refresh. Saved shared photos are still available. Pull down to try again.</string>
