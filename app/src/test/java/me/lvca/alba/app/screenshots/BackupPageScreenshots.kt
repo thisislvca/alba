@@ -62,11 +62,20 @@ abstract class BackupPageScreenshots(private val variant: String, private val da
         captureScreenRoboImage("src/test/screenshots/$variant/$name.png", roborazziOptions = strict)
     }
 
+    // One capture per test: CI's golden update counts one Roborazzi result per screenshot test.
     @Test fun backingUp() {
-        show(TransferState(backup = on, backupProgress = BackupProgress(backedUp = 412, eligible = 980, pending = 568)))
+        show(backingUpState)
         capture("backup-page-backing-up")
+    }
+
+    @Test fun settings() {
+        show(backingUpState)
         compose.onNodeWithTag("backup-pause").performScrollTo()
         capture("backup-page-settings")
+    }
+
+    @Test fun howItWorks() {
+        show(backingUpState)
         compose.onNodeWithTag("backup-how-info").performScrollTo().performClick()
         compose.onNodeWithTag("backup-how-detail").performScrollTo()
         capture("backup-page-how-it-works")
@@ -93,6 +102,7 @@ abstract class BackupPageScreenshots(private val variant: String, private val da
         const val GIB = 1024L * 1024 * 1024
         val account = ICloudAccountState.SignedIn("alex@example.com")
         val on = BackupView(enabled = true, destinationLabel = "alex@example.com", scope = BackupScope.CAMERA_MEDIA, includesExisting = true)
+        val backingUpState = TransferState(backup = on, backupProgress = BackupProgress(backedUp = 412, eligible = 980, pending = 568))
         val storage = CloudStorageUsage(usedBytes = 112L * GIB, totalBytes = 200L * GIB, categories = emptyList(), checkedAtEpochMillis = 0)
     }
 }
