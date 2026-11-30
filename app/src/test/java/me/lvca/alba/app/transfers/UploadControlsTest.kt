@@ -1,12 +1,18 @@
 package me.lvca.alba.app.transfers
 
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import me.lvca.alba.app.R
 import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.testing.openViewerDetails
@@ -14,6 +20,8 @@ import me.lvca.alba.app.testing.setAlbaContent
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.MediaAvailability
 import me.lvca.alba.engine.model.MediaOrigin
+import me.lvca.alba.engine.model.StoredMessage
+import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.TransferId
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.TransferViewState
@@ -72,6 +80,67 @@ class UploadControlsTest {
             assertEquals(unresolved.id, continued)
         }
     }
+
+    @Test
+    fun queueRowsShowAThumbnailAReasonChipAndAnIconRetryWithNoSentence() {
+        var retried: TransferId? = null
+        val media = deviceMedia()
+        val waiting = transfer(media.id, TransferViewState.NEEDS_ATTENTION).copy(retryable = true,
+            message = StoredMessage.THIS_FILE_IS_NO_LONGER_ON_THE_PHONE.code, failureReason = TransferFailureReason.STOPPED)
+        compose.setAlbaContent(
+            GalleryState(items = listOf(media), deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = listOf(waiting)),
+            onRetry = { retried = it },
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithTag("transfer-queue").performScrollTo()
+        compose.onNodeWithTag("transfer-thumbnail-${waiting.id.value}", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("transfer-reason-${waiting.id.value}", useUnmergedTree = true)
+            .assertTextEquals(context.getString(R.string.backup_failure_stopped))
+        compose.onAllNodesWithText(context.getString(R.string.message_this_file_is_no_longer_on_the_phone)).assertCountEquals(0)
+        compose.onNodeWithTag("retry-transfer-${waiting.id.value}").performScrollTo()
+            .assertContentDescriptionEquals(context.getString(R.string.retry)).performClick()
+        compose.runOnIdle { assertEquals(waiting.id, retried) }
+    }
+
+    @Test
+    fun whyAnItemMayAlreadyBeInICloudIsBehindItsInfoIcon() {
+        val unresolved = transfer(mediaId = null, state = TransferViewState.UNRESOLVED)
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = listOf(unresolved)),
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        val why = context.getString(R.string.unresolved_item_explanation)
+        compose.onNodeWithText(why).assertDoesNotExist()
+        compose.onNodeWithTag("unresolved-info-${unresolved.id.value}").performScrollTo().performClick()
+        compose.onNodeWithText(why).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theViewerShowsAnUploadsStateAsAChipWithItsMessageBehindTheInfoIcon() {
+        val media = deviceMedia()
+        val waiting = transfer(media.id, TransferViewState.WAITING).copy(message = StoredMessage.UPLOAD_INTERRUPTED_TRYING_AGAIN.code)
+        compose.setAlbaContent(
+            GalleryState(items = listOf(media), selectedMedia = media, deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = listOf(waiting), uploadsByMediaId = mapOf(media.id to waiting)),
+        )
+
+        compose.openViewerDetails()
+        compose.onNodeWithTag("upload-state", useUnmergedTree = true).performScrollTo()
+            .assertTextEquals(context.getString(R.string.waiting_to_upload))
+        val message = context.getString(R.string.upload_interrupted_trying_again)
+        compose.onNodeWithText(message).assertDoesNotExist()
+        compose.onNodeWithTag("upload-info").performScrollTo().performClick()
+        compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    }
+
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun deviceMedia() = GalleryMedia(
         id = "device:external:1",

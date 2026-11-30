@@ -4,33 +4,43 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import me.lvca.alba.app.R
-import me.lvca.alba.app.messages.localizedStoredMessage
 import me.lvca.alba.app.platform.NetworkStatus
 import me.lvca.alba.app.transfers.TransferState
 import me.lvca.alba.app.ui.QueueActions
 import me.lvca.alba.app.ui.account.FailedTransferStates
+import me.lvca.alba.app.ui.designsystem.AlbaIcons
+import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
 import me.lvca.alba.app.ui.designsystem.AlbaListGroup
 import me.lvca.alba.app.ui.designsystem.AlbaListItem
+import me.lvca.alba.app.ui.designsystem.AlbaListRow
+import me.lvca.alba.app.ui.designsystem.AlbaReveal
+import me.lvca.alba.app.ui.designsystem.AlbaStatusChip
+import me.lvca.alba.app.ui.designsystem.AlbaTone
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
-import me.lvca.alba.app.ui.localized
 import me.lvca.alba.engine.model.LARGE_ITEM_BYTES
 import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.TransferView
@@ -74,8 +84,9 @@ private fun fallbackReason(state: TransferViewState): TransferFailureReason = wh
 }
 
 /**
- * Each group as a stock grouped list: its reason, what it means, its items with their reasons and next try times when
- * [showItems], and the one action that fixes it. The Activity hero shows the groups without their items.
+ * Each group as a stock grouped list: its reason as a coloured chip with how many items it holds, what it means behind
+ * the info icon, the one action that fixes it, and, when [showItems], its items with their thumbnails, next try times
+ * and an icon-only Retry. The Activity hero shows the groups without their items.
  */
 @Composable
 internal fun FailureGroups(
@@ -86,14 +97,23 @@ internal fun FailureGroups(
     now: Long = System.currentTimeMillis(),
     itemLimit: Int = Int.MAX_VALUE,
 ) {
-    Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(AlbaSpacing.lg)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AlbaSpacing.lg)) {
         groups.forEach { group ->
-            AlbaListGroup(Modifier.testTag("backup-failure-group-${group.reason.tag}"), title = group.reason.title()) {
-                AlbaListItem {
-                    Text(pluralStringResource(R.plurals.backup_failure_count, group.items.size, group.items.size),
-                        style = MaterialTheme.typography.titleSmall)
-                    Text(group.reason.explanation(), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val tag = group.reason.tag
+            var why by rememberSaveable(group.reason) { mutableStateOf(false) }
+            AlbaListGroup(Modifier.testTag("backup-failure-group-$tag")) {
+                AlbaListItem(verticalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
+                        ReasonChip(group.reason)
+                        Text(pluralStringResource(R.plurals.backup_failure_count, group.items.size, group.items.size),
+                            Modifier.weight(1f).testTag("backup-failure-count-$tag"), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AlbaInfoToggle(why, { why = it }, stringResource(R.string.details), Modifier.testTag("backup-failure-info-$tag"))
+                    }
+                    AlbaReveal(why) {
+                        Text(group.reason.explanation(), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("backup-failure-explanation-$tag"))
+                    }
                     FixButton(group, actions, enableAutomaticBackup)
                 }
                 if (showItems) group.items.take(itemLimit).forEach { FailureRow(it, actions, now) }
@@ -102,30 +122,59 @@ internal fun FailureGroups(
     }
 }
 
+/** Why items wait or failed, as a chip in the colour of how much it needs the user, with the glyph of what it waits on. */
+@Composable
+internal fun ReasonChip(reason: TransferFailureReason, modifier: Modifier = Modifier, labelTag: String = "backup-failure-reason-${reason.tag}") {
+    AlbaStatusChip(reason.title(), reason.tone(), modifier, icon = reason.icon(), labelModifier = Modifier.testTag(labelTag))
+}
+
+/** Waiting on Wi-Fi or a retry is the phone's to sort out; access, space and broken files need the user. */
+internal fun TransferFailureReason.tone(): AlbaTone = when (this) {
+    TransferFailureReason.WAITING_TO_RETRY, TransferFailureReason.NEEDS_UNMETERED -> AlbaTone.WAITING
+    TransferFailureReason.CHECKING_ICLOUD -> AlbaTone.ACTIVE
+    TransferFailureReason.FILE_GONE -> AlbaTone.NEUTRAL
+    TransferFailureReason.STORAGE_FULL, TransferFailureReason.PHOTO_ACCESS, TransferFailureReason.FORMAT_NOT_SUPPORTED,
+    TransferFailureReason.STOPPED, TransferFailureReason.LIVE_PHOTO_NOT_ATTACHED -> AlbaTone.PROBLEM
+}
+
+internal fun TransferFailureReason.icon(): ImageVector = when (this) {
+    TransferFailureReason.WAITING_TO_RETRY -> AlbaIcons.Schedule
+    TransferFailureReason.NEEDS_UNMETERED -> AlbaIcons.Wifi
+    TransferFailureReason.STORAGE_FULL -> AlbaIcons.CloudOff
+    TransferFailureReason.PHOTO_ACCESS -> AlbaIcons.Lock
+    TransferFailureReason.FORMAT_NOT_SUPPORTED -> AlbaIcons.HideImage
+    TransferFailureReason.FILE_GONE -> AlbaIcons.DeleteOutline
+    TransferFailureReason.CHECKING_ICLOUD -> AlbaIcons.CloudSync
+    TransferFailureReason.STOPPED -> AlbaIcons.ErrorOutline
+    TransferFailureReason.LIVE_PHOTO_NOT_ATTACHED -> AlbaIcons.MotionPhotos
+}
+
+/** One item: its thumbnail and name, when it is tried again if it waits, and Retry as an icon where nothing was sent. */
 @Composable
 private fun FailureRow(item: TransferView, actions: QueueActions, now: Long) {
-    AlbaListItem {
-        Text(item.displayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        val detail = item.nextTryAtEpochMillis?.let { nextTryLabel(it, now) }
-            ?: item.message?.let { localizedStoredMessage(it).localized() }
-            ?: item.state.label()
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("backup-failure-detail-${item.id.value}"))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (item.retryable) {
-                TextButton(onClick = { actions.retryTransfer(item.id) }, modifier = Modifier.testTag("retry-transfer-${item.id.value}")) {
-                    Text(stringResource(R.string.retry))
-                }
-            }
+    AlbaListRow(
+        title = item.displayName,
+        onClick = null,
+        subtitle = item.nextTryAtEpochMillis?.let { nextTryLabel(it, now) },
+        subtitleModifier = Modifier.testTag("backup-failure-detail-${item.id.value}"),
+        leading = { TransferThumbnail(item) },
+        leadingSize = null,
+        trailing = {
+            if (item.retryable) RetryIconButton({ actions.retryTransfer(item.id) }, Modifier.testTag("retry-transfer-${item.id.value}"))
             if (item.state == TransferViewState.UNRESOLVED) {
                 // Never a blind retry: the upload may have reached iCloud, so skipping is the only choice offered.
                 TextButton(onClick = { actions.continuePastUnresolved(item.id) }, modifier = Modifier.testTag("skip-unresolved-${item.id.value}")) {
                     Text(stringResource(R.string.skip_unresolved_item))
                 }
             }
-        }
-    }
+        },
+    )
+}
+
+/** Retry as a tonal icon button, named for TalkBack. */
+@Composable
+internal fun RetryIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String = stringResource(R.string.retry)) {
+    FilledTonalIconButton(onClick = onClick, modifier = modifier, enabled = enabled) { Icon(AlbaIcons.Refresh, label) }
 }
 
 /** "Next try: 3:15 PM", with the date when it is a day away, or "Trying again soon" once that time has come. */

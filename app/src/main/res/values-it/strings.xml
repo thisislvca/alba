@@ -329,7 +329,6 @@
     <string name="small">Piccola</string>
     <string name="sort_by">Ordina per</string>
     <string name="source">Origine</string>
-    <string name="staged_bytes">%1$s pronti per il caricamento</string>
     <string name="staging_original">Preparazione del caricamento</string>
     <string name="storage_available">%1$s disponibili</string>
     <string name="storage_is_full_uploads_may_be_refused">Lo spazio è esaurito. I caricamenti potrebbero non riuscire.</string>

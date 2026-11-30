@@ -63,6 +63,7 @@ import me.lvca.alba.app.ui.navigation.PredictiveBackState
 import me.lvca.alba.app.ui.navigation.navigationTransform
 import me.lvca.alba.app.ui.navigation.predictiveBackPose
 import me.lvca.alba.app.ui.navigation.rememberNavigationTransition
+import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
 import me.lvca.alba.app.ui.viewer.LocalViewerBurst
 import me.lvca.alba.app.ui.viewer.MediaDetailScreen
@@ -225,16 +226,19 @@ fun AlbaApp(
             Box(Modifier.fillMaxSize().predictiveBackPose(accountBack, accountOpen)) {
                 if (accountOpen) {
                     screenState.SaveableStateProvider(Destination.Account.key) {
-                        ICloudAccountScreen(
-                            session = session,
-                            transfers = transfers,
-                            phoneStorage = phoneStorage,
-                            mediaBusy = mediaWork.busy,
-                            diagnostics = diagnostics,
-                            actions = actions,
-                            // Only an unconnected library can switch to the demo, and only where the build offers it.
-                            tryDemo = demoEntry(actions::startDemo).takeIf { session.accountState == ICloudAccountState.SignedOut },
-                        )
+                        // The Backup page's failed items find their photos here for a thumbnail.
+                        ProvideMediaLookup(gallery.catalogItems) {
+                            ICloudAccountScreen(
+                                session = session,
+                                transfers = transfers,
+                                phoneStorage = phoneStorage,
+                                mediaBusy = mediaWork.busy,
+                                diagnostics = diagnostics,
+                                actions = actions,
+                                // Only an unconnected library can switch to the demo, and only where the build offers it.
+                                tryDemo = demoEntry(actions::startDemo).takeIf { session.accountState == ICloudAccountState.SignedOut },
+                            )
+                        }
                     }
                 } else {
                     // The photo layer: the gallery, and the viewer opening from and closing into it.

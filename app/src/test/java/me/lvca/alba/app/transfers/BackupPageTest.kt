@@ -154,8 +154,13 @@ class BackupPageTest {
             TransferView(TransferId("uncertain"), "device:2", "beach.jpg", TransferViewState.UNRESOLVED, 1, 1, automatic = true),
         )
         render(TransferState(backup = on, queue = queue), retryTransfer = { retried += it }, retryAll = { retriedAll++ })
-        compose.onNodeWithText(context.getString(R.string.upload_avif_unsupported)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("retry-transfer-avif").performScrollTo().performClick()
+        // The reason is the group's chip; the rows carry no sentence of their own.
+        compose.onNodeWithTag("backup-failure-reason-format-not-supported").performScrollTo()
+            .assertTextEquals(context.getString(R.string.backup_failure_format_not_supported))
+        compose.onNodeWithText(context.getString(R.string.upload_avif_unsupported)).assertDoesNotExist()
+        compose.onNodeWithTag("transfer-thumbnail-avif", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("retry-transfer-avif").performScrollTo().assertContentDescriptionEquals(context.getString(R.string.retry))
+            .performClick()
         assertEquals(listOf(TransferId("avif")), retried)
         compose.onNodeWithTag("skip-unresolved-uncertain").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("retry-transfer-uncertain").assertDoesNotExist()
@@ -212,6 +217,19 @@ class BackupPageTest {
         assertEquals(1, granted)
         assertEquals(listOf(listOf(TransferId("gone"))), dismissed)
         assertEquals(1, checked)
+    }
+
+    @Test
+    fun eachFailureGroupShowsItsCountAndKeepsWhatItMeansBehindTheInfoIcon() {
+        val gone = TransferView(TransferId("gone"), "device:3", "deleted.jpg", TransferViewState.NEEDS_ATTENTION, 1, 1, automatic = true,
+            retryable = true, failureReason = TransferFailureReason.FILE_GONE)
+        render(TransferState(backup = on, queue = listOf(gone)))
+        compose.onNodeWithTag("backup-failure-count-file-gone").performScrollTo()
+            .assertTextEquals(context.resources.getQuantityString(R.plurals.backup_failure_count, 1, 1))
+        val meaning = context.getString(R.string.backup_failure_file_gone_detail)
+        compose.onNodeWithText(meaning).assertDoesNotExist()
+        compose.onNodeWithTag("backup-failure-info-file-gone").performClick()
+        compose.onNodeWithTag("backup-failure-explanation-file-gone").performScrollTo().assertTextEquals(meaning)
     }
 
     @Test

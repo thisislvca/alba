@@ -329,7 +329,6 @@
     <string name="small">Small</string>
     <string name="sort_by">Sort by</string>
     <string name="source">Source</string>
-    <string name="staged_bytes">%1$s ready to upload</string>
     <string name="staging_original">Preparing upload</string>
     <string name="storage_available">%1$s available</string>
     <string name="storage_is_full_uploads_may_be_refused">Storage is full. Uploads may fail.</string>
