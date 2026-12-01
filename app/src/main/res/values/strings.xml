@@ -383,6 +383,7 @@
     <string name="loop_video_on">Turn looping off</string>
     <string name="loop_video_off">Turn looping on</string>
     <string name="playback_speed">Playback speed</string>
+    <string name="playback_speed_value">%1$s×</string>
     <string name="waiting">Waiting</string>
     <string name="waiting_to_upload">Waiting to upload</string>
     <string name="welcome_connect">Connect iCloud</string>

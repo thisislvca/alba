@@ -13,13 +13,14 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -32,15 +33,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -62,9 +64,13 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import me.lvca.alba.app.R
+import me.lvca.alba.app.ui.designsystem.AlbaBottomSheet
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
+import me.lvca.alba.app.ui.designsystem.AlbaSheetHeading
+import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.engine.source.MediaRead
+import java.text.NumberFormat
 import java.util.Locale
 
 typealias PlaybackReader = suspend (String, Long, Long) -> MediaRead
@@ -133,7 +139,6 @@ fun VideoPlayer(
     playbackHidesChrome: Boolean = true,
 ) {
     val context = LocalContext.current
-    val colors = viewerColors()
     val latestShowPlaybackControls by rememberUpdatedState(showPlaybackControls)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var error by remember(id) { mutableStateOf<Int?>(null) }
@@ -302,32 +307,38 @@ fun VideoPlayer(
             }
         }
     }
-    if (optionsOpen) ModalBottomSheet(onDismissRequest = onDismissOptions, containerColor = colors.card,
-        contentColor = colors.foreground,
-        dragHandle = {
-            Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.TopCenter) {
-                Surface(Modifier.padding(top = 8.dp).size(32.dp, 4.dp),
-                    shape = CircleShape, color = colors.secondary.copy(alpha = .5f)) {}
-            }
-        }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()) {
-            Text(stringResource(R.string.playback_speed), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal))
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(.25f, .5f, 1f, 1.5f, 2f).forEach { value ->
-                    Surface(onClick = { speed = value; player.setPlaybackSpeed(value); onDismissOptions() },
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = MaterialTheme.shapes.small, color = if (speed == value) MaterialTheme.colorScheme.primaryContainer else colors.canvas) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val label = when (value) { .25f -> "0.25X"; .5f -> "0.5X"; 1f -> "1X"; 1.5f -> "1.5X"; else -> "2X" }
-                            Text(if (speed == value) "✓ $label" else label,
-                                color = if (speed == value) MaterialTheme.colorScheme.onPrimaryContainer else colors.foreground,
-                                style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                        }
+    if (optionsOpen) PlaybackSpeedSheet(speed, select = { value ->
+        speed = value; player.setPlaybackSpeed(value); onDismissOptions()
+    }, dismiss = onDismissOptions)
+}
+
+/** The speeds the player offers, slowest first. */
+internal val playbackSpeeds = listOf(.25f, .5f, 1f, 1.5f, 2f)
+
+/**
+ * Playback speed as a single choice: one radio row per speed, each a 56dp target, labelled with the number in the
+ * person's locale ("0,25×" in Italian). Choosing a speed applies it and closes the sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlaybackSpeedSheet(speed: Float, select: (Float) -> Unit, dismiss: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val number = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 } }
+    AlbaBottomSheet(onDismissRequest = dismiss, modifier = Modifier.testTag("playback-speed-sheet")) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = AlbaSpacing.md)) {
+            Box(Modifier.padding(horizontal = 20.dp)) { AlbaSheetHeading(stringResource(R.string.playback_speed), dismiss = dismiss) }
+            Column(Modifier.selectableGroup()) {
+                playbackSpeeds.forEach { value ->
+                    val selected = speed == value
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .selectable(selected = selected, role = Role.RadioButton, onClick = { select(value) })
+                        .padding(horizontal = 20.dp).testTag("playback-speed-$value"),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
+                        RadioButton(selected = selected, onClick = null)
+                        Text(stringResource(R.string.playback_speed_value, number.format(value)), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
-            Spacer(Modifier.height(22.dp))
         }
     }
 }

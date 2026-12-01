@@ -805,6 +805,7 @@
     <string name="loop_video_on">Disattiva ripetizione</string>
     <string name="loop_video_off">Attiva ripetizione</string>
     <string name="playback_speed">Velocità di riproduzione</string>
+    <string name="playback_speed_value">%1$s×</string>
     <string name="demo_backup_preview">Prova il backup con foto di esempio</string>
     <string name="demo_backup_title">Backup di esempio</string>
     <string name="demo_backup_disclosure">Questa demo simula il backup con tre foto di esempio. Nulla viene inviato ad Apple, nessuna foto del telefono viene letta e non serve l’accesso alle foto. I progressi si azzerano quando esci dalla demo o riavvii Alba. Il backup reale richiede il tuo Account Apple.</string>
