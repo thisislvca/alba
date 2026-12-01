@@ -320,7 +320,7 @@ internal fun Modifier.photoZoomGestures(state: PhotoZoomState, reduceMotion: Boo
                 awaitFirstDown(requireUnconsumed = false)
                 state.stop()
                 val gesture = ZoomGesture(state, density) {
-                    haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                 }
                 // Whoever was told about this pinch to close hears how it ends, even if the viewer changed meanwhile.
                 var closing: PinchToClose? = null
@@ -439,7 +439,7 @@ internal fun Modifier.photoTapGestures(state: PhotoZoomState, reduceMotion: Bool
                 }
                 second.consume()
                 val quick = QuickScaleTracker(viewConfiguration.touchSlop, distancePx)
-                val zoom = ZoomGesture(state, density) { haptics.performHapticFeedback(HapticFeedbackType.VirtualKey) }
+                val zoom = ZoomGesture(state, density) { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
                 while (true) {
                     val event = awaitPointerEvent()
                     // A second finger turns this into a pinch, which photoZoomGestures handles.

@@ -193,7 +193,7 @@ internal fun GalleryFastScroll(grid: LazyGridState, labels: List<GalleryScrollLa
                             if (next != month) {
                                 month = next
                                 months.trySend(next)
-                                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
                             }
                             change.consume()
                         }
