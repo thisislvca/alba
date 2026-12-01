@@ -436,8 +436,9 @@ class AlbaDatabaseMigrationTest {
 
         val migrated = AlbaDatabase.create(context)
         try {
-            val legacy = migrated.uploadTransferDao().findLatestForMedia("device:1", "old-label")
-            assertNotNull(legacy)
+            migrated.openHelper.readableDatabase
+                .query("SELECT transferId FROM upload_transfers WHERE mediaId = 'device:1' AND accountLabel = 'old-label'")
+                .use { assertEquals(1, it.count) }
             assertEquals(0, migrated.transferDao().observeTransfers().first().size)
             assertEquals(null, migrated.accountDao().findActiveAccount())
         } finally {

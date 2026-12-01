@@ -24,6 +24,8 @@ import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.PhoneMetadata
 import me.lvca.alba.engine.model.StoredMessage
+import me.lvca.alba.engine.sha256Hex
+import me.lvca.alba.engine.toHex
 import java.io.OutputStream
 import java.security.MessageDigest
 
@@ -661,7 +663,7 @@ class AndroidMediaStoreSource(
             lastModifiedAtEpochMillis = after.lastModifiedAtEpochMillis,
             dateTakenEpochMillis = after.dateTakenEpochMillis,
             byteCount = byteCount,
-            sha256Hex = digest.digest().joinToString(separator = "") { byte -> "%02x".format(byte) },
+            sha256Hex = digest.digest().toHex(),
         )
     }
 
@@ -703,7 +705,7 @@ class AndroidMediaStoreSource(
         return values ?: SourceMetadata(
             displayName = displayNameHint ?: uri.lastPathSegment ?: "selected-media",
             revision = "$uri:unknown",
-            lineageKey = "selected:${sha256(uri.toString())}",
+            lineageKey = "selected:${sha256Hex(uri.toString())}",
         )
     }
 
@@ -719,10 +721,6 @@ class AndroidMediaStoreSource(
 
     private fun has(permission: String): Boolean =
         ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
-
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString(separator = "") { byte -> "%02x".format(byte) }
 
     private data class SourceMetadata(
         val displayName: String,

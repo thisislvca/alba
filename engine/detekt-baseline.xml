@@ -4,13 +4,10 @@
   <CurrentIssues>
     <ID>ComplexCondition:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$Build.VERSION.SDK_INT &gt;= 33 &amp;&amp; !has(if (video) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_MEDIA_IMAGES) &amp;&amp; !(Build.VERSION.SDK_INT &gt;= 34 &amp;&amp; has(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))</ID>
     <ID>ComplexCondition:BackupEnrollment.kt$BackupEnrollment$row.accountId != binding.accountId || row.authEpoch != binding.authEpoch || row.operationFence != binding.operationFence || row.expiresAtEpochMillis &lt;= now()</ID>
-    <ID>ComplexCondition:Reconciler.kt$Reconciler$sink.byteCount == source.byteCount &amp;&amp; observation.byteCount == source.byteCount &amp;&amp; sink.sha256Hex() == source.sha256Hex &amp;&amp; observation.resourceIdentity == pair.originalResourceIdentity</ID>
     <ID>ComplexCondition:UploadInvoker.kt$UploadInvoker$transfer.accountId == binding.accountId &amp;&amp; transfer.authEpoch == binding.authEpoch &amp;&amp; transfer.operationFence == binding.operationFence &amp;&amp; protocol.canResume(binding, attemptId)</ID>
     <ID>ComplexCondition:UploadMediaFormat.kt$UploadMediaFormat.Companion$prefix.size &gt;= 3 &amp;&amp; prefix[0] == 0xff.toByte() &amp;&amp; prefix[1] == 0xd8.toByte() &amp;&amp; prefix[2] == 0xff.toByte()</ID>
-    <ID>ComplexCondition:UploadMediaValidator.kt$UploadMediaValidator$type in setOf("acTL", "fcTL", "fdAT", "ANIM", "ANMF") || (type == "VP8X" &amp;&amp; length &gt; 0 &amp;&amp; input.readUnsignedByte() and 2 != 0)</ID>
     <ID>ComplexCondition:UploadStagingStore.kt$UploadStagingStore$owned &amp;&amp; !retained &amp;&amp; oldEnoughToBeOrphaned &amp;&amp; file.delete()</ID>
     <ID>CyclomaticComplexMethod:Reconciler.kt$Reconciler$suspend fun reconcileOne(binding: AccountBinding): Int</ID>
-    <ID>CyclomaticComplexMethod:UploadInvoker.kt$UploadInvoker$suspend fun invokeOne(binding: AccountBinding, allowManual: Boolean, allowAutomatic: Boolean): Int</ID>
     <ID>CyclomaticComplexMethod:UploadMediaFormat.kt$UploadMediaFormat.Companion$fun detect(prefix: ByteArray): UploadMediaFormat</ID>
     <ID>InstanceOfCheckForException:GalleryBatchActions.kt$GalleryBatchActions$error is InsufficientStorageException</ID>
     <ID>InstanceOfCheckForException:GalleryBatchActions.kt$GalleryBatchActions$error is me.lvca.alba.engine.source.UnsupportedUploadException</ID>
@@ -21,8 +18,6 @@
     <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$1000L</ID>
     <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$1_000L</ID>
     <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$200</ID>
-    <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$29</ID>
-    <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$30</ID>
     <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$33</ID>
     <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$34</ID>
     <ID>MagicNumber:AndroidMediaStoreSource.kt$AndroidMediaStoreSource$4096</ID>
@@ -80,8 +75,6 @@
     <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$!member.account.startsWith("device:") || (entity.origin == MediaOrigin.DEVICE.name &amp;&amp; member.account == "device:" + entity.sourceRevision.substringBefore(':'))</ID>
     <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$MediaKind.valueOf(it.kind)</ID>
     <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$byteCount = entity.byteCount ?: entity.originalCachePath?.takeIf { originalReadable }?.let { java.io.File(it).length() }</ID>
-    <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$if (checkpoint == null) bootstrap(account) else applyChanges(oldItems.filterNot { it.isTrashed || SharedMediaIdentity.isShared(it.mediaId) }.map(::toRemote), checkpoint, account)</ID>
-    <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$library.putMembers(collections.members.flatMap { (id, members) -&gt; members.filter { it in ids }.map { CollectionMemberEntity(account, id, it) } })</ID>
     <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$localFavorite = favorites[record.id]?.let { it.sourceRevision.substringBefore(':') == record.sourceRevision.substringBefore(':') } ?: false</ID>
     <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$override suspend</ID>
     <ID>MaxLineLength:DefaultGalleryRepository.kt$DefaultGalleryRepository$require(!SharedMediaIdentity.isShared(id) &amp;&amp; !id.startsWith("smart:") &amp;&amp; !id.startsWith("device-folder:")) { StoredMessage.MEDIA_COLLECTIONS_CANNOT_BE_EDITED.code }</ID>
@@ -145,17 +138,11 @@
     <ID>MaxLineLength:StoredMessage.kt$StoredMessage$UPLOAD_PROCESSING_FAILED : StoredMessage</ID>
     <ID>MaxLineLength:StoredMessage.kt$StoredMessage$UPLOAD_RESULT_WAS_LOST_ALBA_WILL_CHECK_ICLOUD_WITHOUT_UPLOADING_AGAIN : StoredMessage</ID>
     <ID>MaxLineLength:StoredMessage.kt$StoredMessage$WAITING_FOR_UPLOAD_AUTHORIZATION_AND_AN_ELIGIBLE_NETWORK : StoredMessage</ID>
-    <ID>MaxLineLength:TransferDao.kt$TransferDao$@Query("SELECT * FROM transfers WHERE accountId = :accountId AND mediaId = :mediaId AND state NOT IN ('NEEDS_ATTENTION', 'UNSUPPORTED', 'ABANDONED') LIMIT 1")</ID>
     <ID>MaxLineLength:TransferDao.kt$TransferDao$suspend</ID>
     <ID>MaxLineLength:UploadFormatsTest.kt$UploadFormatsTest$ExactOriginalEvidence("content://test/$name", name, format.mimeType, "lineage", "revision", "USER_SELECTION", false, true, true, bytes.size.toLong(), digest(bytes))</ID>
-    <ID>NestedBlockDepth:UploadInvoker.kt$UploadInvoker$suspend fun recoverInterrupted(binding: AccountBinding?, allowManual: Boolean, allowAutomatic: Boolean): Int</ID>
     <ID>ReturnCount:Reconciler.kt$Reconciler$suspend fun reconcileOne(binding: AccountBinding): Int</ID>
     <ID>ReturnCount:UploadMediaFormat.kt$UploadMediaFormat.Companion$fun detect(prefix: ByteArray): UploadMediaFormat</ID>
-    <ID>ReturnCount:VerifiedPhotoTrash.kt$VerifiedPhotoTrash$suspend fun prepareTrash(items: Set&lt;String&gt;): ReclaimProposal</ID>
     <ID>ThrowsCount:Reconciler.kt$Reconciler$suspend fun reconcileOne(binding: AccountBinding): Int</ID>
-    <ID>ThrowsCount:UploadInvoker.kt$UploadInvoker$suspend fun invokeOne(binding: AccountBinding, allowManual: Boolean, allowAutomatic: Boolean): Int</ID>
-    <ID>ThrowsCount:UploadMediaFormat.kt$UploadMediaFormat.Companion$fun detect(prefix: ByteArray): UploadMediaFormat</ID>
-    <ID>ThrowsCount:UploadMediaValidator.kt$UploadMediaValidator$suspend fun validate(file: File, format: UploadMediaFormat)</ID>
     <ID>TooGenericExceptionCaught:Cancellation.kt$error: Throwable</ID>
     <ID>TooGenericExceptionCaught:GalleryBatchActions.kt$GalleryBatchActions$error: Exception</ID>
     <ID>TooGenericExceptionCaught:MediaFileCache.kt$MediaFileCache$error: Throwable</ID>
