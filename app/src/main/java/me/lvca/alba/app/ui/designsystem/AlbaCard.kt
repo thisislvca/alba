@@ -21,10 +21,12 @@ import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 
 /**
  * Grouped cards keep utility screens quiet while the gallery remains image-led: one container step above the page, so
- * they lift off it in both themes (lighter than the page in dark mode, a quiet grey in light mode).
+ * they lift off it in both themes (lighter than the page in dark mode, a quiet grey in light mode). A sheet is itself
+ * a step above the page, so groups on one go a step higher.
  */
 @Composable
-internal fun albaGroupColor() = MaterialTheme.colorScheme.surfaceContainer
+internal fun albaGroupColor() =
+    if (LocalInAlbaSheet.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
 
 /**
  * Alba's grouped card: a full-width rounded surface holding a column of rows or a block of content.

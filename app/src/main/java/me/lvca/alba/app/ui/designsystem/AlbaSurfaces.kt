@@ -5,7 +5,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -63,6 +65,13 @@ internal fun AlbaPageScaffold(title: String, onBack: () -> Unit, content: @Compo
     }
 }
 
+/** Whether content sits on an [AlbaBottomSheet], whose container is already a step above the page. */
+internal val LocalInAlbaSheet = staticCompositionLocalOf { false }
+
+/**
+ * Alba's modal bottom sheet: Material's, on its own container colour and drag handle, with the body limited so the
+ * sheet never reaches the status bar.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AlbaBottomSheet(
@@ -76,12 +85,14 @@ internal fun AlbaBottomSheet(
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val safeTop = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() }
     val maximumHeight = minOf(windowHeight * maxHeightFraction, windowHeight - safeTop - 16.dp).coerceAtLeast(0.dp)
+    // Material's sheet container, one step above the page, so a sheet rises off it in dark mode too.
+    val container = BottomSheetDefaults.ContainerColor
     ModalBottomSheet(
         onDismissRequest = onDismissRequest, modifier = modifier, sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp,
+        containerColor = container,
         properties = ModalBottomSheetProperties(
             isAppearanceLightStatusBars = MaterialTheme.colorScheme.background.luminance() > .5f,
-            isAppearanceLightNavigationBars = MaterialTheme.colorScheme.background.luminance() > .5f,
+            isAppearanceLightNavigationBars = container.luminance() > .5f,
         ),
         shape = MaterialTheme.shapes.sheet,
         // Scrolling bodies supply their own trailing navigation inset. Avoid clipping the
@@ -89,7 +100,11 @@ internal fun AlbaBottomSheet(
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal) },
         // Limit the body, not the modal itself: its drag anchors need the full window
         // constraints to keep the sheet attached to the bottom edge. Reserve the handle.
-        content = { Column(Modifier.heightIn(max = (maximumHeight - 48.dp).coerceAtLeast(0.dp)), content = content) },
+        content = {
+            CompositionLocalProvider(LocalInAlbaSheet provides true) {
+                Column(Modifier.heightIn(max = (maximumHeight - 48.dp).coerceAtLeast(0.dp)), content = content)
+            }
+        },
     )
 }
 
