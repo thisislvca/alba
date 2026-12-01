@@ -279,7 +279,7 @@
     <string name="photos_service_is_available_for_this_account">iCloud Photos is available for this account</string>
     <string name="photos_you_ve_marked_with_a_heart">Photos you’ve marked with a heart</string>
     <string name="pixel_dimensions">%1$d × %2$d</string>
-    <string name="play_live_photo">Play Live Photo</string>
+    <string name="live_photo">Live Photo</string>
     <string name="playing">Playing</string>
     <string name="preparing_to_share">Preparing to share…</string>
     <string name="preview_cached">Preview saved</string>
@@ -316,7 +316,6 @@
     <string name="show_item_progress">Show item progress</string>
     <string name="show_more_items">Show more items</string>
     <string name="show_photos">Show photos</string>
-    <string name="show_still_photo">Show still photo</string>
     <string name="sign_in_again_saved_photos_available">Sign in again · saved photos available</string>
     <string name="sign_in_expired_saved_copies_available">Sign-in expired · saved copies available</string>
     <string name="sign_in_to_icloud">Sign in to iCloud</string>

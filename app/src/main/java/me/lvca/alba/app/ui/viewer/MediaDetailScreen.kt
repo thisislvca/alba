@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -667,9 +668,10 @@ private fun ViewerActionBar(
         } else ViewerAction(stringResource(R.string.details), true, onDetails, Modifier.weight(1f)) {
             Icon(AlbaIcons.Info, null)
         }
-        if (media.kind == MediaKind.LIVE_PHOTO) ViewerAction(stringResource(if (playingLive) R.string.show_still_photo else R.string.play_live_photo), true, onLive,
-            Modifier.weight(1f).testTag("viewer-live")) {
-            Icon(AlbaIcons.PlayArrow, null)
+        // A switch with a stable name: TalkBack reads "Live Photo, on" while the motion plays.
+        if (media.kind == MediaKind.LIVE_PHOTO) ViewerAction(stringResource(R.string.live_photo), true, onLive,
+            Modifier.weight(1f).testTag("viewer-live"), checked = playingLive) {
+            ICloudIcon(R.drawable.icloud_live_photos, tint = if (playingLive) MaterialTheme.colorScheme.primary else LocalContentColor.current)
         }
         }
     }
@@ -679,12 +681,17 @@ private fun ViewerActionBar(
 private val GalleryMedia.canJoinAlbum: Boolean
     get() = origin == MediaOrigin.ICLOUD && !isShared && !(isHidden || isTrashed)
 
-/** One viewer action, as Photos': a 24dp icon over a 14sp label, sharing the row's width evenly. */
+/**
+ * One viewer action, as Photos': a 24dp icon over a 14sp label, sharing the row's width evenly. With [checked] it is a
+ * switch that keeps its label and reports on or off, rather than a button whose label changes.
+ */
 @Composable
 private fun ViewerAction(label: String, enabled: Boolean, click: () -> Unit, modifier: Modifier = Modifier, description: String = label,
-    icon: @Composable () -> Unit) {
+    checked: Boolean? = null, icon: @Composable () -> Unit) {
     val ink = LocalContentColor.current
-    Column(modifier.clickable(enabled = enabled, role = Role.Button, onClick = click)
+    val action = if (checked == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = click)
+        else Modifier.toggleable(checked, enabled = enabled, role = Role.Switch) { click() }
+    Column(modifier.then(action)
         .height(76.dp).semantics { contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
         CompositionLocalProvider(LocalContentColor provides if (enabled) ink else ink.copy(alpha = .38f)) {
