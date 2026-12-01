@@ -26,7 +26,9 @@ internal fun ComposeContentTestRule.setAlbaContent(
     onStartDemo: () -> Unit = {},
     darkTheme: Boolean = false,
     onRetry: (TransferId) -> Unit = {},
-) = setAlbaContent(gallery, { session }, transfers, onPhotos, onPick, onTrash, onContinue, onOpenAccount, onStartDemo, darkTheme, onRetry)
+    mediaWork: MediaWork = MediaWork(),
+) = setAlbaContent(gallery, { session }, transfers, onPhotos, onPick, onTrash, onContinue, onOpenAccount, onStartDemo, darkTheme, onRetry,
+    mediaWork)
 
 /** As above, with a [session] read on each composition, for tests that change it while the UI is shown. */
 internal fun ComposeContentTestRule.setAlbaContent(
@@ -41,6 +43,7 @@ internal fun ComposeContentTestRule.setAlbaContent(
     onStartDemo: () -> Unit = {},
     darkTheme: Boolean = false,
     onRetry: (TransferId) -> Unit = {},
+    mediaWork: MediaWork = MediaWork(),
 ) {
     setContent {
         AlbaTheme(darkTheme = darkTheme) {
@@ -49,7 +52,7 @@ internal fun ComposeContentTestRule.setAlbaContent(
                 session = session(),
                 transfers = transfers,
                 phoneStorage = PhoneStorageState(),
-                mediaWork = MediaWork(),
+                mediaWork = mediaWork,
                 previewRetryVersion = 0,
                 message = null,
                 diagnostics = DiagnosticsConsent(),
