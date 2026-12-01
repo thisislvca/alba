@@ -72,7 +72,6 @@
     <string name="dismiss_phone_photo_suggestion">Nascondi il suggerimento sulle foto del telefono</string>
     <string name="documents">Documenti</string>
     <string name="downloading_original">Download dell’originale</string>
-    <string name="downloading_original_files_when_needed_live_photos_share_their_still_image_use_zip_ex">Download degli originali quando servono. Le Live Photo vengono condivise come foto statica; esportale come ZIP per includere anche il video.</string>
     <string name="email_placeholder">nome@esempio.it</string>
     <string name="ended">Terminato</string>
     <string name="enter_the_verification_code">Inserisci il codice di verifica</string>

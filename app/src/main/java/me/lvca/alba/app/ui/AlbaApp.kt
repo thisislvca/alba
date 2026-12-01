@@ -10,22 +10,16 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -158,18 +152,6 @@ fun AlbaApp(
         if (result == SnackbarResult.ActionPerformed) actions.undo(undo)
     }
 
-    if (mediaWork.sharing) AlertDialog(
-        onDismissRequest = actions::cancelShare, title = { Text(stringResource(R.string.preparing_to_share)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator()
-            Text(stringResource(R.string.downloading_original_files_when_needed_live_photos_share_their_still_image_use_zip_ex))
-        } }, confirmButton = { TextButton(onClick = actions::cancelShare) { Text(stringResource(R.string.cancel)) } })
-
-    if (mediaWork.preparingOriginal) AlertDialog(
-        onDismissRequest = actions::cancelShare, title = { Text(stringResource(R.string.viewer_preparing_original)) },
-        text = { CircularProgressIndicator() },
-        confirmButton = { TextButton(onClick = actions::cancelShare) { Text(stringResource(R.string.cancel)) } })
-
     val destination = Destination.of(session, gallery)
     // "You" in the header and on shared album cards: the avatar Profile shows, saved on the phone so it shows at once.
     val accountPhoto = session.accountPhoto
@@ -210,8 +192,10 @@ fun AlbaApp(
         snackbarHost = {
             // Floating controls are inside the gallery rather than Scaffold.bottomBar.
             // Keep status messages above their measured height, including large text/selection.
+            // Copies being prepared for another app show here too, with Cancel, rather than in a dialog that blocks the screen.
             AlbaSnackbarHost(snackbarHostState, Modifier.imePadding().padding(bottom =
-                if (destination is Destination.Gallery) galleryBottomSpace else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
+                if (destination is Destination.Gallery) galleryBottomSpace else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                preparing = Preparation.of(mediaWork), onCancelPreparing = actions::cancelShare)
         },
     ) { padding ->
         accountTransition.AnimatedContent(

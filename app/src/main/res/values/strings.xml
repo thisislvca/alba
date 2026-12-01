@@ -72,7 +72,6 @@
     <string name="dismiss_phone_photo_suggestion">Dismiss phone photo suggestion</string>
     <string name="documents">Documents</string>
     <string name="downloading_original">Downloading original</string>
-    <string name="downloading_original_files_when_needed_live_photos_share_their_still_image_use_zip_ex">Downloading originals as needed. Live Photos are shared as a still photo; export them as a ZIP to keep the video too.</string>
     <string name="email_placeholder">name@example.com</string>
     <string name="ended">Ended</string>
     <string name="enter_the_verification_code">Enter the verification code</string>
