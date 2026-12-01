@@ -16,6 +16,8 @@ import me.lvca.alba.app.screenshots.ScreenshotFixtures
 import me.lvca.alba.app.testing.GalleryStateActions
 import me.lvca.alba.app.testing.OnboardingRule
 import me.lvca.alba.app.testing.SHORT_WAIT
+import me.lvca.alba.app.testing.UI_WAIT
+import me.lvca.alba.app.testing.pressBack
 import me.lvca.alba.app.testing.runBlockingWithMainLooper
 import me.lvca.alba.app.testing.setAlbaContent
 import me.lvca.alba.app.testing.testDependencies
@@ -96,6 +98,30 @@ class AlbumComponentsTest {
         compose.onNodeWithTag("album-chooser-folder-folder").performClick()
         compose.onNodeWithText("Beach").performClick()
         compose.runOnIdle { assertEquals("beach", chosen) }
+    }
+
+    @Test fun backInsideAFolderGoesUpAndKeepsTheChooserOpen() {
+        var dismissed = 0
+        compose.setContent { AlbaTheme(darkTheme = false) {
+            AlbumChooser(listOf(GalleryCollection("folder", "Trips", isFolder = true),
+                GalleryCollection("inner", "Italy", isFolder = true, parentId = "folder"),
+                GalleryCollection("rome", "Rome", parentId = "inner"), GalleryCollection("album", "Summer")),
+                dismiss = { dismissed++ }, create = {}, choose = {})
+        } }
+        compose.onNodeWithTag("album-chooser-folder-folder").performClick()
+        compose.onNodeWithTag("album-chooser-folder-inner").performClick()
+        compose.onNodeWithText("Rome").assertIsDisplayed()
+        // Back leaves one folder at a time, as the heading's arrow does, and the sheet stays open.
+        compose.pressBack()
+        compose.onNodeWithTag("album-chooser-folder-inner").assertIsDisplayed()
+        compose.onNodeWithText("Rome").assertDoesNotExist()
+        compose.pressBack()
+        compose.onNodeWithText("Summer").assertIsDisplayed()
+        compose.onNodeWithTag("album-chooser-up").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, dismissed) }
+        // At the top level, back closes the chooser.
+        compose.pressBack()
+        compose.waitUntil(UI_WAIT) { dismissed == 1 }
     }
 
     @Test fun deletingAnAlbumNeedsConfirmation() {

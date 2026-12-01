@@ -1,5 +1,6 @@
 package me.lvca.alba.app.ui.collections
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,7 +13,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.R
 import me.lvca.alba.app.ui.designsystem.AlbaBottomSheet
-import me.lvca.alba.app.ui.designsystem.AlbaChevron
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
 import me.lvca.alba.app.ui.designsystem.AlbaListRow
 import me.lvca.alba.app.ui.designsystem.AlbaSheetHeading
@@ -60,23 +60,32 @@ internal fun AlbumChooser(collections: List<GalleryCollection>, dismiss: () -> U
         creating = false; create(name)
     }
     AlbaBottomSheet(onDismissRequest = dismiss) {
+        val up = { folder = collections.firstOrNull { it.id == folder }?.parentId }
+        // Back goes up one folder, as the heading's arrow does; at the top level it closes the sheet.
+        BackHandler(enabled = folder != null, onBack = up)
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            AlbaSheetHeading(title, subtitle = collections.firstOrNull { it.id == folder }?.name, dismiss = dismiss)
+            AlbaSheetHeading(title, subtitle = collections.firstOrNull { it.id == folder }?.name, dismiss = dismiss,
+                navigationIcon = if (folder == null) null else {
+                    {
+                        IconButton(onClick = up, modifier = Modifier.testTag("album-chooser-up")) {
+                            Icon(AlbaIcons.ArrowBack, stringResource(R.string.back_action))
+                        }
+                    }
+                })
             // Shared albums have no folders: offer every one the person can add to.
             val entries = remember(collections, folder, shared) {
                 if (shared) collections.filter { it.shared?.canContribute == true }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 else albumChooserEntries(collections, folder)
             }
-            if (folder != null) AlbaListRow(stringResource(R.string.back_action), { folder = collections.firstOrNull { it.id == folder }?.parentId },
-                leading = { Icon(AlbaIcons.ArrowBack, null) }, shape = MaterialTheme.shapes.small,
-                contentPadding = PaddingValues(horizontal = AlbaSpacing.md, vertical = AlbaSpacing.sm), modifier = Modifier.testTag("album-chooser-up"))
-            else if (canCreate && !shared) TextButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth().testTag("album-chooser-new")) {
-                Text(stringResource(R.string.new_album))
+            if (folder == null && canCreate && !shared) {
+                TextButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth().testTag("album-chooser-new")) {
+                    Text(stringResource(R.string.new_album))
+                }
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                 items(entries, key = { it.id }) { album ->
                     if (album.isFolder) AlbaListRow(album.name, { folder = album.id }, leading = { Icon(AlbaIcons.PhotoLibrary, null) },
-                        trailing = { AlbaChevron() }, shape = MaterialTheme.shapes.small,
+                        shape = MaterialTheme.shapes.small,
                         contentPadding = rowPadding, modifier = Modifier.testTag("album-chooser-folder-${album.id}"))
                     else AlbaListRow(album.name, { choose(album.id) },
                         leading = { ICloudIcon(if (shared) R.drawable.icloud_shared_albums else R.drawable.icloud_albums) }, shape = MaterialTheme.shapes.small,

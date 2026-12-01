@@ -108,9 +108,23 @@ internal fun AlbaBottomSheet(
     )
 }
 
+/**
+ * A sheet's title, with Close at the end. [navigationIcon], when given, goes before the title, as a top app bar's does:
+ * a way up out of a level inside the sheet.
+ */
 @Composable
-internal fun AlbaSheetHeading(title: String, subtitle: String? = null, dismiss: () -> Unit, enabled: Boolean = true) {
+internal fun AlbaSheetHeading(
+    title: String,
+    subtitle: String? = null,
+    dismiss: () -> Unit,
+    enabled: Boolean = true,
+    navigationIcon: (@Composable () -> Unit)? = null,
+) {
     Row(Modifier.fillMaxWidth().padding(bottom = AlbaSpacing.sm), verticalAlignment = Alignment.Top) {
+        navigationIcon?.let {
+            it()
+            Spacer(Modifier.width(AlbaSpacing.xs))
+        }
         Column(Modifier.weight(1f).padding(top = AlbaSpacing.sm), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
