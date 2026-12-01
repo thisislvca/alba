@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.R
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
-import me.lvca.alba.app.ui.navigation.NavigationMotion
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 
 /**
@@ -56,7 +55,7 @@ internal fun GalleryNavigationRail(tab: GalleryTab, navigate: (GalleryTab) -> Un
             val selected = tab == GalleryTab.SEARCH
             val container by animateColorAsState(
                 if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                if (reduceMotion) snap() else NavigationMotion.fastEffects(), label = "rail-search")
+                if (reduceMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "rail-search")
             Box(Modifier.padding(top = 8.dp).size(56.dp).clip(CircleShape).background(container)
                 .selectable(selected, role = Role.Tab, onClick = { navigate(GalleryTab.SEARCH) })
                 .testTag("tab-SEARCH"), contentAlignment = Alignment.Center) {

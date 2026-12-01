@@ -7,7 +7,6 @@ import android.media.MediaMetadataRetriever
 import android.util.LruCache
 import android.util.Size
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -151,7 +150,8 @@ fun MediaThumbnail(
     var localRetry by remember { mutableIntStateOf(0) }
     var decoding by remember { mutableStateOf(false) }
     var longestSidePx by remember { mutableIntStateOf(0) }
-    val zoomState = remember(sharedMediaId ?: reference, zoomable) { PhotoZoomState() }
+    val motionScheme = MaterialTheme.motionScheme
+    val zoomState = remember(sharedMediaId ?: reference, zoomable, motionScheme) { PhotoZoomState(motionScheme) }
     // Derived so a pinch recomposes only when these flip, not on every frame.
     val zoomedIn by remember(zoomState) { derivedStateOf { zoomState.zoom > 1f } }
     val sharpen by remember(zoomState) { derivedStateOf { zoomState.zoom > SHARPEN_ZOOM } }
@@ -207,9 +207,10 @@ fun MediaThumbnail(
         if (!shown) tileReveal.progress = 0f
         else if (!fades) tileReveal.progress = 1f
     }
+    val revealSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     LaunchedEffect(tileReveal, shown) {
         if (shown && fades) {
-            animate(tileReveal.progress, 1f, animationSpec = tween(GalleryFeel.TILE_FADE_IN_MILLIS)) { value, _ -> tileReveal.progress = value }
+            animate(tileReveal.progress, 1f, animationSpec = revealSpec) { value, _ -> tileReveal.progress = value }
         }
     }
 

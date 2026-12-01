@@ -6,11 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -265,7 +262,7 @@ private fun SharedLinkActions(url: String, busy: Boolean, share: (String) -> Uni
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(COPIED_MILLIS); copied = false } }
-    val fade = if (reduceGalleryMotion()) snap<Float>() else tween<Float>(ICON_FADE_MILLIS)
+    val fade = if (reduceGalleryMotion()) snap<Float>() else MaterialTheme.motionScheme.fastEffectsSpec()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = { share(url) }, enabled = !busy, contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
             modifier = Modifier.weight(1f).heightIn(min = ActionHeight).testTag("shared-share-link")) {
@@ -294,12 +291,14 @@ private fun SharedInviteSegment(open: Boolean, toggle: () -> Unit, email: String
                 Box(contentAlignment = Alignment.Center) { Icon(AlbaIcons.Add, null) }
             }
         })
-    // The form unfolds from its row on a critically damped spring; under reduced motion it only fades.
+    // The form unfolds from its row on the theme's default spatial spring; under reduced motion it only fades.
     val reduce = reduceGalleryMotion()
-    val unfold = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, IntSize.VisibilityThreshold)
+    val motion = MaterialTheme.motionScheme
+    val unfold = motion.defaultSpatialSpec<IntSize>()
+    val fade = motion.defaultEffectsSpec<Float>()
     AnimatedVisibility(open,
-        enter = if (reduce) fadeIn() else fadeIn() + expandVertically(unfold, expandFrom = Alignment.Top),
-        exit = if (reduce) fadeOut() else fadeOut() + shrinkVertically(unfold, shrinkTowards = Alignment.Top)) {
+        enter = if (reduce) fadeIn(fade) else fadeIn(fade) + expandVertically(unfold, expandFrom = Alignment.Top),
+        exit = if (reduce) fadeOut(fade) else fadeOut(fade) + shrinkVertically(unfold, shrinkTowards = Alignment.Top)) {
         AlbaListItem {
             OutlinedTextField(email, changeEmail, label = { Text(stringResource(R.string.shared_invite_email)) }, enabled = !busy, singleLine = true,
                 isError = contactFailed, supportingText = if (contactFailed) ({ Text(stringResource(R.string.shared_contact_failed)) }) else null,
@@ -473,7 +472,6 @@ private val ActionRowPadding = PaddingValues(start = AlbaSpacing.lg, end = AlbaS
 private const val PENDING_ALPHA = .55f
 private const val DISABLED_ALPHA = .38f
 private const val COPIED_MILLIS = 1_500L
-private const val ICON_FADE_MILLIS = 150
 
 @Composable
 internal fun SharedPhotoControls(media: GalleryMedia, actions: SharedActions, dismiss: () -> Unit) =

@@ -12,11 +12,11 @@ import me.lvca.alba.app.testing.SHORT_WAIT
 import me.lvca.alba.app.testing.ScreenshotCapture
 import me.lvca.alba.app.testing.Screenshots
 import me.lvca.alba.app.testing.Smoke
+import me.lvca.alba.app.testing.motionMillis
 import me.lvca.alba.app.testing.openGalleryMedia
 import me.lvca.alba.app.testing.pressBack
 import me.lvca.alba.app.testing.scrollToGalleryMedia
 import me.lvca.alba.app.testing.waitForVideoPlaying
-import me.lvca.alba.app.ui.viewer.ViewerSpec
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -110,7 +110,7 @@ class ViewerTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("video-player").performClick()
-            compose.mainClock.advanceTimeBy(ViewerSpec.CHROME_FADE_MILLIS + 100L)
+            compose.mainClock.advanceTimeBy(motionMillis { fastEffectsSpec() } + 100L)
             // Like Google Photos, the tap brings back the top bar and actions with the playback controls, without pausing.
             compose.onNodeWithTag("viewer-share").assertExists()
             compose.onNodeWithTag("floating-viewer-back").assertIsDisplayed()

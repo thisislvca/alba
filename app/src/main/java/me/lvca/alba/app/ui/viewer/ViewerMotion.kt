@@ -1,10 +1,7 @@
 package me.lvca.alba.app.ui.viewer
 
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -29,19 +26,12 @@ import kotlin.math.sign
  * behaviour it reproduces (values read from the decompiled app; no Google code is used).
  */
 internal object ViewerSpec {
-    /** GP opens and closes the viewer with one 200 ms driver: geometry FastOutSlowIn, chrome linear. */
-    const val TRANSITION_MILLIS = 200
-    val TransitionEasing: Easing = FastOutSlowInEasing
-
     /** GP swipe-down reaches its full effect (scale 0.85, transparent backdrop) after 60dp of travel. */
     val DismissFullEffect = 60.dp
     const val DISMISS_MIN_SCALE = .85f
 
     /** GP dismisses past half the full effect (~30dp of travel); there is no velocity test. */
     const val DISMISS_COMMIT_PROGRESS = .5f
-
-    /** GP settles both release outcomes with the same 200 ms FastOutSlowIn driver, not a spring. */
-    const val DISMISS_SETTLE_MILLIS = 200
 
     /**
      * GP pinch-in at fit scale closes the viewer: the backdrop fades as 1 − clamp((1 − scale) / 0.35) and a release
@@ -65,10 +55,6 @@ internal object ViewerSpec {
     /** Alba bounds for the sheet on unusual aspect ratios (tablets, split screen). */
     const val DETAILS_MIN_FRACTION = .3f
     const val DETAILS_MAX_FRACTION = .85f
-
-    /** GP snaps the details sheet in 225 ms with LinearOutSlowIn. */
-    const val DETAILS_SNAP_MILLIS = 225
-    val DetailsEasing: Easing = LinearOutSlowInEasing
 
     /** GP expanded details leave a 16:9 media band under the status bar in portrait... */
     const val DETAILS_MEDIA_BAND = 9f / 16f
@@ -95,9 +81,6 @@ internal object ViewerSpec {
      */
     val QuickScaleDistance = 160.dp
 
-    /** GP animates double-tap zoom over 250 ms, FastOutSlowIn on both scale and centre. */
-    const val ZOOM_MILLIS = 250
-
     /** GP max zoom: 150 source pixels per screen inch, never below 2× or the fill scale. */
     const val MAX_ZOOM_SOURCE_PPI = 150f
     const val MIN_MAX_ZOOM = 2f
@@ -112,9 +95,6 @@ internal object ViewerSpec {
     val DetentAbove = 16.dp
     val DetentBelow = 28.dp
     val DetentRelease = 8.dp
-
-    /** GP fades chrome in and out over 200 ms, linear, starting from its current alpha. */
-    const val CHROME_FADE_MILLIS = 200
 
     /** GP predictive back: scale 1 − 0.35p, shift width × 0.35p × 0.35 away from the edge. */
     const val BACK_MIN_SCALE = .65f
@@ -195,10 +175,10 @@ internal fun predictiveBackPose(progress: Float, edgeSign: Float, touchDy: Float
 /**
  * Transient viewer gesture state: the details sheet, the swipe-down dismissal and predictive back.
  * Details are kept as a fraction of the sheet height, so a resize or rotation never drops an
- * in-flight drag or re-opens the sheet at a stale height.
+ * in-flight drag or re-opens the sheet at a stale height. Releases settle on [motion]'s default spatial spring.
  */
 @Stable
-internal class ViewerMotion(detailsOpen: Boolean) {
+internal class ViewerMotion(detailsOpen: Boolean, private val motion: MotionScheme) {
     /** 0 is collapsed, 1 is fully expanded. */
     var details by mutableFloatStateOf(if (detailsOpen) 1f else 0f)
         private set
@@ -257,16 +237,17 @@ internal class ViewerMotion(detailsOpen: Boolean) {
     fun settleDetails(scope: CoroutineScope, open: Boolean, reduceMotion: Boolean) = settle(scope) {
         val target = if (open) 1f else 0f
         if (reduceMotion) details = target
-        else animate(details, target, animationSpec = tween(ViewerSpec.DETAILS_SNAP_MILLIS, easing = ViewerSpec.DetailsEasing)) { value, _ -> details = value }
+        else animate(details, target, animationSpec = motion.defaultSpatialSpec()) { value, _ -> details = value.coerceIn(0f, 1f) }
     }
 
-    /** Returns a swipe-down or a pinch to close to rest, with GP's 200 ms FastOutSlowIn driver. */
+    /** Returns a swipe-down or a pinch to close to rest. */
     fun settleDismiss(scope: CoroutineScope, reduceMotion: Boolean) = settle(scope) {
         try {
             if (!reduceMotion) {
                 val fromTravel = travel
                 val fromScale = pinchScale
-                animate(0f, 1f, animationSpec = tween(ViewerSpec.DISMISS_SETTLE_MILLIS, easing = FastOutSlowInEasing)) { t, _ ->
+                animate(0f, 1f, animationSpec = motion.defaultSpatialSpec()) { value, _ ->
+                    val t = value.coerceAtMost(1f)
                     travel = lerp(fromTravel, Offset.Zero, t)
                     pinchScale = lerp(fromScale, 1f, t)
                 }
@@ -286,7 +267,8 @@ internal class ViewerMotion(detailsOpen: Boolean) {
         val progress = backProgress
         val dy = backDy
         if (!reduceMotion) {
-            animate(1f, 0f, animationSpec = tween(ViewerSpec.DISMISS_SETTLE_MILLIS, easing = FastOutSlowInEasing)) { left, _ ->
+            animate(1f, 0f, animationSpec = motion.defaultSpatialSpec()) { value, _ ->
+                val left = value.coerceAtLeast(0f)
                 backProgress = progress * left
                 backDy = dy * left
             }
