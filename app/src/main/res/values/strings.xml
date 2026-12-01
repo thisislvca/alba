@@ -20,7 +20,6 @@
     <string name="back_to_gallery">Back to gallery</string>
     <string name="back_to_library">Back to library</string>
     <string name="back_up_new_photos">Back up your photos?</string>
-    <string name="backup_disclosure">Alba will back up photos and videos from your camera and any folders you choose, uploading the originals straight to %1$s. Backup uses Wi-Fi unless you allow mobile data in its settings, and it pauses if photo access, your consent or the account changes.</string>
     <string name="backup_on_for">On for %1$s. Each photo and video is uploaded once, then checked in iCloud.</string>
     <string name="backups">Backups</string>
     <string name="batch_done">%1$s · %2$,d of %3$,d done</string>
@@ -330,10 +329,8 @@
     <string name="small">Small</string>
     <string name="sort_by">Sort by</string>
     <string name="source">Source</string>
-    <string name="staged_bytes">%1$s ready to upload</string>
     <string name="staging_original">Preparing upload</string>
     <string name="storage_available">%1$s available</string>
-    <string name="storage_is_full_uploads_may_be_refused">Storage is full. Uploads may fail.</string>
     <string name="storage_usage_is_not_available_yet">Storage usage is not available yet.</string>
     <string name="storage_used">%1$s of %2$s used</string>
     <string name="storage_family">Family</string>
@@ -528,6 +525,7 @@
     <string name="clear_storage_title">Clear %1$s?</string>
     <string name="refresh_phone_storage">Refresh phone storage</string>
     <string name="thumbnails_retained_by_default">Thumbnails of your newest photos stay on this phone, so you can browse without a connection.</string>
+    <string name="phone_storage_saved_label">saved on this phone by Alba</string>
     <string name="offline_photos">Offline photos</string>
     <string name="offline_photos_explanation">Keep photos available offline so you can browse your library without a connection. If your library needs more room, your newest photos are kept.</string>
     <string name="offline_photos_progress">%1$s of %2$s available offline</string>
@@ -598,6 +596,13 @@
     <string name="shared_album_info">Shared album details</string>
     <string name="shared_copy_notice">A shared copy is separate from your personal library. Saving it to your phone doesn’t back up the original.</string>
     <string name="shared_upgrade_notice">Upgrading affects newly shared items; it does not restore detail lost in older shared copies. Existing albums are never upgraded automatically.</string>
+    <string name="shared_fact_original">Original resolution</string>
+    <string name="shared_fact_owner_storage">Uses the owner’s iCloud storage</string>
+    <string name="shared_fact_link">Invite people with a link</string>
+    <string name="shared_fact_lower">Lower-resolution copies</string>
+    <string name="shared_fact_no_quota">Doesn’t use iCloud storage</string>
+    <string name="shared_fact_owner_decides">The owner decides who can add</string>
+    <string name="shared_fact_separate">Separate from your library</string>
     <string name="shared_understood">Got it</string>
     <string name="shared_empty">Albums you own and albums shared with you appear here.</string>
     <string name="shared_create">New shared album</string>
@@ -612,7 +617,6 @@
 <string name="shared_contribute_failed">Couldn’t confirm the photos were added. Check the album in iCloud. Trying again with the same selection checks first, so nothing is added twice.</string>
 <string name="shared_album_empty">No shared photos yet.</string>
 <string name="shared_create_private_notice">The album starts private, with you as its only participant. Invite people when you are ready.</string>
-<string name="shared_manage_explanation">Manage people, comments and supported invitations in Alba. Open iCloud for album upgrades and invitation formats that require Apple.</string>
 <string name="shared_manage_icloud">More in iCloud</string>
     <string name="shared_legacy_formats">Legacy albums accept JPEG, PNG, HEIC, MP4 and MOV. Live Photos and other formats are left out so nothing is lost without warning. Use a new shared album for those.</string>
     <string name="shared_refresh_unavailable">Your photos are up to date, but Shared Albums couldn’t refresh. Saved shared photos are still available. Pull down to try again.</string>
@@ -709,7 +713,6 @@
     <string name="about_hide_notices">Hide notices</string>
     <string name="icloud_photos_still_preparing">iCloud Photos is still preparing this library. Try again in a few minutes.</string>
     <string name="library_preparing_title">Apple is getting your iCloud Photos ready</string>
-    <string name="library_preparing_body">This can take a while for large libraries. Alba keeps checking and loads your photos as soon as they’re ready.</string>
     <string name="library_preparing_progress">%1$d%% ready</string>
     <string name="library_preparing_status">Getting iCloud Photos ready…</string>
     <string name="library_preparing_status_progress">Getting iCloud Photos ready… %1$d%%</string>
@@ -718,8 +721,10 @@
     <string name="icloud_photos_is_not_active">iCloud Photos isn’t active</string>
     <string name="icloud_web_only_explanation">Your Apple Account sign-in worked, but Apple did not offer iCloud Photos for this session. That happens when iCloud Photos has never been turned on, for new web-only accounts, and sometimes for accounts with a device on an iOS beta. Check again in a few minutes.</string>
     <string name="how_to_activate_icloud_photos">Activate it once on an Apple device</string>
-    <string name="activate_icloud_photos_steps">Sign in on an iPhone, iPad or Mac, then turn on iCloud Photos in that device’s iCloud settings. Come back to Alba and check again.</string>
-    <string name="icloud_plus_not_required">iCloud+ is optional. Activating the full iCloud account already includes 5 GB of free storage.</string>
+    <string name="activate_step_sign_in">Sign in on an iPhone, iPad or Mac</string>
+    <string name="activate_step_turn_on">Turn on iCloud Photos in its iCloud settings</string>
+    <string name="activate_step_check">Come back here and check again</string>
+    <string name="icloud_plus_optional">No iCloud+ needed: 5 GB is free</string>
     <string name="check_again">Check again</string>
     <string name="see_all">See all</string>
     <string name="view_album">View album</string>
@@ -747,7 +752,6 @@
     <string name="profile_about_detail">Privacy, diagnostics and app information</string>
     <string name="profile_plan_storage">iCloud plan &amp; storage</string>
     <string name="profile_example_allowance">Example storage · not your account</string>
-    <string name="profile_account_allowance">Storage available to your account</string>
     <string name="profile_demo_storage">Connect your Apple Account to see your storage allowance and usage.</string>
     <string name="profile_manage_plan">View plan on iCloud.com</string>
     <string name="profile_plan_note">Plan, billing and sharing details are available on iCloud.com.</string>
@@ -933,8 +937,6 @@
     <string name="mobile_data_prompt_remember">Remember my choice</string>
     <string name="mobile_data_prompt_use">Use mobile data</string>
     <string name="mobile_data_prompt_wait">Wait for Wi-Fi</string>
-    <string name="backup_disclosure_notifications">Alba will also ask to send notifications, so you know when backup needs you.</string>
-    <string name="backup_disclosure_storage_full">Your iCloud storage is full. Nothing can back up until there’s space.</string>
     <string name="backup_chip_review">Review backup</string>
     <string name="backup_chip_sign_in">Backup paused: sign in</string>
     <string name="backup_chip_storage_full">iCloud storage full</string>
@@ -959,8 +961,14 @@
     <string name="backup_status_done">Backup complete</string>
     <string name="backup_progress">%1$,d of %2$,d backed up</string>
     <string name="backup_last_backed_up">Last backed up %1$s</string>
+    <string name="backup_ring_of">of %1$,d</string>
+    <string name="backup_status_more">Why</string>
     <string name="backup_queue_title">In progress</string>
     <string name="backup_how_title">How backup works</string>
+    <string name="backup_how_step_phone">On your phone</string>
+    <string name="backup_how_step_icloud">Confirmed in iCloud</string>
+    <string name="backup_how_step_free">Safe to free up</string>
+    <string name="backup_how_more">How Alba checks</string>
     <string name="backup_how_body">“Backed up” means iCloud confirmed it received this exact file. Backing up never removes anything from your phone. Before Alba removes a phone copy, it downloads the photo from iCloud again and compares every byte.</string>
     <string name="cancel_uploads">Cancel uploads</string>
     <string name="free_up_space_title">Free up space</string>
@@ -973,12 +981,9 @@
     <string name="retry">Retry</string>
     <string name="backup_settings_section">Settings</string>
     <string name="backup_photos_mobile_data">Back up photos over mobile data</string>
-    <string name="backup_mobile_data_detail">Otherwise backup waits for Wi-Fi.</string>
     <string name="backup_videos_mobile_data">Back up videos over mobile data</string>
     <string name="backup_while_roaming">Back up while roaming</string>
-    <string name="backup_while_roaming_detail">Uses mobile data abroad, which may cost more.</string>
     <string name="backup_only_while_charging">Only while charging</string>
-    <string name="backup_only_while_charging_detail">Backs up only while the phone is charging.</string>
     <string name="backup_motion_photos">Motion photos</string>
     <string name="backup_motion_photos_title">Back up motion photos</string>
     <string name="backup_motion_photos_intro">Motion photos are photos with a short video inside, taken by many Android cameras.</string>
@@ -989,11 +994,16 @@
     <string name="backup_motion_photos_live">As Live Photo</string>
     <string name="backup_motion_photos_live_detail">Plays like a Live Photo on iPhone, Mac and iCloud.com. Alba attaches the motion after the photo backs up.</string>
     <string name="backup_pause">Pause backup</string>
-    <string name="backup_pause_detail">Stops automatic uploads until you turn this off.</string>
     <string name="backup_disclosure_title">Turn on backup?</string>
-    <string name="backup_existing_choice_all">Back up all photos and videos</string>
-    <string name="backup_existing_choice_all_detail">Newest first, after anything new. Items Alba already backed up are not uploaded again.</string>
-    <string name="backup_existing_choice_new">Only new photos and videos</string>
+    <string name="backup_check_destination">Originals go to %1$s</string>
+    <string name="backup_check_wifi">Wi-Fi only, unless you allow mobile data</string>
+    <string name="backup_check_pauses">Pauses if photo access or your account changes</string>
+    <string name="backup_check_notifications">Tells you when it needs you</string>
+    <string name="backup_storage_adds">+%1$s from this phone</string>
+    <string name="backup_choice_everything">Everything</string>
+    <string name="backup_choice_new_only">New only</string>
+    <string name="backup_choice_everything_uncounted">Everything already on this phone, newest first</string>
+    <string name="backup_choice_new_only_detail">What you take from now on</string>
     <string name="backup_existing_started">Existing photos and videos will back up, newest first.</string>
     <string name="backup_existing_row_title">Back up existing photos and videos</string>
     <string name="backup_existing_row_detail">Right now, only items added since you turned on backup are backed up.</string>
@@ -1005,6 +1015,7 @@
     <string name="backup_device_folders_empty">No other folders with photos or videos.</string>
     <string name="backup_camera_folder">%1$s (camera)</string>
     <string name="free_up_space_intro">These photos and videos have an exact copy in iCloud. Alba checks each one again before Android asks you to move them to the phone trash, where they stay for 30 days.</string>
+    <string name="free_up_space_checked">Exact copies in iCloud, checked again first</string>
     <string name="free_up_space_nothing">Nothing to free up yet. Backed-up photos and videos on this phone will appear here.</string>
     <string name="free_up_space_checking">Checking %1$,d of %2$,d</string>
     <string name="free_up_space_button">Free up %1$s</string>
@@ -1058,9 +1069,9 @@
         <item quantity="one">Backing up %,d item</item>
         <item quantity="other">Backing up %,d items</item>
     </plurals>
-    <plurals name="backup_existing_choice_all_count">
-        <item quantity="one">Back up %1$,d photo or video (%2$s)</item>
-        <item quantity="other">Back up all %1$,d photos and videos (%2$s)</item>
+    <plurals name="backup_choice_everything_count">
+        <item quantity="one">%1$,d photo or video · %2$s</item>
+        <item quantity="other">%1$,d photos and videos · %2$s</item>
     </plurals>
     <plurals name="backup_hero_left">
         <item quantity="one">%1$,d left · %2$s</item>
@@ -1094,9 +1105,17 @@
         <item quantity="one">%,d item</item>
         <item quantity="other">%,d items</item>
     </plurals>
-    <plurals name="free_up_space_summary">
-        <item quantity="one">%1$,d item · %2$s</item>
-        <item quantity="other">%1$,d items · %2$s</item>
+    <plurals name="free_up_space_big_label">
+        <item quantity="one">can be freed from %1$,d item</item>
+        <item quantity="other">can be freed from %1$,d items</item>
+    </plurals>
+    <plurals name="backup_folders_back_up">
+        <item quantity="one">photo or video backs up</item>
+        <item quantity="other">photos and videos back up</item>
+    </plurals>
+    <plurals name="backup_folders_count">
+        <item quantity="one">%1$,d folder</item>
+        <item quantity="other">%1$,d folders</item>
     </plurals>
     <string name="free_up_space_needs_wifi">You chose to wait for Wi-Fi. Free up space checks each original in iCloud, so connect to Wi-Fi first.</string>
     <string name="could_not_reach_icloud_to_check">Couldn’t reach iCloud to check. Nothing was removed.</string>
@@ -1178,6 +1197,9 @@
     <string name="web_access_off_title">Turn on web access to iCloud data</string>
     <string name="web_access_off_message">Access iCloud Data on the Web is off for this account. Advanced Data Protection turns it off by default. On your iPhone, open Settings, tap your name, then iCloud, and turn it on.</string>
     <string name="web_access_off_help">How to turn it on</string>
+    <string name="web_access_step_settings">On your iPhone, open Settings</string>
+    <string name="web_access_step_icloud">Tap your name, then iCloud</string>
+    <string name="web_access_step_turn_on">Turn on Access iCloud Data on the Web</string>
     <string name="browser_unavailable">No browser is available to open this link.</string>
     <!-- Sign-out confirmation. -->
     <string name="sign_out_confirm_title">Sign out of iCloud?</string>
@@ -1302,6 +1324,13 @@
     <string name="permission_change">Change</string>
     <string name="permission_open_settings">Open settings</string>
     <string name="permission_allowed_description">Allowed</string>
+    <string name="permission_word_denied">Not allowed</string>
+    <string name="permission_word_selected">Selected only</string>
+    <string name="permission_word_unrestricted">Unrestricted</string>
+    <string name="permission_word_optimized">Optimized</string>
+    <string name="permission_word_restricted">Restricted</string>
+    <string name="permission_word_on">On</string>
+    <string name="permission_word_off">Off</string>
     <string name="permission_photos">Photos and videos</string>
     <string name="permission_photos_full">Full access</string>
     <string name="permission_photos_selected">Selected photos only: automatic backup needs full access</string>

@@ -6,20 +6,27 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertAny
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.lvca.alba.app.AlbaApplication
+import me.lvca.alba.app.R
 import me.lvca.alba.app.platform.NetworkStatus
 import me.lvca.alba.app.ui.account.ProfileStorage
 import me.lvca.alba.app.ui.account.StorageSegment
 import me.lvca.alba.app.ui.account.icloudSize
 import me.lvca.alba.app.ui.account.storageSegments
+import me.lvca.alba.app.ui.dayMonthLabel
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
+import me.lvca.alba.app.ui.timestampLabel
 import me.lvca.alba.engine.model.CloudStorageUsage
 import me.lvca.alba.engine.model.StorageCategory
 import me.lvca.alba.protocol.account.ICloudAccountState
@@ -27,6 +34,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
 
 /** iCloud storage in Apple's units, and a usage bar and legend that account for every used byte, the family's included. */
 @RunWith(AndroidJUnit4::class)
@@ -115,5 +123,29 @@ class ICloudStorageTest {
         compose.onNodeWithTag("storage-legend-category-Photos", useUnmergedTree = true).onChildren().assertAny(hasText("Photos"))
         // One row per segment: five categories, Family and Other.
         assertEquals(7, compose.onAllNodes(legendRow, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    @Test fun aFullICloudShowsAChipAndTheCheckTimeSitsBesideASmallRefresh() {
+        var checks = 0
+        val full = family.copy(usedBytes = family.totalBytes)
+        var checked = ""
+        var shown = ""
+        compose.setContent {
+            AlbaTheme(darkTheme = false) {
+                checked = timestampLabel(Instant.ofEpochMilli(full.checkedAtEpochMillis))
+                // Checked well before today, so the header shows the day and month.
+                shown = dayMonthLabel(full.checkedAtEpochMillis)
+                ProfileStorage(SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"),
+                    network = NetworkStatus(true, false), accountInfo = AccountInfo(storage = full)),
+                    demo = false, hasAccount = true, check = { checks++ })
+            }
+        }
+        compose.onNodeWithTag("storage-full").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.backup_chip_storage_full)).assertIsDisplayed()
+        compose.onNodeWithText("available", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("storage-checked-at").assertTextEquals(shown)
+            .assertContentDescriptionEquals(app.getString(R.string.last_checked_at, checked))
+        compose.onNodeWithTag("storage-refresh").assertContentDescriptionEquals(app.getString(R.string.check_again)).performClick()
+        assertEquals(1, checks)
     }
 }

@@ -88,8 +88,13 @@ class LocalizedAccountTest {
         }
         compose.onNodeWithTag("profile-sign-in").performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.icloud_photos_is_not_active)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.icloud_plus_not_required))
+        compose.onNodeWithText(context.getString(R.string.icloud_plus_optional))
             .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.activate_step_sign_in)).performScrollTo().assertIsDisplayed()
+        // Why Apple held iCloud Photos back waits behind the info icon.
+        compose.onNodeWithText(context.getString(R.string.icloud_web_only_explanation)).assertDoesNotExist()
+        compose.onNodeWithTag("photos-not-enabled-info").performScrollTo().performClick()
+        compose.onNodeWithTag("photos-not-enabled-why").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.check_again)).performScrollTo().performClick()
         assertEquals(1, checks)
     }

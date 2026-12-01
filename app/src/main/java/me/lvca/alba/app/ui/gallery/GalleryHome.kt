@@ -109,6 +109,7 @@ import me.lvca.alba.app.ui.shared.sharedContributionCandidates
 import me.lvca.alba.app.ui.transfers.BackupHero
 import me.lvca.alba.app.ui.transfers.BackupHeroAction
 import me.lvca.alba.app.ui.transfers.BatchProgress
+import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
 import me.lvca.alba.app.ui.transfers.TransferQueueCard
 import me.lvca.alba.app.ui.transfers.failureGroups
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
@@ -745,7 +746,9 @@ internal fun GalleryHome(
                 Text(stringResource(R.string.no_transfers_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = AlbaSpacing.lg).testTag("activity-empty"))
             }
-            if (transfers.queue.isNotEmpty()) TransferQueueCard(transfers.queue, actions::continuePastUnresolved, demo = demo, onRetry = actions::retryTransfer)
+            if (transfers.queue.isNotEmpty()) ProvideMediaLookup(gallery.catalogItems) {
+                TransferQueueCard(transfers.queue, actions::continuePastUnresolved, demo = demo, onRetry = actions::retryTransfer)
+            }
             BatchProgress(transfers.batches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch)
             if (transfers.queue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) } && !demo) {
                 OutlinedButton(onClick = actions::cancelUploads, modifier = Modifier.fillMaxWidth().testTag("cancel-uploads")) {

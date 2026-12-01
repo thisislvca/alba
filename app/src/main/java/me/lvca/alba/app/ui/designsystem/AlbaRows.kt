@@ -45,6 +45,8 @@ internal fun AlbaListRow(
     subtitle: String? = null,
     /** Goes on the subtitle's text, so a test can find the supporting text alone. */
     subtitleModifier: Modifier = Modifier,
+    /** Drawn under the title in place of a text subtitle, such as a status dot and one word. */
+    supporting: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     selected: Boolean? = null,
     leading: (@Composable () -> Unit)? = null,
@@ -75,6 +77,7 @@ internal fun AlbaListRow(
             subtitle?.let {
                 Text(it, subtitleModifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            supporting?.invoke()
         }
         trailing?.invoke()
     }

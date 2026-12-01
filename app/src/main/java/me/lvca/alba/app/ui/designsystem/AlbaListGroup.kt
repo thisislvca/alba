@@ -2,6 +2,7 @@ package me.lvca.alba.app.ui.designsystem
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,7 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -19,6 +22,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -80,7 +84,8 @@ internal fun AlbaListItem(
 
 /**
  * A setting that is on or off: the whole row toggles, and the stock Material switch shows the state. [modifier] goes on
- * the toggleable row, so a test tag there finds the switch's state.
+ * the toggleable row, so a test tag there finds the switch's state. [icon] leads the row, in the primary colour, so a
+ * list of settings scans by glyph.
  */
 @Composable
 internal fun AlbaSwitchRow(
@@ -90,6 +95,7 @@ internal fun AlbaSwitchRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
 ) {
     Row(
         Modifier.albaListSegment().clip(AlbaListDefaults.segmentShape).heightIn(min = 56.dp)
@@ -98,9 +104,17 @@ internal fun AlbaSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.lg),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xxs)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // The glyph sits in the same 40dp box as an [AlbaListRow]'s leading icon, so titles line up across both kinds.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
+            icon?.let {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(it, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xxs)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
         }
         Switch(checked, onCheckedChange = null, enabled = enabled)
     }

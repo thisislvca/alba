@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -29,10 +30,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.R
 import me.lvca.alba.app.ui.designsystem.AlbaBottomSheet
-import me.lvca.alba.app.ui.designsystem.AlbaCard
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
+import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
+import me.lvca.alba.app.ui.designsystem.AlbaListGroup
+import me.lvca.alba.app.ui.designsystem.AlbaListItem
+import me.lvca.alba.app.ui.designsystem.AlbaListRow
+import me.lvca.alba.app.ui.designsystem.AlbaReveal
 import me.lvca.alba.app.ui.designsystem.AlbaSheetBody
 import me.lvca.alba.app.ui.designsystem.AlbaSheetHeading
+import me.lvca.alba.app.ui.designsystem.AlbaStatusChip
+import me.lvca.alba.app.ui.designsystem.AlbaTone
 import me.lvca.alba.app.ui.designsystem.MediaPill
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
@@ -46,37 +53,76 @@ internal fun SharedAlbumBadge(info: SharedAlbumInfo, click: () -> Unit) {
         leadingIcon = { Icon(AlbaIcons.Info, null, Modifier.size(AlbaIconSize.inline)) }, modifier = Modifier.testTag("shared-version-badge"))
 }
 
+/**
+ * What kind of shared album this is and what that means, at a glance: a chip for the generation, three facts with
+ * their glyphs, your role with who shared it and how many take part, and that shared copies stay apart from your
+ * library. The longer notes (what saving a copy does, what upgrading changes) are behind the info icon, as in the
+ * Manage shared album sheet.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SharedAlbumDetails(album: GalleryCollection, dismiss: () -> Unit) {
     val info = requireNotNull(album.shared)
+    val modern = info.generation == SharedAlbumGeneration.MODERN
     val uriHandler = LocalUriHandler.current
+    var more by rememberSaveable { mutableStateOf(false) }
     AlbaBottomSheet(onDismissRequest = dismiss, modifier = Modifier.testTag("shared-album-details")) {
         AlbaSheetBody(album.name, dismiss, spacing = AlbaSpacing.lg) {
-            Text(stringResource(if (info.generation == SharedAlbumGeneration.MODERN) R.string.shared_new_title else R.string.shared_legacy_title), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(if (info.generation == SharedAlbumGeneration.MODERN) R.string.shared_new_body else R.string.shared_legacy_body), style = MaterialTheme.typography.bodyLarge)
-            AlbaCard(contentPadding = PaddingValues(18.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(when(info.role) {
-                        SharedAlbumRole.MANAGER -> R.string.shared_role_manager
-                        SharedAlbumRole.COMMENTER -> R.string.shared_role_commenter
-                        SharedAlbumRole.OWNER -> R.string.shared_role_owner
-                        SharedAlbumRole.CONTRIBUTOR -> R.string.shared_role_contributor
-                        SharedAlbumRole.VIEWER -> R.string.shared_role_viewer
-                    }), style = MaterialTheme.typography.titleMedium)
-                    info.ownerName?.let { Text(stringResource(R.string.shared_owner, it)) }
-                    info.participantCount?.let { Text(pluralStringResource(R.plurals.shared_participants, it, it)) }
-                    Text(stringResource(R.string.shared_copy_notice), style = MaterialTheme.typography.bodyMedium)
+            AlbaStatusChip(stringResource(if (modern) R.string.shared_new_title else R.string.shared_legacy_title),
+                if (modern) AlbaTone.ACTIVE else AlbaTone.NEUTRAL, Modifier.testTag("shared-details-generation"), icon = AlbaIcons.PhotoAlbum)
+            AlbaListGroup(Modifier.testTag("shared-details-facts")) {
+                sharedFacts(modern).forEach { (icon, text) ->
+                    AlbaListRow(stringResource(text), onClick = null, leading = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) },
+                        contentPadding = PaddingValues(horizontal = AlbaSpacing.lg, vertical = AlbaSpacing.xs), minHeight = 48.dp)
                 }
             }
-            Text(stringResource(R.string.shared_upgrade_notice), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AlbaListGroup {
+                val details = listOfNotNull(
+                    info.ownerName?.let { stringResource(R.string.shared_owner, it) },
+                    info.participantCount?.let { pluralStringResource(R.plurals.shared_participants, it, it) },
+                ).joinToString(" · ").ifEmpty { null }
+                AlbaListRow(stringResource(info.role.label()), onClick = null, Modifier.testTag("shared-details-role"), subtitle = details,
+                    leading = { Icon(AlbaIcons.Person, null, tint = MaterialTheme.colorScheme.primary) })
+                AlbaListRow(stringResource(R.string.shared_fact_separate), onClick = null,
+                    leading = { Icon(AlbaIcons.ContentCopy, null, tint = MaterialTheme.colorScheme.primary) },
+                    trailing = { AlbaInfoToggle(more, { more = it }, stringResource(R.string.details), Modifier.testTag("shared-details-info")) },
+                    contentPadding = PaddingValues(start = AlbaSpacing.lg, end = AlbaSpacing.xs, top = AlbaSpacing.xs, bottom = AlbaSpacing.xs))
+                AlbaReveal(more) {
+                    AlbaListItem(Modifier.testTag("shared-details-notes")) {
+                        Text(stringResource(R.string.shared_copy_notice), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.shared_upgrade_notice), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             info.webUrl?.let { url ->
-                Text(stringResource(R.string.shared_manage_explanation), style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = { uriHandler.openUri(url) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.shared_manage_icloud)) }
+                OutlinedButton(onClick = { uriHandler.openUri(url) }, modifier = Modifier.fillMaxWidth().testTag("shared-details-icloud")) {
+                    Text(stringResource(R.string.shared_manage_icloud))
+                }
             }
             Button(onClick = dismiss, modifier = Modifier.fillMaxWidth().testTag("shared-understood")) { Text(stringResource(R.string.shared_understood)) }
         }
     }
+}
+
+/** The generation's three facts, each a glyph and a few words. */
+private fun sharedFacts(modern: Boolean): List<Pair<ImageVector, Int>> = if (modern) listOf(
+    AlbaIcons.CheckCircle to R.string.shared_fact_original,
+    AlbaIcons.CloudQueue to R.string.shared_fact_owner_storage,
+    AlbaIcons.Share to R.string.shared_fact_link,
+) else listOf(
+    AlbaIcons.PhotoLibrary to R.string.shared_fact_lower,
+    AlbaIcons.CloudOff to R.string.shared_fact_no_quota,
+    AlbaIcons.Lock to R.string.shared_fact_owner_decides,
+)
+
+private fun SharedAlbumRole.label(): Int = when (this) {
+    SharedAlbumRole.MANAGER -> R.string.shared_role_manager
+    SharedAlbumRole.COMMENTER -> R.string.shared_role_commenter
+    SharedAlbumRole.OWNER -> R.string.shared_role_owner
+    SharedAlbumRole.CONTRIBUTOR -> R.string.shared_role_contributor
+    SharedAlbumRole.VIEWER -> R.string.shared_role_viewer
 }
 
 /**

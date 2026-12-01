@@ -4,6 +4,8 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -25,16 +29,24 @@ import me.lvca.alba.app.account.OfflinePhotosStatus
 import me.lvca.alba.app.account.OfflinePhotosWait
 import me.lvca.alba.app.account.PhoneStorageState
 import me.lvca.alba.app.ui.countLabel
+import me.lvca.alba.app.ui.designsystem.AlbaIcons
 import me.lvca.alba.app.ui.designsystem.AlbaListItem
 import me.lvca.alba.app.ui.designsystem.AlbaListRow
 import me.lvca.alba.app.ui.designsystem.AlbaListValue
+import me.lvca.alba.app.ui.designsystem.AlbaMeter
+import me.lvca.alba.app.ui.designsystem.AlbaMeterSegment
+import me.lvca.alba.app.ui.designsystem.AlbaStatusChip
+import me.lvca.alba.app.ui.designsystem.AlbaTone
+import me.lvca.alba.app.ui.designsystem.color
+import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 import me.lvca.alba.engine.model.CacheLimit
 import me.lvca.alba.engine.model.ThumbnailBudget
+import java.text.NumberFormat
 
 /**
  * The two stores of media on the phone: "Offline photos", the thumbnail budget that keeps photos browsable without a
- * connection, and the cache for full-size photos and videos. Each is one row, its state as supporting text and its
- * value at the end, and opens a single-choice dialog. They are rows of
+ * connection, and the cache for full-size photos and videos. Each is one row with its value at the end, and opens a
+ * single-choice dialog; offline photos shows its progress as a percentage and a bar under its row. They are rows of
  * the [me.lvca.alba.app.ui.designsystem.AlbaListGroup] the caller puts them in.
  */
 @Composable
@@ -49,13 +61,12 @@ internal fun StorageLimitSettings(
     // One row per setting: what it is, how it stands as supporting text, and the chosen value at the end.
     AlbaListRow(
         title = stringResource(R.string.offline_photos),
-        subtitle = offline?.let { offlinePhotosSummary(it) },
-        subtitleModifier = Modifier.testTag("offline-photos-progress"),
         onClick = { choosing = BUDGET },
         enabled = enabled,
         trailing = { AlbaListValue(state.thumbnailBudget.label()) },
         modifier = Modifier.testTag("offline-photos-setting"),
     )
+    offline?.let { OfflinePhotosProgress(it) }
     offline?.let { status -> status.suggestedBudget?.let { OfflinePhotosSuggestion(status, it, enabled, chooseBudget) } }
     AlbaListRow(
         title = stringResource(R.string.media_cache),
@@ -74,18 +85,36 @@ internal fun StorageLimitSettings(
     }
 }
 
-/** "8,400 of 12,606 available offline", and why it waits, if it does: "… · Waiting for Wi‑Fi and charging". */
+/**
+ * How far "Offline photos" has got, as a big percentage over a bar, with the counts under it ("8,400 of 12,606
+ * available offline") and, when it waits, why as a chip: Wi-Fi and charging, or low storage.
+ */
 @Composable
-internal fun offlinePhotosSummary(status: OfflinePhotosStatus): String {
-    val progress = stringResource(R.string.offline_photos_progress, countLabel(status.progress.savedCount),
-        countLabel(status.progress.libraryCount))
-    val wait = status.wait?.let { wait ->
-        stringResource(when (wait) {
-            OfflinePhotosWait.WIFI_AND_CHARGING -> R.string.offline_photos_waiting
-            OfflinePhotosWait.STORAGE_LOW -> R.string.offline_photos_storage_low
-        })
+private fun OfflinePhotosProgress(status: OfflinePhotosStatus) {
+    val progress = status.progress
+    val fraction = (progress.savedCount.toFloat() / progress.libraryCount).coerceIn(0f, 1f)
+    val counts = stringResource(R.string.offline_photos_progress, countLabel(progress.savedCount), countLabel(progress.libraryCount))
+    val percent = NumberFormat.getPercentInstance(LocalConfiguration.current.locales[0]).format(fraction.toDouble())
+    AlbaListItem(Modifier.testTag("offline-photos-status"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
+            Text(percent, Modifier.testTag("offline-photos-percent"), style = MaterialTheme.typography.headlineSmall)
+            Text(counts, Modifier.weight(1f).padding(bottom = AlbaSpacing.xs).testTag("offline-photos-progress"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val tone = when (status.wait) {
+            null -> if (progress.complete) AlbaTone.GOOD else AlbaTone.ACTIVE
+            OfflinePhotosWait.WIFI_AND_CHARGING -> AlbaTone.WAITING
+            OfflinePhotosWait.STORAGE_LOW -> AlbaTone.PROBLEM
+        }
+        AlbaMeter(listOf(AlbaMeterSegment(fraction, tone.color())), counts, Modifier.testTag("offline-photos-bar"), height = 8.dp)
+        status.wait?.let { wait ->
+            AlbaStatusChip(stringResource(when (wait) {
+                OfflinePhotosWait.WIFI_AND_CHARGING -> R.string.offline_photos_waiting
+                OfflinePhotosWait.STORAGE_LOW -> R.string.offline_photos_storage_low
+            }), tone, icon = if (wait == OfflinePhotosWait.STORAGE_LOW) AlbaIcons.PhoneAndroid else AlbaIcons.BatteryCharging,
+                labelModifier = Modifier.testTag("offline-photos-wait"))
+        }
     }
-    return if (wait == null) progress else stringResource(R.string.label_with_detail, progress, wait)
 }
 
 /** When the budget is too small for the library: how much it needs, and a larger budget in one tap. */
