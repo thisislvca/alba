@@ -6,8 +6,8 @@ import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -136,7 +136,7 @@ internal fun Modifier.predictiveBackPose(state: PredictiveBackState, key: Any?):
 }
 
 /** The share of a gesture-driven transition the gesture itself seeks through: up to [navigationTransform]'s exit fade. */
-internal const val GESTURE_SEEK_LIMIT = NavigationMotion.SHORT4.toFloat() / NavigationMotion.MEDIUM2
+internal const val GESTURE_SEEK_LIMIT = NavigationMotion.GESTURE_EXIT_FADE_DELAY_MILLIS.toFloat() / NavigationMotion.GESTURE_MILLIS
 
 /** How long a committed back gesture waits for the app state to reach the screen it popped to. */
 private const val COMMIT_TIMEOUT_MILLIS = 600L
@@ -155,6 +155,7 @@ internal fun <S> rememberNavigationTransition(
     snap: () -> Boolean = { false },
 ): Pair<SeekableTransitionState<S>, Transition<S>> {
     val state = remember { SeekableTransitionState(target) }
+    val motion = MaterialTheme.motionScheme
     LaunchedEffect(target, backState.phase) {
         if (backState.phase == BackPhase.GESTURE) return@LaunchedEffect
         // App state can reach the popped screen a few frames after the gesture commits; wait for it before deciding.
@@ -163,12 +164,11 @@ internal fun <S> rememberNavigationTransition(
             state.currentState == target && state.targetState == target -> Unit
             reduceMotion || snap() -> state.snapTo(target)
             state.currentState == target -> {
-                // A cancelled gesture: seek back to the start, then settle where we were.
+                // A cancelled gesture: spring back to the start, then settle where we were.
                 backState.release()
                 val start = state.fraction
-                animate(start, 0f, animationSpec = tween((NavigationMotion.SHORT4 * start).toInt().coerceAtLeast(1),
-                    easing = NavigationMotion.Emphasized)) { value, _ ->
-                    backState.retract(if (start > 0f) value / start else 0f)
+                animate(start, 0f, animationSpec = motion.fastSpatialSpec()) { value, _ ->
+                    backState.retract(if (start > 0f) (value / start).coerceAtLeast(0f) else 0f)
                     launch { state.seekTo(value.coerceIn(0f, 1f)) }
                 }
                 state.snapTo(target)

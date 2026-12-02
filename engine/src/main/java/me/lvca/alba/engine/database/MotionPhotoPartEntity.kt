@@ -75,9 +75,6 @@ data class MotionPhotoPartEntity(
 
         /** The video could not be backed up; the still is. The user's Retry tries again. */
         const val FAILED = "FAILED"
-
-        /** States in which the video is not in iCloud yet, but will be on its own. */
-        val PENDING = setOf(DETECTING, ATTACHING, WAITING_VIDEO)
     }
 }
 

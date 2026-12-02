@@ -4,12 +4,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import me.lvca.alba.engine.OneShotFileSource
 import me.lvca.alba.engine.model.OneShotUploadSource
 import me.lvca.alba.engine.source.UploadMediaFormat
 import me.lvca.alba.engine.source.UploadMediaValidator
+import me.lvca.alba.engine.toHex
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class PreparedSharedUpload(val format: UploadMediaFormat, val source: OneShotUploadSource)
 
@@ -27,16 +28,7 @@ internal suspend fun prepareSharedUpload(file: File): PreparedSharedUpload = wit
             digest.update(buffer, 0, count)
         }
     }
-    val hash = digest.digest().joinToString("") { "%02x".format(it) }
-    PreparedSharedUpload(format, object : OneShotUploadSource {
-        private val opened = AtomicBoolean(false)
-        override val byteCount = file.length()
-        override val sha256Hex = hash
-        override fun openOnce(): java.io.InputStream {
-            check(opened.compareAndSet(false, true))
-            return file.inputStream()
-        }
-    })
+    PreparedSharedUpload(format, OneShotFileSource(file, file.length(), digest.digest().toHex()))
 }
 
 private fun java.io.InputStream.readPrefix(limit: Int): ByteArray {

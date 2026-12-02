@@ -33,9 +33,6 @@ import me.lvca.alba.engine.model.ProtocolPause
  * keeps its last good status, so a typo cannot lift a pause by accident.
  */
 object ProtocolStatusDocument {
-    /** The schema this version reads. A document with a higher one is read for the fields this version knows. */
-    const val SCHEMA_VERSION = 1
-
     private const val MAX_ID_LENGTH = 100
     private const val MAX_MESSAGE_LENGTH = 500
     private val json = Json { ignoreUnknownKeys = true }

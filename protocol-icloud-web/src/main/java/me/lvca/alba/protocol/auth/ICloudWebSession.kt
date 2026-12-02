@@ -188,9 +188,9 @@ internal class ICloudWebSession(
     private suspend fun accountLogin(clientId: String): AppleHttpResponse {
         val headers = transport.headers
         val country = headers.accountCountryCode
-            ?: throw malformed("Apple did not return an account country")
+            ?: malformedResponse("Apple did not return an account country")
         val sessionToken = headers.sessionToken
-            ?: throw malformed("Apple did not return a session token")
+            ?: malformedResponse("Apple did not return a session token")
         return transport.execute(
             AppleHttpRequest(
                 method = "POST",
@@ -213,7 +213,7 @@ internal class ICloudWebSession(
         fallback: AppleSessionSnapshot? = null,
     ): AppleSessionSnapshot {
         val root = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
-            ?: throw malformed("Apple returned an invalid account response")
+            ?: malformedResponse("Apple returned an invalid account response")
         if ((root["termsUpdateNeeded"] as? JsonPrimitive)?.booleanOrNull == true) {
             throw AppleProtocolException(
                 AppleProtocolError.TERMS_UPDATE_REQUIRED,
@@ -222,7 +222,7 @@ internal class ICloudWebSession(
         }
         val dsInfo = root["dsInfo"] as? JsonObject
         val dsid = (dsInfo?.get("dsid") as? JsonPrimitive)?.contentOrNull ?: fallback?.dsid
-            ?: throw malformed("Apple did not return an account identifier")
+            ?: malformedResponse("Apple did not return an account identifier")
         val trusted = (dsInfo?.get("hsaVersion") as? JsonPrimitive)?.intOrNull != 2 ||
             (root["hsaTrustedBrowser"] as? JsonPrimitive)?.booleanOrNull == true
         if (!trusted) {
@@ -254,11 +254,11 @@ internal class ICloudWebSession(
                 ?: fallback?.takeIf { it.dsid == dsid }?.displayName,
             clientId = clientId,
             accountCountryCode = sessionHeaders.accountCountryCode ?: fallback?.accountCountryCode
-                ?: throw malformed("Apple did not return an account country"),
+                ?: malformedResponse("Apple did not return an account country"),
             sessionId = sessionHeaders.sessionId ?: fallback?.sessionId
-                ?: throw malformed("Apple did not return a session identifier"),
+                ?: malformedResponse("Apple did not return a session identifier"),
             sessionToken = sessionHeaders.sessionToken ?: fallback?.sessionToken
-                ?: throw malformed("Apple did not return a session token"),
+                ?: malformedResponse("Apple did not return a session token"),
             trustToken = sessionHeaders.trustToken ?: fallback?.trustToken,
             dsid = dsid,
             webservices = services,
@@ -273,8 +273,6 @@ internal class ICloudWebSession(
             .apply { dsid?.let { addQueryParameter("dsid", it) } }
             .build()
             .toString()
-
-    private fun malformed(message: String) = AppleProtocolException(AppleProtocolError.MALFORMED_RESPONSE, message)
 
     private companion object {
         /** The account's services Alba calls. `sharedstreams` serves legacy shared albums, including ones others share. */

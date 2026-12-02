@@ -14,6 +14,7 @@ import me.lvca.alba.engine.model.RemotePairCandidate
 import me.lvca.alba.engine.model.RemoteRecordRef
 import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.UserSelectedPhoto
+import me.lvca.alba.engine.model.WakeReason
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,12 +57,12 @@ class SelfHealingTest {
         assertEquals("An uncertain upload no longer holds up the queue", 0, writeSlots())
         assertEquals(TransferFailureReason.CHECKING_ICLOUD, photos.observeTransfers().first().single().failureReason)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("Nothing new to look in before the library is refreshed", TransferState.NOT_OBSERVED, state())
         assertEquals(0, library.reads)
 
         refresh()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals("The record the change feed missed is in the refreshed library", TransferState.VERIFIED, state())
         assertEquals(VerificationProofEntity.METHOD_RECEIPT, proofMethods().single())
@@ -116,7 +117,7 @@ class SelfHealingTest {
         // Another client uploaded the same bytes meanwhile: two records carry the receipt.
         icloud.extraPairs += pairLike(bytes, "master:other")
         val ticket = photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferState.AMBIGUOUS, state())
         assertEquals(0, writeSlots())
 
@@ -142,27 +143,27 @@ class SelfHealingTest {
 
         clock = since + HOUR
         refresh()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("A refresh within the first day: looked for", 1, library.reads)
         clock = since + 2 * HOUR
         refresh()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("And after the next refresh too", 2, library.reads)
         clock = since + 3 * HOUR
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("No refresh since the last look: not looked for", 2, library.reads)
 
         clock = since + DAY + HOUR
         refresh()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("After the first day, a refresh less than a day after the last look waits", 2, library.reads)
         clock = since + DAY + 2 * HOUR
         refresh()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("A day after the last look, the next refresh is looked in", 3, library.reads)
         clock = since + DAY + 3 * HOUR
         refresh()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(3, library.reads)
         assertEquals(TransferState.NOT_OBSERVED, state())
     }
@@ -187,9 +188,9 @@ class SelfHealingTest {
         val original = phone.add(1)
         icloud.feedLags = true
         photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         clock += RECONCILIATION_DEADLINE_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferState.NOT_OBSERVED, state())
         return photos
     }
@@ -200,7 +201,7 @@ class SelfHealingTest {
         while (clock < since + untilSinceStart) {
             clock = minOf(clock + DAY, since + untilSinceStart)
             refresh()
-            photos.syncNow()
+            photos.wake(WakeReason.USER_REQUESTED)
         }
     }
 

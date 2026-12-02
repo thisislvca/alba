@@ -1,11 +1,8 @@
 package me.lvca.alba.app.ui.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -125,7 +122,7 @@ internal fun AlbaStatusDot(tone: AlbaTone, modifier: Modifier = Modifier, size: 
 
 /**
  * A determinate ring in the tone's colour with [content] in its middle, such as "412 / 980". The ring eases to a new
- * value on a critically damped spring, and jumps there under reduced motion.
+ * value on the theme's slow spatial spring, and jumps there under reduced motion.
  */
 @Composable
 internal fun AlbaProgressRing(
@@ -138,7 +135,7 @@ internal fun AlbaProgressRing(
 ) {
     val reduce = reduceGalleryMotion()
     val shown by animateFloatAsState(progress.coerceIn(0f, 1f),
-        if (reduce) snap() else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessLow), label = "progress-ring")
+        if (reduce) snap() else MaterialTheme.motionScheme.slowSpatialSpec(), label = "progress-ring")
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             progress = { shown },
@@ -262,16 +259,18 @@ internal fun AlbaInfoToggle(expanded: Boolean, onToggle: (Boolean) -> Unit, labe
 }
 
 /**
- * Detail that unfolds under its row or info icon on a critically damped spring, and only fades under reduced motion,
- * as the invite form in Manage shared album does.
+ * Detail that unfolds under its row or info icon on the theme's default spatial spring, and only fades under reduced
+ * motion, as the invite form in Manage shared album does.
  */
 @Composable
 internal fun AlbaReveal(visible: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val reduce = reduceGalleryMotion()
-    val unfold = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, IntSize.VisibilityThreshold)
+    val motion = MaterialTheme.motionScheme
+    val unfold = motion.defaultSpatialSpec<IntSize>()
+    val fade = motion.defaultEffectsSpec<Float>()
     AnimatedVisibility(visible, modifier,
-        enter = if (reduce) fadeIn() else fadeIn() + expandVertically(unfold, expandFrom = Alignment.Top),
-        exit = if (reduce) fadeOut() else fadeOut() + shrinkVertically(unfold, shrinkTowards = Alignment.Top)) {
+        enter = if (reduce) fadeIn(fade) else fadeIn(fade) + expandVertically(unfold, expandFrom = Alignment.Top),
+        exit = if (reduce) fadeOut(fade) else fadeOut(fade) + shrinkVertically(unfold, shrinkTowards = Alignment.Top)) {
         Column(content = content)
     }
 }

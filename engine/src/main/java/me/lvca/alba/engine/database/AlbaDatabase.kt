@@ -54,8 +54,6 @@ abstract class AlbaDatabase : RoomDatabase() {
     abstract fun catalogSyncDao(): CatalogSyncDao
     abstract fun offlineThumbnailDao(): OfflineThumbnailDao
 
-    abstract fun uploadTransferDao(): UploadTransferDao
-
     abstract fun accountDao(): AccountDao
     abstract fun transferDao(): TransferDao
     abstract fun verificationDao(): VerificationDao

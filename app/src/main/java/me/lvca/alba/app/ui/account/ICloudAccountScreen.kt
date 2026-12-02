@@ -128,6 +128,7 @@ fun ICloudAccountScreen(
     PredictiveBackNavigation(pageState, pageBack, previous = page.parent.takeIf { page != ProfilePage.OVERVIEW },
         key = { it }, reduceMotion = reduceMotion) { back() }
     val slide = with(LocalDensity.current) { NavigationMotion.SHARED_AXIS_DP.dp.roundToPx() }
+    val motion = MaterialTheme.motionScheme
     pageTransition.AnimatedContent(
         transitionSpec = {
             val direction = when {
@@ -135,7 +136,7 @@ fun ICloudAccountScreen(
                 initialState == ProfilePage.OVERVIEW || initialState == targetState.parent -> NavigationDirection.FORWARD
                 else -> NavigationDirection.LATERAL
             }
-            navigationTransform(direction, slide, gesture = pageBack.phase != BackPhase.IDLE, reduceMotion = reduceMotion)
+            navigationTransform(direction, slide, motion, gesture = pageBack.phase != BackPhase.IDLE, reduceMotion = reduceMotion)
         },
         modifier = Modifier.fillMaxSize(),
     ) { shown ->
