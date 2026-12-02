@@ -481,8 +481,6 @@ class LiveICloudPhotoProtocol(
 
     private companion object {
         const val UPLOAD_SERVICE = "photosupload"
-        const val MASTER_RECORD_TYPE = "CPLMaster"
-        const val ASSET_RECORD_TYPE = "CPLAsset"
         const val ORIGINAL_RESOURCE_KEY = "resOriginalRes"
 
         /** Apple's checksum of the original on CPLMaster; equal to resOriginalRes.fileChecksum and the upload receipt's. */

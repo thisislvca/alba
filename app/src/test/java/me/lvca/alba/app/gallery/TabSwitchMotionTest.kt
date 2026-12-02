@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.lvca.alba.app.screenshots.ScreenshotFixtures
+import me.lvca.alba.app.testing.motionMillis
 import me.lvca.alba.app.testing.setAlbaContent
 import me.lvca.alba.app.ui.designsystem.theme.AlbaLightColorScheme
 import me.lvca.alba.app.ui.designsystem.theme.floating
@@ -44,7 +45,7 @@ class TabSwitchMotionTest {
         val frames = listOf(start) + record(FRAMES) { tap("tab-COLLECTIONS") }
         val description = frames.joinToString("\n")
         assertSingleFadeThrough(frames.map { it.ink }, description)
-        assertTrue("the fade out takes about 90 ms:\n$description", frames.indexOfFirst { it.ink < BLANK } <= FADE_OUT_FRAMES)
+        assertTrue("the fade out runs on the fast effects spring:\n$description", frames.indexOfFirst { it.ink < BLANK } <= fadeOutFrames())
         assertTrue("Collections shows:\n$description", frames.last().ink > BLANK)
         assertEquals("the fade in has ended:\n$description", frames[frames.size - 2].ink, frames.last().ink, EPSILON)
 
@@ -155,6 +156,12 @@ class TabSwitchMotionTest {
         return sample()
     }
 
+    /**
+     * The frame by which the page is blank: frame 1 composes the tap and frame 2 starts the fade, which then lasts as
+     * long as the theme's fast effects spring takes.
+     */
+    private fun fadeOutFrames(): Int = FADE_START_FRAMES + ((motionMillis { fastEffectsSpec() } + FRAME_MILLIS - 1) / FRAME_MILLIS).toInt()
+
     /** Runs [action] on the paused clock, then samples each of the next [count] frames. */
     private fun record(count: Int, action: () -> Unit): List<Frame> {
         compose.mainClock.autoAdvance = false
@@ -210,7 +217,8 @@ class TabSwitchMotionTest {
         const val BLANK = .005
         const val EPSILON = .002
         const val MAX_BLANK_FRAMES = 3
-        const val FADE_OUT_FRAMES = 8
+        const val FADE_START_FRAMES = 2
+        const val FRAME_MILLIS = 16L
         const val PILL_COLOUR = .03
         const val PILL_SLACK = 2
         const val MAX_PILL_STEP = 120

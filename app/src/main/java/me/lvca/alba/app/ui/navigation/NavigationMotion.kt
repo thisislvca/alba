@@ -4,14 +4,13 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,28 +20,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Material 3 motion tokens used by screen-to-screen navigation. */
+/**
+ * Screen-to-screen navigation's numbers. Its motion comes from the theme's [MotionScheme]; only the gesture-driven
+ * transition keeps a fixed timeline, because the back gesture seeks through it by fraction (see [GESTURE_SEEK_LIMIT]).
+ */
 internal object NavigationMotion {
-    val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-
-    /** Durations from the Material 3 scale: short2, short4, medium1 and medium2. */
-    const val SHORT2 = 100
-    const val SHORT4 = 200
-    const val MEDIUM1 = 250
-    const val MEDIUM2 = 300
-
-    /** Fade through's outgoing share of the transition, as in Material's 300 ms pattern. */
-    const val FADE_THROUGH_OUT = 90
-
     /** Shared-axis travel for screens of the same hierarchy. */
     const val SHARED_AXIS_DP = 30
 
-    /** The standard motion scheme's fast spatial spring, for small components that move or resize. */
-    fun <T> fastSpatial(): SpringSpec<T> = spring(dampingRatio = .9f, stiffness = 1400f)
+    /** The gesture-driven transition's length, and when the screen being left starts to fade within it. */
+    const val GESTURE_MILLIS = 300
+    const val GESTURE_EXIT_FADE_DELAY_MILLIS = 200
+    const val GESTURE_EXIT_FADE_MILLIS = 100
 
-    /** The standard motion scheme's fast effects spring, for colour and opacity. */
-    fun <T> fastEffects(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 3800f)
+    /** Material's emphasized easing, for the gesture-driven slide. */
+    val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 }
 
 /** Which way a navigation goes, which picks the Material pattern for it. */
@@ -59,32 +51,35 @@ internal enum class NavigationDirection { FORWARD, BACK, LATERAL }
 internal fun navigationTransform(
     direction: NavigationDirection,
     slidePx: Int,
+    motion: MotionScheme,
     gesture: Boolean = false,
     reduceMotion: Boolean = false,
 ): ContentTransform {
-    if (reduceMotion) {
-        return fadeIn(tween(NavigationMotion.SHORT2)).togetherWith(fadeOut(tween(NavigationMotion.SHORT2)))
+    if (reduceMotion) return fadeIn(motion.fastEffectsSpec()).togetherWith(fadeOut(motion.fastEffectsSpec()))
+    if (gesture) {
+        // The gesture seeks this timeline by fraction, so it keeps fixed durations: the screen being left holds its
+        // opacity for the part the finger scrubs and fades only once the gesture commits.
+        val slide = tween<IntOffset>(NavigationMotion.GESTURE_MILLIS, easing = NavigationMotion.Emphasized)
+        val enter = slideInHorizontally(slide) { -slidePx } +
+            fadeIn(tween(NavigationMotion.GESTURE_MILLIS, easing = LinearEasing))
+        val exit = fadeOut(tween(NavigationMotion.GESTURE_EXIT_FADE_MILLIS,
+            delayMillis = NavigationMotion.GESTURE_EXIT_FADE_DELAY_MILLIS, easing = LinearEasing))
+        return (enter togetherWith exit).apply { targetContentZIndex = -1f }
     }
-    val outgoingFade = tween<Float>(OUTGOING_FADE, easing = LinearEasing)
-    val incomingFade = tween<Float>(NavigationMotion.MEDIUM2 - OUTGOING_FADE, delayMillis = OUTGOING_FADE, easing = LinearEasing)
-    val slide = tween<IntOffset>(NavigationMotion.MEDIUM2, easing = NavigationMotion.Emphasized)
-    return when {
-        gesture -> {
-            val enter = slideInHorizontally(slide) { -slidePx } + fadeIn(tween(NavigationMotion.MEDIUM2, easing = LinearEasing))
-            val exit = fadeOut(tween(NavigationMotion.SHORT2, delayMillis = NavigationMotion.SHORT4, easing = LinearEasing))
-            (enter togetherWith exit).apply { targetContentZIndex = -1f }
-        }
-        direction == NavigationDirection.LATERAL -> fadeIn(incomingFade).togetherWith(fadeOut(outgoingFade))
-        direction == NavigationDirection.FORWARD ->
-            (slideInHorizontally(slide) { slidePx } + fadeIn(incomingFade))
-                .togetherWith(slideOutHorizontally(slide) { -slidePx } + fadeOut(outgoingFade))
-        else -> (slideInHorizontally(slide) { -slidePx } + fadeIn(incomingFade))
-            .togetherWith(slideOutHorizontally(slide) { slidePx } + fadeOut(outgoingFade))
+    val slide = motion.defaultSpatialSpec<IntOffset>()
+    // The screen being left fades out on the fast effects spring, quicker than the one coming in fades in on the
+    // default one, so the two never read as one blended page.
+    val incoming = fadeIn(motion.defaultEffectsSpec())
+    val outgoing = fadeOut(motion.fastEffectsSpec())
+    return when (direction) {
+        NavigationDirection.LATERAL -> incoming.togetherWith(outgoing)
+        NavigationDirection.FORWARD ->
+            (slideInHorizontally(slide) { slidePx } + incoming).togetherWith(slideOutHorizontally(slide) { -slidePx } + outgoing)
+        NavigationDirection.BACK -> (slideInHorizontally(slide) { -slidePx } + incoming)
+            .togetherWith(slideOutHorizontally(slide) { slidePx } + outgoing)
             .apply { targetContentZIndex = -1f }
     }
 }
-
-private const val OUTGOING_FADE = NavigationMotion.FADE_THROUGH_OUT
 
 /**
  * Fade through between destinations, run ahead of the switch itself: the current screen fades out, then the switch
@@ -92,10 +87,11 @@ private const val OUTGOING_FADE = NavigationMotion.FADE_THROUGH_OUT
  * screen that left again while the new one fades in (see [switched]). The destination [pending] shows as selected at
  * once, so the first frame after a tap already answers it even when the new screen is costly to compose.
  *
+ * The fade out runs on the theme's fast effects spring and the fade in on its default one.
  * A tap during the fade continues from the opacity it has reached, so quick taps never flash back to full or blank.
  */
 @Stable
-internal class FadeThrough<T : Any>(private val scope: CoroutineScope) {
+internal class FadeThrough<T : Any>(private val scope: CoroutineScope, private val motion: MotionScheme) {
     private val fade = Animatable(1f)
     private var job: Job? = null
 
@@ -116,23 +112,21 @@ internal class FadeThrough<T : Any>(private val scope: CoroutineScope) {
         if (next == current || reduceMotion) {
             // Back to where it was before switching, or switching without motion: no fade out.
             pending = null
-            job = scope.launch { if (reduceMotion) fade.snapTo(1f) else fade.animateTo(1f, fadeIn()) }
+            job = scope.launch { if (reduceMotion) fade.snapTo(1f) else fade.animateTo(1f, motion.defaultEffectsSpec()) }
             if (next != current) switch(next)
             return
         }
         pending = next
         job = scope.launch {
             try {
-                fade.animateTo(0f, tween(NavigationMotion.FADE_THROUGH_OUT, easing = LinearEasing))
+                fade.animateTo(0f, motion.fastEffectsSpec())
                 switched = true
                 pending = null
                 switch(next)
-                fade.animateTo(1f, fadeIn())
+                fade.animateTo(1f, motion.defaultEffectsSpec())
             } finally {
                 switched = false
             }
         }
     }
-
-    private fun fadeIn() = tween<Float>(NavigationMotion.MEDIUM2 - NavigationMotion.FADE_THROUGH_OUT, easing = LinearEasing)
 }

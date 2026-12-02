@@ -3,7 +3,6 @@ package me.lvca.alba.app.ui.gallery
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -138,10 +137,8 @@ internal fun BoxScope.BackupBadgeOverlay(mediaId: String) {
     // Reduced motion removes the glyph at once rather than fading it.
     val reducedMotion = reduceGalleryMotion()
     AnimatedVisibility(showDone && badge == BackupBadge.DONE, Modifier.align(Alignment.BottomStart).padding(GalleryFeel.TILE_OVERLAY_INSET),
-        enter = EnterTransition.None, exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(DONE_FADE_MILLIS))) {
+        enter = EnterTransition.None, exit = if (reducedMotion) ExitTransition.None else fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())) {
         Icon(AlbaIcons.CloudDone, stringResource(R.string.badge_backup_done), tint = onMedia,
             modifier = Modifier.size(AlbaIconSize.inline).testTag("backup-badge-done"))
     }
 }
-
-private const val DONE_FADE_MILLIS = 300

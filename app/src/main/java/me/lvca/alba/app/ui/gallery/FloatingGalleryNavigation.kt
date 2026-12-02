@@ -7,7 +7,6 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +17,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +49,6 @@ import me.lvca.alba.app.ui.designsystem.AlbaIcons
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.designsystem.theme.floating
 import me.lvca.alba.app.ui.designsystem.theme.navigationLabel
-import me.lvca.alba.app.ui.navigation.NavigationMotion
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 
 internal enum class GalleryTab(val title: Int) { LIBRARY(R.string.gallery_photos), COLLECTIONS(R.string.collections), SEARCH(R.string.search) }
@@ -83,7 +83,7 @@ internal fun FloatingGalleryNavigation(tab: GalleryTab, navigate: (GalleryTab) -
     val density = LocalDensity.current
     val labelWidths = titles.map { textMeasurer.measure(AnnotatedString(it), labelStyle, maxLines = 1, softWrap = false).size.width }
     val floating = AlbaTheme.floating
-    val motion = DestinationMotion(reduceGalleryMotion())
+    val motion = DestinationMotion(reduceGalleryMotion(), MaterialTheme.motionScheme)
 
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         fun groupWidth(mode: TabDisplayMode): Int = with(density) {
@@ -219,13 +219,13 @@ private class PillIndicator {
     }
 }
 
-/** Material's fast spatial and effects springs for the capsule, or plain changes when animations are off. */
-private class DestinationMotion(val reduce: Boolean) {
-    val travel: AnimationSpec<Float> = NavigationMotion.fastSpatial()
-    private val dpSpec: FiniteAnimationSpec<Dp> = NavigationMotion.fastSpatial()
-    private val colorSpec: FiniteAnimationSpec<Color> = NavigationMotion.fastEffects()
-    private val size: FiniteAnimationSpec<IntSize> = NavigationMotion.fastSpatial()
-    private val fade: FiniteAnimationSpec<Float> = NavigationMotion.fastEffects()
+/** The theme's fast spatial and effects springs for the capsule, or plain changes when animations are off. */
+private class DestinationMotion(val reduce: Boolean, motion: MotionScheme) {
+    val travel: AnimationSpec<Float> = motion.fastSpatialSpec()
+    private val dpSpec: FiniteAnimationSpec<Dp> = motion.fastSpatialSpec()
+    private val colorSpec: FiniteAnimationSpec<Color> = motion.fastEffectsSpec()
+    private val size: FiniteAnimationSpec<IntSize> = motion.fastSpatialSpec()
+    private val fade: FiniteAnimationSpec<Float> = motion.fastEffectsSpec()
     private val appear = fadeIn(fade) + expandHorizontally(size)
     private val disappear = fadeOut(fade) + shrinkHorizontally(size)
 
@@ -244,7 +244,7 @@ private class DestinationMotion(val reduce: Boolean) {
             if (visible) content()
         } else AnimatedVisibility(visible, enter = appear, exit = disappear) { content() }
     }
-    val reveal = if (reduce) fadeIn(snap()) else fadeIn(tween(NavigationMotion.SHORT4, delayMillis = NavigationMotion.SHORT2)) +
-        slideInVertically(tween(NavigationMotion.MEDIUM1, easing = NavigationMotion.EmphasizedDecelerate)) { it / 2 }
-    val hide = fadeOut(if (reduce) snap() else tween(NavigationMotion.SHORT2))
+    val reveal = if (reduce) fadeIn(snap()) else fadeIn(motion.defaultEffectsSpec()) +
+        slideInVertically(motion.defaultSpatialSpec()) { it / 2 }
+    val hide = fadeOut(if (reduce) snap() else motion.fastEffectsSpec())
 }

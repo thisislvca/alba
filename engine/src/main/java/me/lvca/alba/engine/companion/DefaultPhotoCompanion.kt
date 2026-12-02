@@ -34,7 +34,6 @@ import me.lvca.alba.engine.model.PhotoCompanion
 import me.lvca.alba.engine.model.ProtocolStatusGate
 import me.lvca.alba.engine.model.ReclaimProposalId
 import me.lvca.alba.engine.model.StoredMessage
-import me.lvca.alba.engine.model.SyncTicket
 import me.lvca.alba.engine.model.SystemConsentCallback
 import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.TransferId
@@ -48,7 +47,6 @@ import me.lvca.alba.engine.model.WakeReason
 import me.lvca.alba.engine.model.WakeSummary
 import me.lvca.alba.engine.model.WakeupScheduler
 import me.lvca.alba.engine.source.ExactOriginalSource
-import java.util.UUID
 
 /** How long the user's transfer job waits, at least and at most, for an upload's retry backoff before looking again. */
 private const val MIN_BACKOFF_WAIT_MILLIS = 1_000L
@@ -111,12 +109,6 @@ class DefaultPhotoCompanion(
     override suspend fun uploadSelected(photo: UserSelectedPhoto): UploadTicket = intake.uploadSelected(photo)
 
     override suspend fun uploadDeviceMedia(mediaId: String): UploadTicket = intake.uploadDeviceMedia(mediaId)
-
-    override suspend fun syncNow(): SyncTicket {
-        val ticket = SyncTicket(UUID.randomUUID().toString())
-        wake(WakeReason.USER_REQUESTED)
-        return ticket
-    }
 
     override suspend fun hasPendingUserUploads(): Boolean =
         accountDao.findActiveAccount()?.let { transferDao.countPendingManualTransfers(it.accountId) > 0 } ?: false

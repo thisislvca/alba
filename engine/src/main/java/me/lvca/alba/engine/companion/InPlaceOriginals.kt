@@ -15,6 +15,7 @@ import me.lvca.alba.engine.source.InPlaceOriginal
 import me.lvca.alba.engine.source.UnsupportedUploadException
 import me.lvca.alba.engine.source.UploadMediaFormat
 import me.lvca.alba.engine.source.UploadMediaValidator
+import me.lvca.alba.engine.toHex
 import java.io.Closeable
 import java.io.InputStream
 import java.security.MessageDigest
@@ -82,7 +83,7 @@ internal class InPlaceOriginals(private val originals: ExactOriginalSource) {
             return null
         }
         requireUnchanged(original, count)
-        val sha256Hex = digest.digest().joinToString(separator = "") { byte -> "%02x".format(byte) }
+        val sha256Hex = digest.digest().toHex()
         return StagedExactOriginal(
             ownedFileToken = "$IN_PLACE_TOKEN_PREFIX${UUID.randomUUID()}",
             byteCount = count,

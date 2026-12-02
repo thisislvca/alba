@@ -26,6 +26,7 @@ import me.lvca.alba.engine.model.StoredMessage
 import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.engine.model.UploadReceipt
+import me.lvca.alba.engine.model.WakeReason
 import me.lvca.alba.engine.source.DeviceMediaRecord
 import me.lvca.alba.engine.source.MotionPhotoFixtures
 import org.junit.After
@@ -79,7 +80,7 @@ class MotionPhotoBackupTest {
         val item = phone.add(1, "PXL_20261101_101010123.MP.jpg", MotionPhotoFixtures.pixelMotionPhoto(video, timestampUs = 1_483_000))
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals("The still uploads byte for byte, video kept inside", phone.bytes[item.contentUri]!!.toList(),
             icloud.stored.values.single().toList())
@@ -101,7 +102,7 @@ class MotionPhotoBackupTest {
         // iCloud took the attach, but a fresh read of the master does not show the video yet.
         icloud.liveRecordAs = { null }
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertNotNull("The still alone is verified by its receipt", database.verificationDao().findCurrentProof("device:external:1", TestICloud.ACCOUNT))
         assertEquals(MotionPhotoPartEntity.ATTACHING, part().state)
@@ -112,12 +113,12 @@ class MotionPhotoBackupTest {
 
         icloud.liveRecordAs = { receipt -> receipt?.let { UploadReceipt(it.byteCount, "another checksum") } }
         clock += Reconciler.RETRY_BACKOFF_CAP_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("A video with another checksum is not this one", MotionPhotoPartEntity.ATTACHING, part().state)
 
         icloud.liveRecordAs = { it }
         clock += Reconciler.RETRY_BACKOFF_CAP_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(MotionPhotoPartEntity.ATTACHED, part().state)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals(1, photos.backup.backupProgress().backedUp)
@@ -128,14 +129,14 @@ class MotionPhotoBackupTest {
     fun aCrashMidAttachResumesFromItsJournalWithoutSendingTheVideoAgain() = runBlocking {
         phone.add(1, "PXL.MP.jpg", MotionPhotoFixtures.pixelMotionPhoto(video))
         icloud.liveCrashesAfterUpload = 1
-        enrolled().syncNow()
+        enrolled().wake(WakeReason.USER_REQUESTED)
         assertEquals(MotionPhotoPartEntity.ATTACHING, part().state)
         assertEquals(1, part().tries)
         assertEquals(BackupBreadcrumb.LIVE_ATTACH_RETRY, recorder.breadcrumbs.single().first)
 
         // The process starts again; the attach is due after its backoff.
         clock += Reconciler.retryBackoffMillis(0)
-        companion().syncNow()
+        companion().wake(WakeReason.USER_REQUESTED)
 
         assertEquals(MotionPhotoPartEntity.ATTACHED, part().state)
         assertEquals("The video was uploaded once", 1, icloud.liveUploads)
@@ -149,7 +150,7 @@ class MotionPhotoBackupTest {
         icloud.refuseLive = "BAD_REQUEST"
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(MotionPhotoPartEntity.FAILED, part().state)
         assertNotNull("The still stays backed up", database.verificationDao().findCurrentProof("device:external:1", TestICloud.ACCOUNT))
@@ -162,7 +163,7 @@ class MotionPhotoBackupTest {
 
         icloud.refuseLive = null
         photos.backup.retryTransfer(view.id)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(MotionPhotoPartEntity.ATTACHED, part().state)
         assertEquals("The still was not uploaded again", 1, icloud.registrations)
@@ -173,7 +174,7 @@ class MotionPhotoBackupTest {
     fun aStillICloudAlreadyHadIsNeverGivenAVideo() = runBlocking {
         phone.add(1, "PXL.MP.jpg", MotionPhotoFixtures.pixelMotionPhoto(video))
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         // Had the registration been a duplicate of an item iCloud already had, no video may be attached to it.
         val attemptId = database.transferDao().findTransfer(part().transferId)!!.activeAttemptId!!
         database.openHelper.writableDatabase.execSQL("UPDATE upload_acceptances SET duplicateHint = 1 WHERE attemptId = '$attemptId'")
@@ -182,7 +183,7 @@ class MotionPhotoBackupTest {
         )
         icloud.attaches.clear()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(0, icloud.attaches.size)
         assertEquals(MotionPhotoPartEntity.FAILED, part().state)
@@ -194,7 +195,7 @@ class MotionPhotoBackupTest {
         val plain = phone.add(2, "IMG_2.jpg", MotionPhotoFixtures.plainPhoto())
         icloud.liveRecordAs = { null }
         val photos = enrolled()
-        repeat(2) { photos.syncNow() }
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
         listOf(motion, plain).forEach { database.catalogDao().upsertItems(listOf(deviceRow(it))) }
         assertEquals(MotionPhotoPartEntity.NOT_MOTION, database.motionPhotoDao().find(transferFor(plain.id))!!.state)
 
@@ -204,7 +205,7 @@ class MotionPhotoBackupTest {
 
         icloud.liveRecordAs = { it }
         clock += Reconciler.RETRY_BACKOFF_CAP_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(setOf(motion.id, plain.id), photos.backup.freeUpSpaceCandidates().mediaIds.toSet())
 
         // iCloud now serves a different video than the phone holds.
@@ -227,7 +228,7 @@ class MotionPhotoBackupTest {
     fun photoOnlyKeepsBackingUpTheStillAlone() = runBlocking {
         settings = BackupSettings(motionPhotos = MotionPhotoMode.PHOTO_ONLY)
         phone.add(1, "PXL.MP.jpg", MotionPhotoFixtures.pixelMotionPhoto(video))
-        enrolled().syncNow()
+        enrolled().wake(WakeReason.USER_REQUESTED)
 
         assertEquals(1, icloud.registrations)
         assertEquals(0, icloud.attaches.size)
@@ -239,7 +240,7 @@ class MotionPhotoBackupTest {
         val name = "PXL_20261101_101010123.MP.jpg"
         phone.add(1, name, MotionPhotoFixtures.pixelMotionPhoto(video))
         icloud.refuseLive = "BAD_REQUEST"
-        enrolled().syncNow()
+        enrolled().wake(WakeReason.USER_REQUESTED)
 
         val failure = recorder.events.single { it.first == BackupEvent.LIVE_ATTACH_FAILED }
         assertEquals(DiagnosticSeverity.ERROR, failure.second)

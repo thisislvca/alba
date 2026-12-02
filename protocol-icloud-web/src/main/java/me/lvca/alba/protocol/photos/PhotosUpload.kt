@@ -13,6 +13,7 @@ import me.lvca.alba.engine.model.UploadReceipt
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
 import me.lvca.alba.protocol.auth.AppleProtocolError
 import me.lvca.alba.protocol.auth.AppleProtocolException
+import me.lvca.alba.protocol.auth.malformedResponse
 import me.lvca.alba.protocol.network.AppleClientProfile
 import me.lvca.alba.protocol.network.AppleClientProfile.addUploadClientBuild
 import me.lvca.alba.protocol.network.AppleEndpointPolicy
@@ -103,7 +104,7 @@ internal class PhotosUpload(
             if (response.refusesForStorage()) throw ICloudStorageFullException()
         }.objectBody()
         val target = (reservation["uploadUrls"] as? JsonObject)?.text(clientId)
-            ?: malformed("Apple did not reserve the requested upload")
+            ?: malformedResponse("Apple did not reserve the requested upload")
         save("RESERVED", mapOf("target" to JsonPrimitive(target), "reservedAt" to JsonPrimitive(now().toEpochMilli())))
         }
         if (previous?.phase !in setOf("RECEIPT_SAVED", "ACCEPTED")) {
@@ -122,10 +123,10 @@ internal class PhotosUpload(
         checkAuthorized()
         persistSession(uploaded)
         val receipt = uploaded.objectBody()["singleFile"] as? JsonObject
-            ?: malformed("Apple returned no upload receipt")
+            ?: malformedResponse("Apple returned no upload receipt")
         if ((receipt["size"] as? JsonPrimitive)?.longOrNull != source.byteCount ||
             listOf("referenceChecksum", "fileChecksum", "wrappingKey", "receipt").any { receipt.text(it).isNullOrBlank() }) {
-            malformed("Apple returned an incomplete or mismatched upload receipt")
+            malformedResponse("Apple returned an incomplete or mismatched upload receipt")
         }
         save("RECEIPT_SAVED", mapOf("receipt" to receipt))
         }
@@ -148,9 +149,9 @@ internal class PhotosUpload(
             }
         }) }
         val results = registration.elementBody() as? JsonArray
-            ?: malformed("Apple returned an invalid registration response")
+            ?: malformedResponse("Apple returned an invalid registration response")
         val result = results.singleOrNull() as? JsonObject
-            ?: malformed("Apple returned an unexpected number of registered files")
+            ?: malformedResponse("Apple returned an unexpected number of registered files")
         result
         }
         val status = ((result["response"] as? JsonObject)?.get("status") as? JsonPrimitive)?.intOrNull
@@ -164,9 +165,9 @@ internal class PhotosUpload(
         val acceptance = UploadAcceptance(
             requestUuid = null,
             masterRecordName = result.text("cplMaster")?.takeIf(String::isNotBlank)
-                ?: malformed("Apple returned no master record name"),
+                ?: malformedResponse("Apple returned no master record name"),
             assetRecordName = result.text("cplAsset")?.takeIf(String::isNotBlank)
-                ?: malformed("Apple returned no asset record name"),
+                ?: malformedResponse("Apple returned no asset record name"),
             duplicateHint = status == 409,
             uploadJobId = result.text("uploadJobId")?.takeIf(String::isNotBlank),
             receipt = receiptOf(saved["receipt"] as? JsonObject),
@@ -201,19 +202,17 @@ internal class PhotosUpload(
             )
         }
         return runCatching { json.parseToJsonElement(body) }.getOrNull()
-            ?: malformed("Apple returned invalid upload JSON")
+            ?: malformedResponse("Apple returned invalid upload JSON")
     }
 
     private suspend fun AppleHttpResponse.objectBody() = elementBody() as? JsonObject
-        ?: malformed("Apple returned an invalid upload response")
+        ?: malformedResponse("Apple returned an invalid upload response")
 
     private fun AppleHttpResponse.refusesForStorage(): Boolean = CloudKitErrors.quotaExceeded(
         code,
         runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull(),
     )
 
-    private fun malformed(message: String): Nothing =
-        throw AppleProtocolException(AppleProtocolError.MALFORMED_RESPONSE, message)
     companion object {
         /**
          * The zone and offset (minutes east of UTC) registered with an upload. iCloud web sends the browser's zone and

@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.designsystem.theme.floating
-import me.lvca.alba.app.ui.navigation.NavigationMotion
 
 /**
  * Measures of Alba's floating surfaces: the M3 Expressive floating toolbar and the floating menu, matched to
@@ -56,12 +55,14 @@ internal object AlbaFloatingDefaults {
     val MenuGroupPadding = 8.dp
     val MenuShadow = 3.dp
 
-    /** Floating bars rise in on Material's fast spatial spring and fade on the effects spring; reduced motion snaps. */
+    /** Floating bars rise in on the theme's fast spatial spring and fade on its fast effects spring; reduced motion snaps. */
+    @Composable
     fun enter(reducedMotion: Boolean): EnterTransition = if (reducedMotion) EnterTransition.None else
-        slideInVertically(NavigationMotion.fastSpatial()) { it } + fadeIn(NavigationMotion.fastEffects())
+        MaterialTheme.motionScheme.let { slideInVertically(it.fastSpatialSpec()) { height -> height } + fadeIn(it.fastEffectsSpec()) }
 
+    @Composable
     fun exit(reducedMotion: Boolean): ExitTransition = if (reducedMotion) ExitTransition.None else
-        slideOutVertically(NavigationMotion.fastSpatial()) { it } + fadeOut(NavigationMotion.fastEffects())
+        MaterialTheme.motionScheme.let { slideOutVertically(it.fastSpatialSpec()) { height -> height } + fadeOut(it.fastEffectsSpec()) }
 }
 
 /**

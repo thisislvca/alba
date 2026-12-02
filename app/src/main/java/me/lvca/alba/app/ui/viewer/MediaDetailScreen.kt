@@ -7,6 +7,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -155,7 +156,8 @@ internal fun MediaDetailScreen(
     val colors = viewerColors()
     val reduceMotion = reduceGalleryMotion()
     // Keyed by photo only: a resize or rotation must not drop an in-flight drag (B3).
-    val motion = remember(media.id) { ViewerMotion(details) }
+    val motionScheme = MaterialTheme.motionScheme
+    val motion = remember(media.id, motionScheme) { ViewerMotion(details, motionScheme) }
     // Wide windows and phones in landscape open Info beside the photo; compact portrait keeps the sheet below it.
     val sidePane = albaLayout().infoSidePane
     BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
@@ -174,9 +176,9 @@ internal fun MediaDetailScreen(
         // overlay) over a black canvas; the overlay hides it all again after a few seconds of playback.
         val chromeOn = controls
         val playingVideo = media.kind == MediaKind.VIDEO && videoPlaying
-        val chromeFade = tween<Float>(if (reduceMotion) 80 else ViewerSpec.CHROME_FADE_MILLIS, easing = LinearEasing)
+        val chromeFade = motionScheme.fastEffectsSpec<Float>()
         val canvasColor by animateColorAsState(if ((chromeOn && !playingVideo) || expanded) colors.canvas else colors.immersive,
-            tween(if (reduceMotion) 0 else ViewerSpec.CHROME_FADE_MILLIS, easing = LinearEasing), label = "viewer-canvas")
+            if (reduceMotion) snap() else motionScheme.fastEffectsSpec(), label = "viewer-canvas")
         SideEffect { onViewerLightBars(!darkViewer && (chromeOn || expanded)) }
         // GP hides the status and navigation bars with the chrome; an edge swipe reveals them briefly.
         ImmersiveSystemBars(activeScreen && !controls && !expanded)

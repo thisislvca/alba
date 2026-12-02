@@ -7,7 +7,6 @@ import android.media.MediaMetadataRetriever
 import android.util.LruCache
 import android.util.Size
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -76,7 +75,6 @@ import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.viewer.PhotoZoomState
 import me.lvca.alba.app.ui.viewer.PinchToClose
-import me.lvca.alba.app.ui.viewer.photoPanExtent
 import me.lvca.alba.app.ui.viewer.photoTapGestures
 import me.lvca.alba.app.ui.viewer.photoZoomGestures
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
@@ -114,8 +112,8 @@ private data class ThumbnailCacheKey(val reference: String, val targetSidePx: In
 
 // Grid tiles and the viewer's photos keep separate caches. Shared, one full-screen photo (about 10 MB) and its
 // neighbours pushed every tile out, so going back to the grid redrew each one from a grey placeholder.
-private val thumbnailMemoryCache = bitmapCache(thumbnailCacheKilobytes())
-private val viewerMemoryCache = bitmapCache(viewerCacheKilobytes())
+private val thumbnailMemoryCache = bitmapCache(cacheKilobytes(MAX_CACHE_KB))
+private val viewerMemoryCache = bitmapCache(cacheKilobytes(MAX_VIEWER_CACHE_KB))
 
 private fun bitmapCache(kilobytes: Int) = object : LruCache<ThumbnailCacheKey, Bitmap>(kilobytes) {
     override fun sizeOf(key: ThumbnailCacheKey, value: Bitmap): Int =
@@ -151,7 +149,8 @@ fun MediaThumbnail(
     var localRetry by remember { mutableIntStateOf(0) }
     var decoding by remember { mutableStateOf(false) }
     var longestSidePx by remember { mutableIntStateOf(0) }
-    val zoomState = remember(sharedMediaId ?: reference, zoomable) { PhotoZoomState() }
+    val motionScheme = MaterialTheme.motionScheme
+    val zoomState = remember(sharedMediaId ?: reference, zoomable, motionScheme) { PhotoZoomState(motionScheme) }
     // Derived so a pinch recomposes only when these flip, not on every frame.
     val zoomedIn by remember(zoomState) { derivedStateOf { zoomState.zoom > 1f } }
     val sharpen by remember(zoomState) { derivedStateOf { zoomState.zoom > SHARPEN_ZOOM } }
@@ -207,9 +206,10 @@ fun MediaThumbnail(
         if (!shown) tileReveal.progress = 0f
         else if (!fades) tileReveal.progress = 1f
     }
+    val revealSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     LaunchedEffect(tileReveal, shown) {
         if (shown && fades) {
-            animate(tileReveal.progress, 1f, animationSpec = tween(GalleryFeel.TILE_FADE_IN_MILLIS)) { value, _ -> tileReveal.progress = value }
+            animate(tileReveal.progress, 1f, animationSpec = revealSpec) { value, _ -> tileReveal.progress = value }
         }
     }
 
@@ -482,25 +482,14 @@ private fun decodeThumbnail(context: Context, reference: String, targetSidePx: I
     return bitmap ?: throw IOException("No decodable frame")
 }
 
-private fun thumbnailCacheKilobytes(): Int = (Runtime.getRuntime().maxMemory() / 1_024L / 8L)
-    .coerceIn(MIN_CACHE_KB.toLong(), MAX_CACHE_KB.toLong())
+/** An eighth of the heap, within bounds. The viewer's larger cap holds the photo on screen and one either side. */
+private fun cacheKilobytes(maxKb: Int): Int = (Runtime.getRuntime().maxMemory() / 1_024L / 8L)
+    .coerceIn(MIN_CACHE_KB.toLong(), maxKb.toLong())
     .toInt()
 
 /** Above this zoom the viewer decodes at twice the screen size. */
 private const val SHARPEN_ZOOM = 1.1f
 
-/** Room for the photo on screen and the one either side of it, at screen size. */
-private fun viewerCacheKilobytes(): Int = (Runtime.getRuntime().maxMemory() / 1_024L / 8L)
-    .coerceIn(MIN_CACHE_KB.toLong(), MAX_VIEWER_CACHE_KB.toLong())
-    .toInt()
-
 private const val MIN_CACHE_KB = 4 * 1_024
 private const val MAX_CACHE_KB = 16 * 1_024
 private const val MAX_VIEWER_CACHE_KB = 32 * 1_024
-
-/** Clamp to the fitted image, not the letterboxed viewport, so panning cannot lose the photo. */
-internal fun constrainPhotoPan(offset: Offset, viewport: IntSize,
-    image: IntSize, zoom: Float): Offset {
-    val extent = photoPanExtent(viewport, image, zoom)
-    return Offset(offset.x.coerceIn(-extent.x, extent.x), offset.y.coerceIn(-extent.y, extent.y))
-}
