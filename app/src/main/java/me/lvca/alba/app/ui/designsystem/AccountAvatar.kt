@@ -4,7 +4,6 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -160,7 +159,7 @@ internal fun AccountAvatar(
         if (photo == null || key == null) { value = null; return@produceState }
         value = decodedAvatars.get(key) ?: withContext(Dispatchers.Default) { decodeAvatar(photo) }?.also { decodedAvatars.put(key, it) }
     }
-    val fade = if (reduceGalleryMotion()) snap<Float>() else tween(AVATAR_FADE_MILLIS)
+    val fade = if (reduceGalleryMotion()) snap<Float>() else MaterialTheme.motionScheme.defaultEffectsSpec()
     Crossfade(bitmap, modifier.size(avatarSize), animationSpec = fade, label = "account-avatar") { image ->
         if (image != null) AlbaAvatar(avatarSize, Color.Transparent, Color.White, shadowElevation = shadowElevation, border = border) {
             Image(image, null, Modifier.size(avatarSize).testTag("account-photo"), contentScale = ContentScale.Crop)
@@ -187,7 +186,6 @@ private fun decodeAvatar(photo: ByteArray): ImageBitmap? {
 
 private const val SILHOUETTE_SCALE = .62f
 private const val DECODED_AVATARS = 4
-private const val AVATAR_FADE_MILLIS = 220
 private const val MAX_SOURCE_SIDE = 16384
 private const val MAX_DECODED_SIDE = 256
 

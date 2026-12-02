@@ -26,6 +26,7 @@ import me.lvca.alba.protocol.account.AppleSessionSnapshot
 import me.lvca.alba.protocol.array
 import me.lvca.alba.protocol.auth.AppleProtocolError
 import me.lvca.alba.protocol.auth.AppleProtocolException
+import me.lvca.alba.protocol.auth.malformedResponse
 import me.lvca.alba.protocol.fieldFlag
 import me.lvca.alba.protocol.fieldObject
 import me.lvca.alba.protocol.isTombstone
@@ -166,7 +167,7 @@ internal class LivePhotoAttach(
             ?.takeIf { it.isInLibraryWith(masterName) }
         if (master == null || asset == null) throw LivePhotoAttachRefusedException("The iCloud photo is no longer in the library", "RECORD_GONE")
         if (master.text("recordChangeTag").isNullOrBlank() || asset.text("recordChangeTag").isNullOrBlank()) {
-            malformed("Apple omitted a record version")
+            malformedResponse("Apple omitted a record version")
         }
         return master to asset
     }
@@ -195,7 +196,7 @@ internal class LivePhotoAttach(
             RESOURCE_PREFIXES.forEachIndexed { index, prefix ->
                 val field = "${prefix}Res"
                 val token = tokens.firstOrNull { it.text("fieldName") == field } ?: tokens.getOrNull(index)
-                val url = token?.text("url") ?: malformed("Apple did not hand out an upload URL for the Live Photo video")
+                val url = token?.text("url") ?: malformedResponse("Apple did not hand out an upload URL for the Live Photo video")
                 put(field, sendVideo(url, RESOURCE_NAMES[index], video))
             }
         }
@@ -224,14 +225,14 @@ internal class LivePhotoAttach(
         val receipt = (runCatching { json.parseToJsonElement(uploaded.body) }.getOrNull() as? JsonObject)?.get("singleFile") as? JsonObject
         val complete = receipt != null && (receipt["size"] as? JsonPrimitive)?.longOrNull == video.byteCount &&
             RECEIPT_KEYS.none { receipt.text(it).isNullOrBlank() }
-        if (!complete) malformed("Apple returned no receipt, or an incomplete one, for the Live Photo video")
+        if (!complete) malformedResponse("Apple returned no receipt, or an incomplete one, for the Live Photo video")
         return JsonObject(receipt!!.filterKeys { it in RECEIPT_KEYS || it == "size" })
     }
 
     private suspend fun modify(master: JsonObject, asset: JsonObject, receipts: JsonObject, video: LivePhotoVideo, withMediaGroup: Boolean) {
         val masterFields = buildJsonObject {
             RESOURCE_PREFIXES.forEach { prefix ->
-                val receipt = receipts["${prefix}Res"] as? JsonObject ?: malformed("A Live Photo video receipt is missing")
+                val receipt = receipts["${prefix}Res"] as? JsonObject ?: malformedResponse("A Live Photo video receipt is missing")
                 put("${prefix}Res", field("ASSETID", JsonObject(receipt.filterKeys { it in RECEIPT_KEYS || it == "size" })))
                 put("${prefix}FileType", field("STRING", JsonPrimitive(VIDEO_FILE_TYPE)))
                 put("${prefix}Fingerprint", field("STRING", JsonPrimitive(receipt.text("fileChecksum")!!)))
@@ -266,7 +267,7 @@ internal class LivePhotoAttach(
         cloudKit.requireSuccess(session, raw)
         val confirmed = root?.array("records")?.filterIsInstance<JsonObject>()?.mapNotNull { it.text("recordName") }?.toSet()
         if (confirmed != setOf(master.text("recordName"), asset.text("recordName"))) {
-            malformed("Apple did not confirm the Live Photo")
+            malformedResponse("Apple did not confirm the Live Photo")
         }
     }
 
@@ -310,7 +311,7 @@ internal class LivePhotoAttach(
         requireCurrent(session)
         val response = cloudKit.send(session, request(path, body.toString(), oneShot = false), verify = requireCurrent)
         val root = runCatching { json.parseToJsonElement(response.body) as? JsonObject }.getOrNull()
-            ?: malformed("Apple returned an invalid Photos response")
+            ?: malformedResponse("Apple returned an invalid Photos response")
         requestFailure(response.code, root)?.let { throw it }
         return root
     }
@@ -336,11 +337,9 @@ internal class LivePhotoAttach(
 
     private fun attachmentOf(saved: JsonObject): LivePhotoAttachment {
         val receipt = PhotosUpload.receiptOf((saved["receipts"] as? JsonObject)?.get(ORIGINAL_VIDEO_RES) as? JsonObject)
-            ?: malformed("The saved Live Photo attach has no receipt")
+            ?: malformedResponse("The saved Live Photo attach has no receipt")
         return LivePhotoAttachment(receipt, (saved["mediaGroupId"] as? JsonPrimitive)?.booleanOrNull != false)
     }
-
-    private fun malformed(message: String): Nothing = throw AppleProtocolException(AppleProtocolError.MALFORMED_RESPONSE, message)
 
     /** CloudKit refused the record over a field; sent once more without mediaGroupId. */
     private class MediaGroupRefused : RuntimeException()

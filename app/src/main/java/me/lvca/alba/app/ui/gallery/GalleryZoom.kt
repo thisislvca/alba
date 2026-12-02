@@ -1,12 +1,11 @@
 package me.lvca.alba.app.ui.gallery
 
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -157,12 +156,12 @@ internal fun isDateHeader(key: Any?) = key is String && (key.startsWith("month-"
 
 /**
  * A pinch between grid levels. While the fingers move, the current grid and the next level are both laid out and
- * every item interpolates between them; release commits past [GalleryFeel.PINCH_COMMIT_PROGRESS] and settles in
- * [GalleryFeel.PINCH_SETTLE_MILLIS]. The incoming grid uses its own [incomingGrid] state, positioned so the anchor's
+ * every item interpolates between them; release commits past [GalleryFeel.PINCH_COMMIT_PROGRESS] and settles on the
+ * theme's fast spatial spring. The incoming grid uses its own [incomingGrid] state, positioned so the anchor's
  * row keeps its top; committing copies that position into the real grid in the same frame.
  */
 @Stable
-internal class GridPinch(private val scope: CoroutineScope) {
+internal class GridPinch(private val scope: CoroutineScope, private val motion: MotionScheme) {
     var level = GridLevel.DAY
     var grid: LazyGridState? = null
     var reducedMotion = false
@@ -234,11 +233,10 @@ internal class GridPinch(private val scope: CoroutineScope) {
 
     fun end() {
         settling = scope.launch {
-            val spec = if (reducedMotion) snap() else tween<Float>(GalleryFeel.PINCH_SETTLE_MILLIS, easing = LinearOutSlowInEasing)
+            val spec = if (reducedMotion) snap() else motion.fastSpatialSpec<Float>()
             val goal = target
             if (goal == null) {
-                if (rubber != 1f) animate(rubber, 1f, animationSpec = if (reducedMotion) snap()
-                    else tween(GalleryFeel.PINCH_RUBBER_RETURN_MILLIS, easing = LinearOutSlowInEasing)) { value, _ -> rubber = value }
+                if (rubber != 1f) animate(rubber, 1f, animationSpec = spec) { value, _ -> rubber = value }
                 rubber = 1f
                 return@launch
             }

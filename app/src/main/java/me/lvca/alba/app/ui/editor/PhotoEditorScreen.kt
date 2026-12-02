@@ -4,11 +4,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -123,7 +123,8 @@ internal fun PhotoEditorScreen(
                     }
                     if (loading) CircularProgressIndicator()
                 }
-                Crossfade(tab, Modifier.fillMaxWidth().heightIn(min = 120.dp), animationSpec = if (reducedMotion) snap() else tween(150),
+                Crossfade(tab, Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                    animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
                     label = "editor-panel") { current ->
                     EditorPanel(current, edit, preview, thumbnail, enhanced, tool, onTool = { tool = it }, enabled = !busy)
                 }

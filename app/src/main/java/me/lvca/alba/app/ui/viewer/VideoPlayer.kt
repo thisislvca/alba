@@ -250,7 +250,7 @@ fun VideoPlayer(
             interactionSource = remember { MutableInteractionSource() }, indication = null,
             onClickLabel = stringResource(R.string.toggle_photo_controls),
         ) { setOverlay(!overlayVisible) })
-        val fade = tween<Float>(if (reduceGalleryMotion()) 80 else ViewerSpec.CHROME_FADE_MILLIS, easing = LinearEasing)
+        val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         androidx.compose.animation.AnimatedVisibility(showPlaybackControls && (overlayVisible || scrubbing),
             modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(fade), exit = fadeOut(fade)) {
             val darkControls = AlbaTheme.colors.isDark || isPlaying || controlsOnVideo

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import me.lvca.alba.protocol.auth.AppleProtocolError
 import me.lvca.alba.protocol.auth.AppleProtocolException
+import me.lvca.alba.protocol.auth.malformedResponse
 import me.lvca.alba.protocol.field
 import me.lvca.alba.protocol.fieldInt
 import me.lvca.alba.protocol.fieldText
@@ -85,6 +86,9 @@ internal data class ParsedCloudPhotoPage(
     val continuationMarker: String?,
 )
 
+internal const val MASTER_RECORD_TYPE = "CPLMaster"
+internal const val ASSET_RECORD_TYPE = "CPLAsset"
+
 internal class CloudKitPhotoResponseParser {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -92,7 +96,7 @@ internal class CloudKitPhotoResponseParser {
     fun parse(body: String, includeTrashed: Boolean = false, legacy: Boolean = false, includeHidden: Boolean = false): ParsedCloudPhotoPage {
         val root = runCatching { json.parseToJsonElement(body) as? JsonObject }
             .getOrNull()
-            ?: malformed("Apple returned an invalid Photos response")
+            ?: malformedResponse("Apple returned an invalid Photos response")
         val serverError = (root["errors"] as? JsonArray)
             ?.firstOrNull()
             ?.let { it as? JsonObject }
@@ -235,14 +239,7 @@ internal class CloudKitPhotoResponseParser {
             ?.takeIf { it > 0L }
     }
 
-    private fun malformed(message: String): Nothing = throw AppleProtocolException(
-        AppleProtocolError.MALFORMED_RESPONSE,
-        message,
-    )
-
     private companion object {
-        const val ASSET_RECORD_TYPE = "CPLAsset"
-        const val MASTER_RECORD_TYPE = "CPLMaster"
         const val SECONDS_TO_MILLIS_CUTOFF = 100_000_000_000.0
 
         /** The renditions an edit replaces, read from the asset so a new edit refreshes cached previews. */

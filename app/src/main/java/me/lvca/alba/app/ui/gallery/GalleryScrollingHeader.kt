@@ -6,11 +6,11 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.collectLatest
 import me.lvca.alba.app.ui.designsystem.theme.galleryOverlay
 import me.lvca.alba.app.ui.monthLabel
 import me.lvca.alba.app.ui.monthNameLabel
-import me.lvca.alba.app.ui.viewer.galleryEaseOut
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 import java.time.YearMonth
 import kotlin.math.roundToInt
@@ -104,11 +103,15 @@ internal class HeaderScrollGate(private val revealPxPerSecond: Float, private va
     }
 }
 
-/** Drives [state] from nested scrolling with [HeaderScrollGate]'s velocity gates, snapping when scrolling stops. */
+/**
+ * Drives [state] from nested scrolling with [HeaderScrollGate]'s velocity gates, snapping on [motion]'s fast spatial
+ * spring when scrolling stops.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 internal class GalleryHeaderScroll(
     private val state: TopAppBarState,
     private val gate: HeaderScrollGate,
+    private val motion: MotionScheme,
     private val enabled: () -> Boolean,
     private val reducedMotion: () -> Boolean,
 ) : NestedScrollConnection {
@@ -131,7 +134,7 @@ internal class GalleryHeaderScroll(
         val target = gate.settleTarget(state.heightOffset, state.heightOffsetLimit)
         if (enabled() && target != null) {
             if (reducedMotion()) state.heightOffset = target
-            else animate(state.heightOffset, target, animationSpec = tween(GalleryFeel.HEADER_SNAP_MILLIS, easing = GalleryFeel.HeaderSnapEasing)) { value, _ ->
+            else animate(state.heightOffset, target, animationSpec = motion.fastSpatialSpec()) { value, _ ->
                 state.heightOffset = value
             }
         }
@@ -214,7 +217,7 @@ internal fun FloatingGridDate(monthAtTop: YearMonth?, dates: () -> Unit,
     // Read here, so scrolling starting and stopping recomposes only the date. It then fades out, or snaps with reduced motion.
     val month = monthAtTop.takeIf { recentlyScrolled() }
     val reveal by animateFloatAsState(if (month != null) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(160, easing = galleryEaseOut), label = "scroll-date-reveal")
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "scroll-date-reveal")
     var lastMonth by remember { mutableStateOf(month) }
     SideEffect { if (month != null) lastMonth = month }
     val monthDescription = lastMonth?.let { monthLabel(it) }.orEmpty()
@@ -231,7 +234,7 @@ internal fun FloatingGridDate(monthAtTop: YearMonth?, dates: () -> Unit,
                     .testTag("floating-date-button")) {
                 Crossfade(lastMonth, modifier = Modifier.clearAndSetSemantics {
                     contentDescription = monthDescription
-                }, animationSpec = if (reducedMotion) snap() else tween(100, easing = galleryEaseOut), label = "scroll-month") { date ->
+                }, animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "scroll-month") { date ->
                     if (date != null) Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(monthNameLabel(date), style = MaterialTheme.typography.titleMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)

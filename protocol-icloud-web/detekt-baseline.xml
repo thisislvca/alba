@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:CloudKitPhotoResponseParser.kt$CloudKitPhotoResponseParser$asset.fieldText("isHidden") in setOf("1", "true") || asset.fieldText("isExpunged") in setOf("1", "true") || (trashed &amp;&amp; !includeTrashed)</ID>
     <ID>ComplexCondition:ICloudAccountManager.kt$ICloudAccountManager$!force &amp;&amp; current != ICloudAccountState.Restoring &amp;&amp; (current !is ICloudAccountState.SignedIn || current.status == SessionStatus.VERIFIED)</ID>
     <ID>ComplexCondition:ICloudAccountManager.kt$ICloudAccountManager$current.dsid != snapshot.dsid || current.clientId != snapshot.clientId || current.sessionId != snapshot.sessionId || current.sessionToken != snapshot.sessionToken</ID>
     <ID>ComplexCondition:ICloudAccountProfileService.kt$ICloudAccountProfileService.Companion$limit != null &amp;&amp; limit &gt; 0 &amp;&amp; multiplier != null &amp;&amp; limit &lt;= Long.MAX_VALUE / multiplier</ID>
@@ -81,8 +80,6 @@
     <ID>MagicNumber:ICloudAccountProfileService.kt$ICloudAccountProfileService.Companion$8</ID>
     <ID>MagicNumber:ICloudWebSession.kt$ICloudWebSession$200</ID>
     <ID>MagicNumber:ICloudWebSession.kt$ICloudWebSession$299</ID>
-    <ID>MagicNumber:ICloudWebSession.kt$ICloudWebSession$401</ID>
-    <ID>MagicNumber:ICloudWebSession.kt$ICloudWebSession$403</ID>
     <ID>MagicNumber:KeystoreAesGcm.kt$KeystoreAesGcm$256</ID>
     <ID>MagicNumber:LegacySharedAlbums.kt$LegacySharedAlbums$100</ID>
     <ID>MagicNumber:LegacySharedAlbums.kt$LegacySharedAlbums$100000</ID>
@@ -109,11 +106,8 @@
     <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$100</ID>
     <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$1000</ID>
     <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$100000</ID>
-    <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$20</ID>
     <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$200</ID>
     <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$2000</ID>
-    <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$4</ID>
-    <ID>MagicNumber:ModernSharedAlbums.kt$ModernSharedAlbums$8</ID>
     <ID>MagicNumber:OkHttpAppleTransport.kt$OkHttpAppleTransport$206</ID>
     <ID>MagicNumber:PersonalLibraryDatabase.kt$PersonalLibraryDatabase$100</ID>
     <ID>MagicNumber:PersonalLibraryDatabase.kt$PersonalLibraryDatabase$200</ID>
@@ -127,7 +121,6 @@
     <ID>MagicNumber:PhotosUpload.kt$PhotosUpload$401</ID>
     <ID>MagicNumber:PhotosUpload.kt$PhotosUpload$403</ID>
     <ID>MagicNumber:PhotosUpload.kt$PhotosUpload$409</ID>
-    <ID>MagicNumber:PhotosUpload.kt$PhotosUpload$60</ID>
     <ID>MagicNumber:SharedAlbumActions.kt$SharedAlbumActions$1000</ID>
     <ID>MagicNumber:SharedAlbumActions.kt$SharedAlbumActions$255</ID>
     <ID>MagicNumber:SharedAlbumIds.kt$SharedAlbumIds$3</ID>
@@ -173,17 +166,13 @@
     <ID>MagicNumber:UploadJournal.kt$EncryptedUploadJournal$13</ID>
     <ID>MagicNumber:UploadJournal.kt$EncryptedUploadJournal$29</ID>
     <ID>MaxLineLength:AccountAwareICloudCatalogSource.kt$AccountAwareICloudCatalogSource$override suspend fun changeSharedAlbum(id: String, command: me.lvca.alba.engine.model.SharedCommand, operationId: String)</ID>
-    <ID>MaxLineLength:AccountAwareICloudCatalogSource.kt$AccountAwareICloudCatalogSource$override suspend fun contributeToSharedAlbum(id: String, mediaIds: List&lt;String&gt;, operationId: String)</ID>
     <ID>MaxLineLength:AccountAwareICloudCatalogSource.kt$AccountAwareICloudCatalogSource$override suspend fun createSharedAlbum(name: String, operationId: String, generation: me.lvca.alba.engine.model.SharedAlbumGeneration)</ID>
     <ID>MaxLineLength:AccountAwareICloudCatalogSource.kt$AccountAwareICloudCatalogSource$override suspend fun respondSharedInvitation(id: String, accept: Boolean, operationId: String)</ID>
     <ID>MaxLineLength:AccountAwareICloudCatalogSource.kt$AccountAwareICloudCatalogSource$override suspend fun saveLegacySharedPhoto(mediaId: String, fileName: String, source: me.lvca.alba.engine.model.OneShotUploadSource)</ID>
-    <ID>MaxLineLength:AccountAwareICloudCatalogSource.kt$AccountAwareICloudCatalogSource$override suspend fun uploadSharedPhoto(albumId: String, fileName: String, source: me.lvca.alba.engine.model.OneShotUploadSource, operationId: String)</ID>
     <ID>MaxLineLength:AppleAuthenticationServiceTest.kt$AppleAuthenticationServiceTest.Companion$const val SERVER_PUBLIC_B = "rGvbQTJKmpvxZt5eE4lYL69ytmUZh+4H/DGSlD21YFCjcynLtKCZ7YGT4HV3Z6E91SMSq0sDMQ3Nf0ip2gT9UOgIOWntt2ewz2CVF5oWOrNmGgX71fqq6CkYqZYvC5O4Vfl5k+yXXuqoDXQK2/T/dHNZ0EHVwz6nHSgeRGsUdzvKl7Q6I/uAFna9IHpDbGSB8dK5B4cXRhpbnTLmiPh3SFRFI7UksNV9Xqd6J3XS7PoDLPvb9S+zeGFgJ5AE5Xrmr4dOcwPOUymczAQce8MI2CpWmPOo0MOCca41+Onb+7aUtcgD2J965DXeI21SX1R1m2XjcvzWjvIPpxEflu8yXg=="</ID>
     <ID>MaxLineLength:AppleSrpClientTest.kt$AppleSrpClientTest.Companion$const val EXPECTED_PUBLIC_A = "WWKC5lGbUicZ8GGZTq9NM565bksojXKuRFBKI3lyFJY4TbUaPHRwOlIxJabg9EN9fdONWjIXcMVpgiwU7jmX+8OPCefkcefv+H+BuCLZeiwvvA+F7h/7xFzfsCbSxKqY1oh7aZ6ZbjnTo2E4/FOioW/8Dv2NW9QBbYiWnHQBx2cemzZYkhHtTA2Aoy2E5gIK7ytvZZgzdI9AvqZnV6xehj4rb8CuGL/M5jpjSjr0lY0KzkI7bk78d1JwUK+6kktafen8s5pThjvjhG2s7mE4G/VNDtGqCEMGZL6dygWmseXdueUEdXP106xep13Zn3dF2ACVRyJZDRU2dYGsL3xMdQ=="</ID>
     <ID>MaxLineLength:AppleSrpClientTest.kt$AppleSrpClientTest.Companion$const val SERVER_PUBLIC_B = "rGvbQTJKmpvxZt5eE4lYL69ytmUZh+4H/DGSlD21YFCjcynLtKCZ7YGT4HV3Z6E91SMSq0sDMQ3Nf0ip2gT9UOgIOWntt2ewz2CVF5oWOrNmGgX71fqq6CkYqZYvC5O4Vfl5k+yXXuqoDXQK2/T/dHNZ0EHVwz6nHSgeRGsUdzvKl7Q6I/uAFna9IHpDbGSB8dK5B4cXRhpbnTLmiPh3SFRFI7UksNV9Xqd6J3XS7PoDLPvb9S+zeGFgJ5AE5Xrmr4dOcwPOUymczAQce8MI2CpWmPOo0MOCca41+Onb+7aUtcgD2J965DXeI21SX1R1m2XjcvzWjvIPpxEflu8yXg=="</ID>
-    <ID>MaxLineLength:CatalogFeaturesTest.kt$CatalogFeaturesTest.Transport$private val asset = """{"recordName":"asset","recordType":"CPLAsset","recordChangeTag":"a1","fields":{"masterRef":{"value":{"recordName":"master"}},"assetDate":{"value":1777777777000},"duration":{"value":3000,"type":"INT64"}}}"""</ID>
     <ID>MaxLineLength:CatalogFeaturesTest.kt$CatalogFeaturesTest.Transport$private val master get() = """{"recordName":"master","recordType":"CPLMaster","recordChangeTag":"$masterRevision","fields":{"filenameEnc":{"value":"dmlkZW8ubXA0"},"itemType":{"value":"public.mpeg-4"},"resOriginalFingerprint":{"value":"hash"},"resOriginalRes":{"value":{"downloadURL":"https://cws.icloud-content.com/original"}},"resVidMedRes":{"value":{"downloadURL":"https://cws.icloud-content.com/play"}},"resJPEGMedRes":{"value":{"downloadURL":"https://cws.icloud-content.com/poster","fileChecksum":"$posterFingerprint"}}}}"""</ID>
-    <ID>MaxLineLength:CloudKitPhotoResponseParser.kt$CloudKitPhotoResponseParser$if (asset.fieldText("isHidden") in setOf("1", "true") || asset.fieldText("isExpunged") in setOf("1", "true") || (trashed &amp;&amp; !includeTrashed)) return null</ID>
     <ID>MaxLineLength:CloudKitPhotoResponseParser.kt$CloudKitPhotoResponseParser$kind = when { movie -&gt; me.lvca.alba.engine.model.MediaKind.VIDEO; motionUrl != null -&gt; me.lvca.alba.engine.model.MediaKind.LIVE_PHOTO; else -&gt; me.lvca.alba.engine.model.MediaKind.PHOTO }</ID>
     <ID>MaxLineLength:CloudKitPhotoResponseParser.kt$CloudKitPhotoResponseParser$playbackUrl = if (movie || motionUrl != null) master.assetUrl("resVidMedRes") ?: master.assetUrl("resVidFullRes") ?: motionUrl ?: originalUrl else originalUrl</ID>
     <ID>MaxLineLength:CloudKitPhotoResponseParser.kt$CloudKitPhotoResponseParser.Companion$val RESOURCE_PREFIXES = listOf("resOriginal", "resJPEGMed", "resJPEGLarge", "resJPEGFull", "resJPEGThumb", "resVidMed", "resVidFull", "resOriginalVidCompl")</ID>
@@ -222,7 +211,6 @@
     <ID>MaxLineLength:LiveICloudCatalogSource.kt$LiveICloudCatalogSource$override suspend fun changeSharedAlbum(id: String, command: me.lvca.alba.engine.model.SharedCommand, operationId: String)</ID>
     <ID>MaxLineLength:LiveICloudCatalogSource.kt$LiveICloudCatalogSource$override suspend fun createSharedAlbum(name: String, operationId: String, generation: me.lvca.alba.engine.model.SharedAlbumGeneration)</ID>
     <ID>MaxLineLength:LiveICloudCatalogSource.kt$LiveICloudCatalogSource$override suspend fun saveLegacySharedPhoto(mediaId: String, fileName: String, source: me.lvca.alba.engine.model.OneShotUploadSource)</ID>
-    <ID>MaxLineLength:LiveICloudCatalogSource.kt$LiveICloudCatalogSource$override suspend fun uploadSharedPhoto(albumId: String, fileName: String, source: OneShotUploadSource, operationId: String)</ID>
     <ID>MaxLineLength:ModernShareEdits.kt$ModernShareEdits$"participantId" to (if (share.text("publicPermission") == "READ_WRITE") pending.getValue("recordName") else person.getValue("participantId"))</ID>
     <ID>MaxLineLength:ModernShareEdits.kt$ModernShareEdits$"permission" to JsonPrimitive("READ_WRITE")</ID>
     <ID>MaxLineLength:ModernShareEdits.kt$ModernShareEdits$SharedAction.INVITE -&gt; put("participants", JsonArray(participants + SharedParticipants.invitedContributor(pending.getValue("recordName"), buildJsonObject { put("emailAddress", command.value) }, approvedRequester = true)))</ID>
@@ -241,7 +229,6 @@
     <ID>MaxLineLength:SharedAlbumsCatalogTest.kt$SharedAlbumsCatalogTest$for</ID>
     <ID>MaxLineLength:SharedAlbumsCatalogTest.kt$SharedAlbumsCatalogTest$val album = s.sharedAlbums().collections.collections.first { it.shared!!.generation == SharedAlbumGeneration.MODERN &amp;&amp; it.shared!!.role == SharedAlbumRole.OWNER }</ID>
     <ID>MaxLineLength:SharedAlbumsCatalogTest.kt$SharedAlbumsCatalogTest.Transport$Json.parseToJsonElement("""{"recordName":"$assetName","recordType":"CPLAsset","recordChangeTag":"a1","fields":{$date"contributedBy":{"value":"$legacyAuthor"},"masterRef":{"value":{"recordName":"master-$index"}},"duration":{"value":8733}}}""").jsonObject</ID>
-    <ID>MaxLineLength:SharedAlbumsCatalogTest.kt$SharedAlbumsCatalogTest.Transport$Json.parseToJsonElement("""{"recordName":"master-$index","recordType":"CPLMaster","recordChangeTag":"m1","fields":{"filenameEnc":{"value":"$encoded","type":"BYTES"},"resOriginalFileType":{"value":"${if (legacy) "public.mpeg-4" else "public.jpeg"}"},"originalCreationDate":{"value":1777777777000},"resOriginalRes":{"value":{"downloadURL":"https://cws.icloud-content.com/original-$index","fileChecksum":"hash","size":0}},"resOriginalFileSize":{"value":2000},"resJPEGMedRes":{"value":{"downloadURL":"https://cws.icloud-content.com/preview-$index","fileChecksum":"preview"}}}}""").jsonObject</ID>
     <ID>MaxLineLength:SharedAlbumsCatalogTest.kt$SharedAlbumsCatalogTest.Transport$createdLegacy = buildJsonObject { put("albumguid", body.getValue("albumguid")); put("ownerdsid", "owner"); put("albumlocation", "$albumHost/owner/sharedstreams/"); put("sharingtype", "owned"); put("attributes", body.getValue("attributes")) }</ID>
     <ID>MaxLineLength:SharedAlbumsCatalogTest.kt$SharedAlbumsCatalogTest.Transport$createdShare = JsonObject(record + ("oneTimeStableUrlInfo" to buildJsonObject { put("oneTimeLinks", JsonArray(links.map { JsonObject(it.jsonObject + ("sharingLink" to JsonPrimitive("OnlyLink"))) })) }))</ID>
     <ID>MaxLineLength:SharedAlbumsCatalogTest.kt$SharedAlbumsCatalogTest.Transport$if(path.endsWith("records/accept")) { acceptedModern = true; if(loseInviteResponse) { loseInviteResponse = false; throw IOException("lost invitation") } }</ID>
@@ -272,7 +259,6 @@
     <ID>ThrowsCount:AppleAuthenticationService.kt$AppleAuthenticationService$private suspend fun requestTwoFactor(appleId: String, clientId: String): PendingAuth</ID>
     <ID>ThrowsCount:AppleAuthenticationService.kt$AppleAuthenticationService$private suspend fun resendTwoFactorInternal()</ID>
     <ID>ThrowsCount:AppleAuthenticationService.kt$AppleAuthenticationService$private suspend fun submitTwoFactorInternal(code: String): AppleSessionSnapshot</ID>
-    <ID>ThrowsCount:ICloudWebSession.kt$ICloudWebSession$private fun snapshotFromAccountResponse( appleId: String, clientId: String, response: AppleHttpResponse, fallback: AppleSessionSnapshot? = null, ): AppleSessionSnapshot</ID>
     <ID>ThrowsCount:LiveICloudCatalogSource.kt$LiveICloudCatalogSource$private suspend fun hydrate(assetNames: Collection&lt;String&gt;, includeTrashed: Boolean = false): List&lt;CloudPhotoAsset&gt;</ID>
     <ID>ThrowsCount:LiveICloudCatalogSource.kt$LiveICloudCatalogSource.PageCursor.Companion$fun decode(value: String?): PageCursor</ID>
     <ID>ThrowsCount:TrustedDeviceBridgeWire.kt$TrustedDeviceBridgeWire$fun decodePushPayload(payload: ByteArray): BridgePushPayload</ID>

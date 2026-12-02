@@ -200,7 +200,7 @@ class BackupPageTest {
         compose.onNodeWithTag("backup-failure-group-format-not-supported").assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.backup_failure_needs_unmetered)).performScrollTo().assertIsDisplayed()
         val at = android.text.format.DateUtils.formatDateTime(context, now + 15 * 60_000L, android.text.format.DateUtils.FORMAT_SHOW_TIME)
-        compose.onNodeWithTag("backup-failure-detail-retry").performScrollTo()
+        compose.onNodeWithTag("backup-failure-detail-retry", useUnmergedTree = true).performScrollTo()
             .assertTextEquals(context.getString(R.string.backup_next_try, at))
 
         compose.onNodeWithTag("backup-failure-action-waiting-to-retry").performScrollTo()

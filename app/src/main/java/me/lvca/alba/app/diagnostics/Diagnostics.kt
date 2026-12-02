@@ -45,7 +45,6 @@ enum class DiagnosticOperation(val wireName: String, val sampleRate: Double) {
     MEDIA_ACTION("media.action", 0.50),
     BATCH_ACTION("media.batch", 1.0),
     SHARED_ALBUM("shared_album.action", 1.0),
-    BACKUP_ENROLLMENT("backup.enrollment", 1.0),
     MAINTENANCE_WAKE("backup.wake", 1.0),
     BACKUP_ROUND("backup.round", 1.0),
 
@@ -59,10 +58,8 @@ enum class DiagnosticOperation(val wireName: String, val sampleRate: Double) {
 enum class DiagnosticAttribute(val wireName: String) {
     ACTION("action"),
     REASON("reason"),
-    ITEM_COUNT("item_count"),
     CLOUD_COUNT("cloud_count"),
     DEVICE_COUNT("device_count"),
-    BYTE_COUNT("byte_count"),
     RECOVERED_COUNT("recovered_count"),
     RECONCILED_COUNT("reconciled_count"),
     STAGED_COUNT("staged_count"),

@@ -45,7 +45,6 @@ import me.lvca.alba.engine.model.UploadAcceptance
 import me.lvca.alba.engine.model.UploadReceipt
 import me.lvca.alba.engine.model.UserSelectedPhoto
 import me.lvca.alba.engine.model.WakeReason
-import me.lvca.alba.engine.model.WakeupScheduler
 import me.lvca.alba.engine.source.DeviceMediaRecord
 import me.lvca.alba.engine.source.ExactOriginalEvidence
 import me.lvca.alba.engine.source.ExactOriginalSource
@@ -67,7 +66,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.OutputStream
-import java.security.MessageDigest
 
 /** Automatic backup coverage, skipped items, retry, network settings and iCloud storage full, on an in-memory journal. */
 @RunWith(AndroidJUnit4::class)
@@ -118,7 +116,7 @@ class BackupJournalTest {
         source.items += item(3, "camera.jpg", "image/jpeg")
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val rows = photos.observeTransfers().first().associateBy { it.displayName }
         assertEquals(TransferViewState.UNSUPPORTED, rows.getValue("animated.webp").state)
@@ -127,7 +125,7 @@ class BackupJournalTest {
         assertTrue(rows.getValue("clip.avif").retryable && rows.getValue("clip.avif").automatic)
         assertEquals(TransferViewState.VERIFIED, rows.getValue("camera.jpg").state)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("A later pass must not report the same item twice", 3, photos.observeTransfers().first().size)
     }
 
@@ -144,7 +142,7 @@ class BackupJournalTest {
         source.uncovered += item(7, "20240502_090000.jpg", "image/jpeg").copy(deviceFolderId = camera)
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val rows = photos.observeTransfers().first().associateBy { it.displayName }
         assertEquals(StoredMessage.UPLOAD_RAW_NOT_ACCEPTED_JPEG_BACKS_UP.code, rows.getValue("PXL_20240501_101010123.RAW-02.ORIGINAL.dng").message)
@@ -165,7 +163,7 @@ class BackupJournalTest {
         source.items += item(2, "pixel.heif", "image/heif", refuse = UnsupportedUploadException.MESSAGE)
         source.items += item(3, "broken.jpg", "image/jpeg", refuse = UnsupportedUploadException.INVALID)
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         database.openHelper.writableDatabase.execSQL(
             "UPDATE transfers SET message = ? WHERE state = 'UNSUPPORTED' AND message = ?",
             arrayOf(UnsupportedUploadException.MESSAGE, UnsupportedUploadException.GIF),
@@ -177,7 +175,7 @@ class BackupJournalTest {
         // New rules come with a new discovery checkpoint, so every covered item is read again.
         source.refusals.remove(source.items[1].contentUri)
         database.openHelper.writableDatabase.execSQL("DELETE FROM media_store_checkpoints")
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val rows = photos.observeTransfers().first()
         val byName = rows.associateBy { it.displayName }
@@ -196,17 +194,17 @@ class BackupJournalTest {
         val photos = enrolled()
         network = BackupNetwork.METERED
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(0, protocol.uploadStarts)
 
         settings = settings.copy(whileRoaming = true)
         network = BackupNetwork.ROAMING
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("Roaming alone never spends mobile data", 0, protocol.uploadStarts)
 
         settings = settings.copy(photosOnMobileData = true)
         network = BackupNetwork.METERED
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
     }
 
@@ -217,7 +215,7 @@ class BackupJournalTest {
         settings = settings.copy(onlyWhileCharging = true)
         charging = false
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(0, protocol.uploadStarts)
         assertTrue("Nothing is staged off the charger either", photos.observeTransfers().first().isEmpty())
         val manual = photos.uploadSelected(UserSelectedPhoto("content://picker/one", "one.jpg"))
@@ -226,7 +224,7 @@ class BackupJournalTest {
             photos.observeTransfers().first().single { it.id == manual.id }.state)
 
         charging = true
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single { it.displayName == "camera.jpg" }.state)
     }
 
@@ -237,7 +235,7 @@ class BackupJournalTest {
         source.metadata["content://media/external/images/media/1"] = PhoneMetadata(favorite = true, caption = "Lake at dawn")
         val photos = enrolled()
 
-        repeat(3) { photos.syncNow() }
+        repeat(3) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertTrue(photos.observeTransfers().first().all { it.state == TransferViewState.VERIFIED })
         assertEquals("Both are verified by their receipts; no original is downloaded", 0, protocol.downloads)
@@ -254,7 +252,7 @@ class BackupJournalTest {
         protocol.duplicate = true
         val photos = enrolled()
 
-        repeat(3) { photos.syncNow() }
+        repeat(3) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals("The user may have un-favourited it in iCloud on purpose", 0, protocol.metadataAttempts)
@@ -267,7 +265,7 @@ class BackupJournalTest {
         protocol.metadataFails = true
         val photos = enrolled()
 
-        repeat(3) { photos.syncNow() }
+        repeat(3) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals(1, protocol.uploadStarts)
@@ -280,7 +278,7 @@ class BackupJournalTest {
         val photos = enrolled()
         protocol.storageFull = true
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val waiting = photos.observeTransfers().first().single()
         assertEquals(StoredMessage.ICLOUD_STORAGE_FULL.code, waiting.message)
@@ -289,11 +287,11 @@ class BackupJournalTest {
         assertEquals(1, protocol.uploadStarts)
 
         protocol.storageFull = false
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("A paused upload is not resumed by the next pass", 1, protocol.uploadStarts)
 
         photos.backup.retryAfterStorageFull()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(2, protocol.uploadStarts)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertNull(photos.observeBackup().first().storageFullSinceEpochMillis)
@@ -321,8 +319,8 @@ class BackupJournalTest {
         val photos = enrolled()
         remoteStatus.pause(ProtocolArea.UPLOADS)
 
-        photos.syncNow()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals("Nothing is sent while uploads are paused", 0, protocol.uploadStarts)
         assertTrue("Nothing fails while uploads are paused",
@@ -333,7 +331,7 @@ class BackupJournalTest {
         assertEquals(BackupProgress(backedUp = 0, eligible = 1, pending = 1), photos.backup.backupProgress())
 
         remoteStatus.clear()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(1, protocol.uploadStarts)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
@@ -363,7 +361,7 @@ class BackupJournalTest {
         val photos = enrolled()
         remoteStatus.pause(ProtocolArea.LIBRARY_EDITS, ProtocolArea.SHARED_ALBUMS)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertNull(photos.observeBackup().first().protocolPause)
@@ -399,7 +397,7 @@ class BackupJournalTest {
     fun anOlderConsentKeepsItsScopeAndAsksAgain() = runBlocking {
         source.items += item(1, "camera.png", "image/png")
         val photos = enrolled(BackupScope.CAMERA_JPEGS)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertFalse(photos.observeBackup().first().disclosureCurrent)
         assertEquals(BackupScope.CAMERA_JPEGS, source.lastScope)
 
@@ -412,8 +410,8 @@ class BackupJournalTest {
         source.items += item(1, "one.jpg", "image/jpeg")
         source.items += item(2, "two.jpg", "image/jpeg")
         val photos = enrolled()
-        photos.syncNow()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
+        photos.wake(WakeReason.USER_REQUESTED)
         source.items.forEach { record -> database.catalogDao().upsertItems(listOf(catalogRow(record))) }
 
         val candidates = photos.backup.freeUpSpaceCandidates()
@@ -435,7 +433,7 @@ class BackupJournalTest {
     fun aLongBatchIsSplitSoNoCheckIsOlderThanTheConsentWindow() = runBlocking {
         (1L..3L).forEach { source.items += item(it, "$it.jpg", "image/jpeg") }
         val photos = enrolled()
-        repeat(3) { photos.syncNow() }
+        repeat(3) { photos.wake(WakeReason.USER_REQUESTED) }
         source.items.forEach { record -> database.catalogDao().upsertItems(listOf(catalogRow(record))) }
         // Each check takes 40 s, so the third would start after the batch's checking budget.
         source.onHash = { clock += 40_000; elapsed += 40_000 }
@@ -461,7 +459,7 @@ class BackupJournalTest {
     fun settingTheWallClockBackDoesNotReviveAnOldCheck() = runBlocking {
         source.items += item(1, "one.jpg", "image/jpeg")
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         database.catalogDao().upsertItems(listOf(catalogRow(source.items.single())))
         val proposal = photos.prepareTrash(setOf(source.items.single().id), allowPartial = true)
 
@@ -480,8 +478,8 @@ class BackupJournalTest {
         source.items += item(1, "one.jpg", "image/jpeg")
         source.items += item(2, "two.jpg", "image/jpeg")
         val photos = enrolled()
-        photos.syncNow()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
+        photos.wake(WakeReason.USER_REQUESTED)
         source.items.forEach { record -> database.catalogDao().upsertItems(listOf(catalogRow(record))) }
         val proposal = photos.prepareTrash(source.items.map { it.id }.toSet(), allowPartial = true)
 
@@ -494,8 +492,8 @@ class BackupJournalTest {
         source.items += item(1, "one.jpg", "image/jpeg")
         source.items += item(2, "two.jpg", "image/jpeg")
         val photos = enrolled()
-        photos.syncNow()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
+        photos.wake(WakeReason.USER_REQUESTED)
         source.items.forEach { record -> database.catalogDao().upsertItems(listOf(catalogRow(record))) }
         val proposal = photos.prepareTrash(source.items.map { it.id }.toSet(), allowPartial = true)
         assertEquals(2, proposal.eligibleMediaIds.size)
@@ -512,10 +510,10 @@ class BackupJournalTest {
         source.unreadable += source.items[0].contentUri
         val photos = enrolled()
 
-        repeat(2) { runCatching { photos.syncNow() } }
+        repeat(2) { runCatching { photos.wake(WakeReason.USER_REQUESTED) } }
         assertTrue("Early failures retry the same item", photos.observeTransfers().first().isEmpty())
-        runCatching { photos.syncNow() }
-        photos.syncNow()
+        runCatching { photos.wake(WakeReason.USER_REQUESTED) }
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val rows = photos.observeTransfers().first().associateBy { it.displayName }
         assertEquals(TransferViewState.UNSUPPORTED, rows.getValue("broken.jpg").state)
@@ -527,13 +525,13 @@ class BackupJournalTest {
     fun aRetriedBackupItemStaysUnderTheNetworkSettings() = runBlocking {
         source.items += item(1, "late.webp", "image/webp", refuse = UnsupportedUploadException.ANIMATED)
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         val skipped = photos.observeTransfers().first().single()
         source.refusals.clear()
         network = BackupNetwork.METERED
 
         photos.backup.retryTransfer(skipped.id)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         val retried = photos.observeTransfers().first().single()
         assertTrue(retried.automatic)
         assertEquals("Mobile data is still off for backup", 0, protocol.uploadStarts)
@@ -544,7 +542,7 @@ class BackupJournalTest {
         // One pass uploads three at once; the fourth is queued behind them.
         (1L..4L).forEach { source.items += item(it, "$it.jpg", "image/jpeg") }
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val progress = photos.backup.backupProgress()
         assertEquals(3, progress.backedUp)
@@ -557,7 +555,7 @@ class BackupJournalTest {
         val photos = enrolled()
         protocol.interruptions = 1
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         val waiting = photos.observeTransfers().first().single()
         assertEquals(TransferViewState.WAITING, waiting.state)
         assertEquals(StoredMessage.UPLOAD_INTERRUPTED_TRYING_AGAIN.code, waiting.message)
@@ -567,7 +565,7 @@ class BackupJournalTest {
         assertEquals("A background run knows when to come back", clock + Reconciler.retryBackoffMillis(0), idle.nextWorkAtEpochMillis)
 
         clock += Reconciler.retryBackoffMillis(0)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(2, protocol.uploadStarts)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         val transferId = photos.observeTransfers().first().single().id.value
@@ -587,7 +585,7 @@ class BackupJournalTest {
 
         val waits = mutableListOf<Long>()
         repeat(6) { tries ->
-            photos.syncNow()
+            photos.wake(WakeReason.USER_REQUESTED)
             val waiting = photos.observeTransfers().first().single()
             assertEquals(TransferViewState.WAITING, waiting.state)
             assertEquals(TransferFailureReason.WAITING_TO_RETRY, waiting.failureReason)
@@ -596,13 +594,13 @@ class BackupJournalTest {
             waits += nextTry - clock
             assertEquals(tries + 1, protocol.uploadStarts)
             clock = nextTry - 1
-            photos.syncNow()
+            photos.wake(WakeReason.USER_REQUESTED)
             assertEquals("Nothing starts before its next try", tries + 1, protocol.uploadStarts)
             clock = nextTry
         }
         assertEquals("1, 5, 15 and 60 minutes, then daily", listOf(1L, 5, 15, 60, 24 * 60, 24 * 60).map { it * 60_000L }, waits)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals("Each try was a fresh attempt", 7, protocol.uploadStarts)
     }
@@ -612,11 +610,11 @@ class BackupJournalTest {
         source.items += item(1, "camera.jpg", "image/jpeg")
         val photos = enrolled()
         protocol.interruptions = 1
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(1, protocol.uploadStarts)
 
         assertEquals(1, photos.backup.retryWaitingNow())
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(2, protocol.uploadStarts)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
@@ -627,7 +625,7 @@ class BackupJournalTest {
         source.items += item(1, "camera.jpg", "image/jpeg")
         val photos = enrolled()
         protocol.rejectStatus = 415
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         protocol.rejectStatus = null
         val stopped = photos.observeTransfers().first().single()
         assertEquals(TransferFailureReason.FORMAT_NOT_SUPPORTED, stopped.failureReason)
@@ -649,7 +647,7 @@ class BackupJournalTest {
         // The network turns metered between arming the attempt and sending it: the check before arming still sees Wi-Fi,
         // the one after it sees mobile data. Nothing left the phone.
         protocol.onCaptureChangeToken = { meteredAfterChecks = 1 }
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         protocol.onCaptureChangeToken = {}
 
         val waiting = photos.observeTransfers().first().single()
@@ -658,7 +656,7 @@ class BackupJournalTest {
         assertEquals("Nothing is suppressed", 0, database.query("SELECT COUNT(*) FROM upload_suppressions", null).use { it.moveToFirst(); it.getInt(0) })
 
         network = BackupNetwork.UNMETERED
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals(1, protocol.uploadStarts)
     }
@@ -671,7 +669,7 @@ class BackupJournalTest {
         assertEquals("Nothing discovered yet: all of it is to do", 16, photos.backup.backupProgress().pending)
 
         val startedAt = clock
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val progress = photos.backup.backupProgress()
         assertEquals(16, progress.eligible)
@@ -686,11 +684,11 @@ class BackupJournalTest {
         protocol.interruptions = 1
         protocol.interruptedAfterRegistration = true
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.CHECKING_ICLOUD, photos.observeTransfers().first().single().state)
         clock += RECONCILIATION_DEADLINE_MILLIS
-        photos.syncNow()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.UNRESOLVED, photos.observeTransfers().first().single().state)
         assertEquals(1, protocol.uploadStarts)
@@ -702,7 +700,7 @@ class BackupJournalTest {
         source.items += item(2, "undated.jpg", "image/jpeg")
         val photos = enrolled()
 
-        repeat(2) { photos.syncNow() }
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals(
             listOf(Triple("taken.jpg", 1_600_000_000_000L, null), Triple("undated.jpg", MODIFIED_AT, null)),
@@ -719,7 +717,7 @@ class BackupJournalTest {
         val photos = enrolled(includeExisting = true)
         assertTrue(photos.observeBackup().first().includesExisting)
 
-        repeat(5) { photos.syncNow() }
+        repeat(5) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals(listOf("new.jpg", "newest-existing.jpg", "middle.jpg", "old.jpg"), protocol.uploadedNames)
         assertTrue(photos.observeTransfers().first().all { it.state == TransferViewState.VERIFIED })
@@ -732,13 +730,13 @@ class BackupJournalTest {
         source.items += item(1, "new.jpg", "image/jpeg")
         val photos = enrolled()
 
-        repeat(3) { photos.syncNow() }
+        repeat(3) { photos.wake(WakeReason.USER_REQUESTED) }
         assertEquals(listOf("new.jpg"), protocol.uploadedNames)
         assertEquals("Progress counts only what backup covers", 1, photos.backup.backupProgress().eligible)
 
         val widened = photos.changeBackup(BackupChange.IncludeExisting)
         assertTrue(widened.includesExisting)
-        repeat(2) { photos.syncNow() }
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
         assertEquals(listOf("new.jpg", "old.jpg"), protocol.uploadedNames)
         assertEquals(2, photos.backup.backupProgress().backedUp)
     }
@@ -750,7 +748,7 @@ class BackupJournalTest {
         source.existing += item(11, "other.jpg", "image/jpeg", capturedAt = 50)
         val photos = enrolled(includeExisting = true)
 
-        repeat(4) { photos.syncNow() }
+        repeat(4) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals(listOf("IMG_1.jpg", "other.jpg"), protocol.uploadedNames)
     }
@@ -763,18 +761,18 @@ class BackupJournalTest {
         middles.forEachIndexed { index, name -> source.existing += item(11L + index, name, "image/jpeg", capturedAt = 290L - index * 10) }
         source.existing += item(19, "oldest.jpg", "image/jpeg", capturedAt = 100)
         val photos = enrolled(includeExisting = true)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(setOf("newest.jpg", "middle-1.jpg", "middle-2.jpg"), protocol.uploadedNames.toSet())
 
         // Edited to a capture time newer than where the read is: it is now behind the cursor.
         val index = source.existing.indexOfFirst { it.fileName == "oldest.jpg" }
         source.existing[index] = source.existing[index].copy(capturedAtEpochMillis = 400)
-        repeat(6) { photos.syncNow() }
+        repeat(6) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals((listOf("newest.jpg", "oldest.jpg") + middles).toSet(), protocol.uploadedNames.toSet())
         assertEquals(7, protocol.uploadedNames.size)
         val reads = source.existingPagesRead
-        repeat(2) { photos.syncNow() }
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
         assertEquals("A complete scan is not read again", reads, source.existingPagesRead)
     }
 
@@ -784,11 +782,11 @@ class BackupJournalTest {
         (100L..399L).forEach { source.existing += item(it, "$it.avif", "image/avif", capturedAt = it) }
         val photos = enrolled(includeExisting = true)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(10, source.existingPagesRead)
         assertEquals(200, photos.observeTransfers().first().size)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("The second pass starts after the first one's last item", 15, source.existingPagesRead)
         assertEquals(300, photos.observeTransfers().first().size)
         assertEquals(0, protocol.uploadStarts)
@@ -810,7 +808,7 @@ class BackupJournalTest {
         originals = source,
         staging = staging,
         protocol = protocol,
-        scheduler = NoOpScheduler,
+        scheduler = NoWakeups,
         automaticBackupPolicy = policy,
         now = { clock },
         elapsedRealtime = { elapsed },
@@ -1055,11 +1053,6 @@ class BackupJournalTest {
         fun clear() { current.value = emptyList() }
     }
 
-    private object NoOpScheduler : WakeupScheduler {
-        override suspend fun scheduleSoon() = Unit
-        override suspend fun setAutomaticBackupEnabled(enabled: Boolean) = Unit
-    }
-
     private companion object {
         const val NOW = 1_000_000L
         const val MODIFIED_AT = 1_700_000_000_000L
@@ -1067,8 +1060,5 @@ class BackupJournalTest {
         fun bytes(id: Long) = byteArrayOf(-1, -40, -1, 1, 2, 3, id.toByte())
 
         fun checksum(bytes: ByteArray) = "apple:" + sha256(bytes).take(24)
-
-        fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString(separator = "") { "%02x".format(it) }
     }
 }

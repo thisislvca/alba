@@ -6,13 +6,16 @@ import android.system.OsConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
+import me.lvca.alba.engine.OneShotFileSource
 import me.lvca.alba.engine.model.OneShotUploadSource
+import me.lvca.alba.engine.sha256Hex
 import me.lvca.alba.engine.source.CaptureTime
 import me.lvca.alba.engine.source.CaptureTimes
 import me.lvca.alba.engine.source.DeviceOriginalEvidence
 import me.lvca.alba.engine.source.ExactOriginalEvidence
 import me.lvca.alba.engine.source.UploadMediaFormat
 import me.lvca.alba.engine.source.UploadMediaValidator
+import me.lvca.alba.engine.toHex
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -22,7 +25,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class StagedUploadFile(
     val path: String,
@@ -55,8 +57,8 @@ class UploadStagingStore(
         transferId: String,
         writer: suspend (OutputStream) -> DeviceOriginalEvidence,
     ): StagedUploadFile = withContext(Dispatchers.IO) {
-        val destination = File(canonicalRoot, "${sha256(transferId)}.bin")
-        val temporary = File(canonicalRoot, "${sha256(transferId)}.tmp")
+        val destination = File(canonicalRoot, "${sha256Hex(transferId)}.bin")
+        val temporary = File(canonicalRoot, "${sha256Hex(transferId)}.tmp")
 
         try {
             val evidence = FileOutputStream(temporary).use { output ->
@@ -145,7 +147,7 @@ class UploadStagingStore(
         if (file.length() != expectedByteCount) throw StagedOriginalUnavailableException("Staged original byte count changed")
         val actualDigest = file.inputStream().use(::sha256)
         if (actualDigest != expectedSha256Hex) throw StagedOriginalUnavailableException("Staged original digest changed")
-        VerifiedOneShotFile(file, expectedByteCount, expectedSha256Hex)
+        OneShotFileSource(file, expectedByteCount, expectedSha256Hex)
     }
 
     fun deleteOwned(ownedFileToken: String): Boolean {
@@ -214,24 +216,7 @@ class UploadStagingStore(
             if (read < 0) break
             digest.update(buffer, 0, read)
         }
-        return digest.digest().joinToString(separator = "") { byte -> "%02x".format(byte) }
-    }
-
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString(separator = "") { byte -> "%02x".format(byte) }
-
-    private class VerifiedOneShotFile(
-        private val file: File,
-        override val byteCount: Long,
-        override val sha256Hex: String,
-    ) : OneShotUploadSource {
-        private val opened = AtomicBoolean(false)
-
-        override fun openOnce(): InputStream {
-            check(opened.compareAndSet(false, true)) { "Upload source may be opened only once" }
-            return file.inputStream()
-        }
+        return digest.digest().toHex()
     }
 
     private companion object {

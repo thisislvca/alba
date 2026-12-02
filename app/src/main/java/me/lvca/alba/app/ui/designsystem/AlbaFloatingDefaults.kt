@@ -56,7 +56,6 @@ import androidx.compose.ui.window.PopupProperties
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.designsystem.theme.floating
-import me.lvca.alba.app.ui.navigation.NavigationMotion
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 
 /**
@@ -83,12 +82,14 @@ internal object AlbaFloatingDefaults {
     /** The anchor's gap to the window edge the menu keeps. */
     val MenuWindowMargin = 8.dp
 
-    /** Floating bars rise in on Material's fast spatial spring and fade on the effects spring; reduced motion snaps. */
+    /** Floating bars rise in on the theme's fast spatial spring and fade on its fast effects spring; reduced motion snaps. */
+    @Composable
     fun enter(reducedMotion: Boolean): EnterTransition = if (reducedMotion) EnterTransition.None else
-        slideInVertically(NavigationMotion.fastSpatial()) { it } + fadeIn(NavigationMotion.fastEffects())
+        MaterialTheme.motionScheme.let { slideInVertically(it.fastSpatialSpec()) { height -> height } + fadeIn(it.fastEffectsSpec()) }
 
+    @Composable
     fun exit(reducedMotion: Boolean): ExitTransition = if (reducedMotion) ExitTransition.None else
-        slideOutVertically(NavigationMotion.fastSpatial()) { it } + fadeOut(NavigationMotion.fastEffects())
+        MaterialTheme.motionScheme.let { slideOutVertically(it.fastSpatialSpec()) { height -> height } + fadeOut(it.fastEffectsSpec()) }
 }
 
 /**
@@ -131,10 +132,11 @@ internal fun AlbaMenu(
     Popup(popupPositionProvider = position, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = true)) {
         val reduce = reduceGalleryMotion()
         val transition = rememberTransition(visibility, label = "alba-menu")
-        val scale by transition.animateFloat({ if (reduce) snap() else NavigationMotion.fastSpatial() }, label = "menu-scale") {
+        val motion = MaterialTheme.motionScheme
+        val scale by transition.animateFloat({ if (reduce) snap() else motion.fastSpatialSpec() }, label = "menu-scale") {
             if (it) 1f else MENU_CLOSED_SCALE
         }
-        val alpha by transition.animateFloat({ if (reduce) snap() else NavigationMotion.fastEffects() }, label = "menu-alpha") {
+        val alpha by transition.animateFloat({ if (reduce) snap() else motion.fastEffectsSpec() }, label = "menu-alpha") {
             if (it) 1f else 0f
         }
         Surface(Modifier.padding(AlbaFloatingDefaults.MenuShadow).graphicsLayer {

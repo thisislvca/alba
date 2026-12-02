@@ -208,7 +208,7 @@ class DefaultPhotoCompanionTest {
         val photos = companion(source, protocol)
 
         photos.uploadSelected(UserSelectedPhoto("content://picker/one", "one.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val transfer = photos.observeTransfers().first().single()
         assertEquals(TransferViewState.VERIFIED, transfer.state)
@@ -233,7 +233,7 @@ class DefaultPhotoCompanionTest {
         val source = FakeOriginalSource(context)
         val photos = companion(source, protocol, clock = { time })
         val ticket = photos.uploadSelected(UserSelectedPhoto("content://picker/processing", "processing.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         val row = requireNotNull(database.transferDao().findTransfer(ticket.id.value))
         assertEquals("job", database.transferDao().findAcceptance(requireNotNull(row.activeAttemptId))?.uploadJobId)
         assertEquals(TransferViewState.CHECKING_ICLOUD, photos.observeTransfers().first().single().state)
@@ -256,7 +256,7 @@ class DefaultPhotoCompanionTest {
         }
         val photos = companion(FakeOriginalSource(context), protocol)
         val ticket = photos.uploadSelected(UserSelectedPhoto("content://picker/failed", "failed.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         photos.wake(WakeReason.PROCESS_STARTED)
         val transfer = photos.observeTransfers().first().single()
         assertEquals(TransferViewState.UNRESOLVED, transfer.state)
@@ -276,7 +276,7 @@ class DefaultPhotoCompanionTest {
         val protocol = FakeProtocol(UploadMode.ACCEPT, SOURCE_BYTES).apply { statusReadFails = true }
         val photos = companion(FakeOriginalSource(context), protocol)
         photos.uploadSelected(UserSelectedPhoto("content://picker/status-down", "status-down.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals(1, protocol.candidateReads)
         assertEquals(1, protocol.uploadStarts.get())
@@ -290,9 +290,9 @@ class DefaultPhotoCompanionTest {
         }
         val photos = companion(FakeOriginalSource(context), protocol, clock = { time })
         val ticket = photos.uploadSelected(UserSelectedPhoto("content://picker/stuck", "stuck.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         time = requireNotNull(database.transferDao().findTransfer(ticket.id.value)?.reconciliationDeadlineEpochMillis) + 1
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.UNRESOLVED, photos.observeTransfers().first().single().state)
         assertEquals(1, protocol.candidateReads)
         assertEquals(1, protocol.uploadStarts.get())
@@ -319,8 +319,8 @@ class DefaultPhotoCompanionTest {
         val photos = companion(FakeOriginalSource(context), protocol)
 
         photos.uploadSelected(UserSelectedPhoto("content://picker/lost", "lost.jpg"))
-        photos.syncNow()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val transfer = photos.observeTransfers().first().single()
         assertEquals(TransferViewState.CHECKING_ICLOUD, transfer.state)
@@ -387,7 +387,7 @@ class DefaultPhotoCompanionTest {
         val source = requireNotNull(database.transferDao().findStagedSource(transfer.stagedSourceId))
         java.io.File(context.filesDir, "upload_staging/${source.ownedFileToken}").writeBytes(byteArrayOf(1, 2, 3))
 
-        runCatching { photos.syncNow() }
+        runCatching { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals(0, protocol.uploadStarts.get())
         assertNull(database.transferDao().findWriteSlot(ACCOUNT_ID))
@@ -417,9 +417,9 @@ class DefaultPhotoCompanionTest {
         val photos = companion(FakeOriginalSource(context), protocol)
         val ticket = photos.uploadSelected(UserSelectedPhoto("content://picker/paged", "paged.jpg"))
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.CHECKING_ICLOUD, photos.observeTransfers().first().single().state)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.UNRESOLVED, photos.observeTransfers().first().single().state)
         // Uncertain uploads give their write slot back; the suppression of their bytes keeps them from being sent twice.
@@ -442,7 +442,7 @@ class DefaultPhotoCompanionTest {
         photos.acceptBackupDisclosure(second.id)
         photos.finishBackupEnrollment(second.id)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
     }
@@ -457,7 +457,7 @@ class DefaultPhotoCompanionTest {
         assertTrue(effect is BackupSetupEffect.RequestMediaPermissions)
         photos.finishBackupEnrollment(draft.id)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val transfer = photos.observeTransfers().first().single()
         assertEquals(TransferViewState.VERIFIED, transfer.state)
@@ -479,7 +479,7 @@ class DefaultPhotoCompanionTest {
         val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_JPEGS)
         photos.acceptBackupDisclosure(draft.id)
         photos.finishBackupEnrollment(draft.id)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         val proposal = photos.prepareTrash(setOf(LOCAL_MEDIA_ID))
         photos.beginTrash(proposal.id)
 
@@ -514,7 +514,7 @@ class DefaultPhotoCompanionTest {
         val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_JPEGS)
         photos.acceptBackupDisclosure(draft.id)
         photos.finishBackupEnrollment(draft.id)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(1, protocol.uploadStarts.get())
         unmetered = false
         photos.wake(WakeReason.PROCESS_STARTED)
@@ -535,7 +535,7 @@ class DefaultPhotoCompanionTest {
         val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_JPEGS)
         photos.acceptBackupDisclosure(draft.id)
         photos.finishBackupEnrollment(draft.id)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         val row = requireNotNull(database.transferDao().findTransfer(photos.observeTransfers().first().single().id.value))
         database.transferDao().markReadFailure(row.transferId, requireNotNull(row.activeAttemptId), NOW, NOW, "Check pending")
         val before = protocol.candidateReads
@@ -553,7 +553,7 @@ class DefaultPhotoCompanionTest {
         val protocol = FakeProtocol(UploadMode.THROW_BEFORE_BODY, null).apply { safeResume = true }
         val photos = companion(FakeOriginalSource(context), protocol)
         photos.uploadSelected(UserSelectedPhoto("content://picker/auth-race", "auth-race.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         protocol.beforePrepare = {
             protocol.authorized = false
             error("Session became offline")
@@ -569,7 +569,7 @@ class DefaultPhotoCompanionTest {
         val protocol = FakeProtocol(UploadMode.THROW_BEFORE_BODY, null).apply { safeResume = true }
         val photos = companion(FakeOriginalSource(context), protocol)
         photos.uploadSelected(UserSelectedPhoto("content://picker/changed", "changed.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         // The protocol's own checks fail the same way on every attempt, e.g. when the source file changed.
         protocol.beforePrepare = { error("Upload filename changed") }
         photos.wake(WakeReason.USER_TRANSFER)
@@ -588,7 +588,7 @@ class DefaultPhotoCompanionTest {
         }
         val photos = companion(FakeOriginalSource(context), FakeProtocol(UploadMode.THROW_AFTER_BODY, null), scheduler = scheduler)
         photos.uploadSelected(UserSelectedPhoto("content://picker/future", "future.jpg"))
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertTrue(times.any { it > NOW })
     }
 
@@ -599,7 +599,7 @@ class DefaultPhotoCompanionTest {
         val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_JPEGS)
         photos.acceptBackupDisclosure(draft.id)
         photos.finishBackupEnrollment(draft.id)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         photos.beginTrash(photos.prepareTrash(setOf(LOCAL_MEDIA_ID)).id)
         source.trashState = LocalTrashState(false, null)
         photos.wake(WakeReason.PROCESS_STARTED)

@@ -657,13 +657,6 @@ interface TransferDao {
         maxAutomaticBytes: Long = Long.MAX_VALUE,
     ): Int
 
-    @Query("SELECT * FROM transfers WHERE accountId = :accountId AND mediaId = :mediaId AND state NOT IN ('NEEDS_ATTENTION', 'UNSUPPORTED', 'ABANDONED') LIMIT 1")
-    suspend fun findTransferForMedia(accountId: String, mediaId: String): TransferEntity?
-
-    /** Any journal row for the phone item, including skipped and failed ones, so discovery never reports it twice. */
-    @Query("SELECT COUNT(*) FROM transfers WHERE accountId = :accountId AND mediaId = :mediaId")
-    suspend fun countTransfersForMedia(accountId: String, mediaId: String): Int
-
     /** Every journal row for the phone item, of any state. */
     @Query("SELECT * FROM transfers WHERE accountId = :accountId AND mediaId = :mediaId")
     suspend fun findTransfersForMedia(accountId: String, mediaId: String): List<TransferEntity>

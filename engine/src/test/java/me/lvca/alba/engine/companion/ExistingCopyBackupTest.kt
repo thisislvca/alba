@@ -31,7 +31,7 @@ import me.lvca.alba.engine.model.StoredMessage
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.engine.model.UploadAcceptance
-import me.lvca.alba.engine.model.WakeupScheduler
+import me.lvca.alba.engine.model.WakeReason
 import me.lvca.alba.engine.source.DeviceMediaRecord
 import me.lvca.alba.engine.source.ExactOriginalEvidence
 import me.lvca.alba.engine.source.ExactOriginalSource
@@ -49,7 +49,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.OutputStream
-import java.security.MessageDigest
 
 /** Automatic backup finds phone items already in the iCloud library by exact bytes, and uploads anything less certain. */
 @RunWith(AndroidJUnit4::class)
@@ -84,7 +83,7 @@ class ExistingCopyBackupTest {
         libraryItem("one", "IMG_0001.HEIC", bytes(1), capturedAt = CAPTURED)
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val row = photos.single()
         assertEquals(TransferViewState.VERIFIED, row.state)
@@ -98,7 +97,7 @@ class ExistingCopyBackupTest {
         assertEquals(sha256(bytes(1)), proof.sha256Hex)
         assertEquals("master-one", database.verificationDao().findRemotePair(proof.remotePairId)?.masterRecordName)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("The item is not looked up or uploaded again", 0, protocol.uploadStarts)
         assertEquals(1, protocol.downloads.size)
 
@@ -114,7 +113,7 @@ class ExistingCopyBackupTest {
         libraryItem("one", "IMG_0001.HEIC", bytes(9), capturedAt = CAPTURED)
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val row = photos.single()
         assertEquals(TransferViewState.VERIFIED, row.state)
@@ -131,7 +130,7 @@ class ExistingCopyBackupTest {
         libraryItem("two", "IMG_0001.HEIC", bytes(1), capturedAt = CAPTURED)
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -145,7 +144,7 @@ class ExistingCopyBackupTest {
         (1..3).forEach { libraryItem("n$it", "IMG_0001.HEIC", bytes(1), capturedAt = CAPTURED) }
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(1, protocol.uploadStarts)
         assertTrue(protocol.downloads.isEmpty())
@@ -159,7 +158,7 @@ class ExistingCopyBackupTest {
         protocol.recentlyDeleted += "asset-one"
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -174,7 +173,7 @@ class ExistingCopyBackupTest {
         libraryItem("one", "IMG_0001.HEIC", bytes(1) + ByteArray(4096), capturedAt = CAPTURED, listedSize = bytes(1).size.toLong())
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -186,7 +185,7 @@ class ExistingCopyBackupTest {
         phoneItem(1, "IMG_0001.HEIC")
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val waiting = photos.single()
         assertEquals(TransferViewState.WAITING, waiting.state)
@@ -197,7 +196,7 @@ class ExistingCopyBackupTest {
         syncedCatalog()
         libraryItem("one", "IMG_0001.HEIC", bytes(1), capturedAt = CAPTURED)
         clock += ExistingCopyCheck.LIBRARY_RETRY_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertTrue(photos.single().alreadyInICloud)
         assertEquals(0, protocol.uploadStarts)
@@ -207,11 +206,11 @@ class ExistingCopyBackupTest {
     fun aLibraryStillUnreadADayAfterBackupWasTurnedOnNoLongerHoldsItBack() = runBlocking {
         phoneItem(1, "IMG_0001.HEIC")
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(0, protocol.uploadStarts)
 
         clock += ExistingCopyCheck.FIRST_SYNC_WAIT_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.VERIFIED, photos.single().state)
         assertEquals(1, protocol.uploadStarts)
@@ -224,7 +223,7 @@ class ExistingCopyBackupTest {
         libraryItem("one", "IMG_0001.HEIC", bytes(1), capturedAt = CAPTURED)
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertTrue(photos.single().alreadyInICloud)
         assertTrue(refreshRequests > 0)
@@ -238,7 +237,7 @@ class ExistingCopyBackupTest {
         catalogAccount = "someone-else"
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -253,12 +252,12 @@ class ExistingCopyBackupTest {
         protocol.failDownloads = true
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(StoredMessage.CHECKING_ICLOUD_LIBRARY_FIRST.code, photos.single().message)
         assertEquals(0, protocol.uploadStarts)
 
         clock += ExistingCopyCheck.CHECK_FAILURE_WINDOW_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -271,7 +270,7 @@ class ExistingCopyBackupTest {
         libraryItem("one", "IMG_0001.HEIC", bytes(1), capturedAt = CAPTURED)
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(
             listOf(DisplayLink(cloudId = "icloud:$NAMESPACE:asset-one", deviceId = phone.id, accountId = ACCOUNT)),
@@ -285,7 +284,7 @@ class ExistingCopyBackupTest {
         syncedCatalog()
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferViewState.VERIFIED, photos.single().state)
         assertEquals(1, protocol.uploadStarts)
         assertTrue(database.catalogDao().observeDisplayLinks().first().isEmpty())
@@ -314,7 +313,7 @@ class ExistingCopyBackupTest {
         protocol.wrapWriteErrors = true
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals("Decided once, then uploaded, not retried as a failed read", 1, protocol.uploadStarts)
@@ -330,7 +329,7 @@ class ExistingCopyBackupTest {
         protocol.truncatedTo["asset-one"] = bytes(1).size - 1
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -344,7 +343,7 @@ class ExistingCopyBackupTest {
         protocol.identityChanges += "asset-one"
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -358,7 +357,7 @@ class ExistingCopyBackupTest {
         protocol.expunged += "asset-one"
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertFalse(photos.single().alreadyInICloud)
         assertEquals(1, protocol.uploadStarts)
@@ -374,7 +373,7 @@ class ExistingCopyBackupTest {
         protocol.onStream = { leasedUntil = transferRow().leaseExpiresAtEpochMillis }
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(NOW + ExistingCopyCheck.COMPARE_LEASE_MILLIS, leasedUntil)
         assertTrue(photos.single().alreadyInICloud)
@@ -388,7 +387,7 @@ class ExistingCopyBackupTest {
         protocol.onStream = { database.openHelper.writableDatabase.execSQL("UPDATE transfers SET leaseToken = 'another-pass'") }
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val row = transferRow()
         assertEquals(TransferState.READY, row.state)
@@ -402,21 +401,21 @@ class ExistingCopyBackupTest {
     fun theFailureWindowRunsFromTheFirstFailedReadNotFromWhenTheItemWasQueued() = runBlocking {
         phoneItem(1, "IMG_0001.HEIC")
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("Queued while the library is unread", StoredMessage.CHECKING_ICLOUD_LIBRARY_FIRST.code, photos.single().message)
 
         clock += 2 * ExistingCopyCheck.CHECK_FAILURE_WINDOW_MILLIS
         syncedCatalog(refreshedAt = clock)
         libraryItem("one", "IMG_0001.HEIC", bytes(1), capturedAt = CAPTURED)
         protocol.failDownloads = true
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals("One failed read of an item queued long ago does not settle it", 0, protocol.uploadStarts)
         assertEquals(clock, transferRow().existingCopyFirstFailureAtEpochMillis)
 
         protocol.failDownloads = false
         clock += ExistingCopyCheck.CHECK_RETRY_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertTrue(photos.single().alreadyInICloud)
         assertEquals(0, protocol.uploadStarts)
@@ -454,7 +453,7 @@ class ExistingCopyBackupTest {
         originals = source,
         staging = staging,
         protocol = protocol,
-        scheduler = NoOpScheduler,
+        scheduler = NoWakeups,
         automaticBackupPolicy = policy,
         now = { clock },
         elapsedRealtime = { clock },
@@ -643,11 +642,6 @@ class ExistingCopyBackupTest {
         }
     }
 
-    private object NoOpScheduler : WakeupScheduler {
-        override suspend fun scheduleSoon() = Unit
-        override suspend fun setAutomaticBackupEnabled(enabled: Boolean) = Unit
-    }
-
     private companion object {
         const val NOW = 1_800_000_000_000L
         const val CAPTURED = 1_700_000_000_000L
@@ -657,8 +651,5 @@ class ExistingCopyBackupTest {
         val BINDING = AccountBinding(ACCOUNT, 1, 1)
 
         fun bytes(id: Long) = byteArrayOf(-1, -40, -1, 1, 2, 3, id.toByte())
-
-        fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString(separator = "") { "%02x".format(it) }
     }
 }

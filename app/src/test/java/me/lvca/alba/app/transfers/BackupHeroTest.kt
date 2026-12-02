@@ -200,7 +200,7 @@ class BackupHeroTest {
         compose.onNodeWithTag("backup-failure-group-format-not-supported").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(context.resources.getQuantityString(R.plurals.backup_failure_count, 2, 2)).assertIsDisplayed()
         // The hero names the groups; their items are listed on the Backup page.
-        compose.onNodeWithTag("backup-failure-detail-a").assertDoesNotExist()
+        compose.onNodeWithTag("backup-failure-detail-a", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("backup-failure-action-format-not-supported").performScrollTo()
             .assertTextEquals(context.getString(R.string.backup_fix_try_again)).performClick()
         compose.runOnIdle { assertEquals(1, retriedAll) }
