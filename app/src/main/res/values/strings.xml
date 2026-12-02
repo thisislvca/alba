@@ -18,9 +18,7 @@
     <string name="apply">Apply</string>
     <string name="available_offline">Available offline</string>
     <string name="back_to_gallery">Back to gallery</string>
-    <string name="back_to_library">Back to library</string>
     <string name="back_up_new_photos">Back up your photos?</string>
-    <string name="backup_on_for">On for %1$s. Each photo and video is uploaded once, then checked in iCloud.</string>
     <string name="backups">Backups</string>
     <string name="batch_done">%1$s · %2$,d of %3$,d done</string>
     <string name="batch_item_progress">%1$s · %2$s</string>
@@ -54,8 +52,6 @@
     <string name="collection">Collection</string>
     <string name="collections">Collections</string>
     <string name="completed">Completed</string>
-    <string name="connect_to_icloud">Connect to iCloud</string>
-    <string name="connect_your_personal_library">Connect your Personal Library</string>
     <string name="connecting_as">Connecting directly to Apple as %1$s.</string>
     <string name="connection">Connection</string>
     <string name="contacting_apple">Contacting Apple…</string>
@@ -65,11 +61,8 @@
     <string name="delete_album">Delete album</string>
     <string name="delete_album_title">Delete album?</string>
     <string name="delete_album_body">Delete %1$s? Its photos will stay in your iCloud library.</string>
-    <string name="demo_icloud_library">Demo iCloud library</string>
-    <string name="demo_library">Demo library</string>
     <string name="no_apple_account_connected">No Apple account connected</string>
     <string name="details">Details</string>
-    <string name="dismiss_phone_photo_suggestion">Dismiss phone photo suggestion</string>
     <string name="documents">Documents</string>
     <string name="downloading_original">Downloading original</string>
     <string name="email_placeholder">name@example.com</string>
@@ -84,11 +77,9 @@
     <string name="hide_item_progress">Hide item progress</string>
     <string name="icloud">iCloud</string>
     <string name="icloud_account">iCloud account</string>
-    <string name="icloud_photos">iCloud Photos</string>
     <string name="icloud_storage">iCloud storage</string>
     <string name="cloud_storage">Cloud storage</string>
     <string name="backup_title">Backup</string>
-    <string name="icloud_storage_demo_example">iCloud storage · example</string>
     <string name="batch_in_progress">In progress</string>
     <string name="include_photos_from_this_phone">Include photos from this phone</string>
     <string name="invalid_credentials">Check your Apple Account and password, then try again.</string>
@@ -110,7 +101,6 @@
     <string name="media_description">%1$s, %2$s</string>
     <string name="media_types">Media types</string>
     <string name="medium">Medium</string>
-    <string name="alba_can_read_your_personal_library_and_upload_jpeg_originals_directly_from_this_phon">Alba shows your Personal Library and uploads photos and videos from this phone straight to iCloud. Each upload is checked in iCloud before it counts as backed up.</string>
     <string name="alba_rechecks_the_current_phone_and_icloud_bytes_first_android_then_asks_you_to_confi">Alba checks each item against iCloud once more, then Android asks you to confirm.</string>
     <string name="message_a_previous_upload_of_these_bytes_is_unresolved_and_will_not_be_repeated">An earlier upload of this file may have reached iCloud, so Alba won’t send it again.</string>
     <string name="message_a_system_trash_request_may_still_execute_finish_the_android_dialog_or_restart_your_device_and_r">Android may still move items to the phone trash. Finish the Android prompt, or restart your phone and reopen Alba, before you switch accounts.</string>
@@ -156,13 +146,11 @@
     <string name="message_could_not_enable_backup">Couldn’t turn on backup</string>
     <string name="message_could_not_export_this_photo">Couldn’t export this photo</string>
     <string name="message_could_not_finish_pending_photo_work">Couldn’t finish pending changes</string>
-    <string name="message_could_not_keep_this_original_offline">Couldn’t keep this original offline</string>
     <string name="message_could_not_load_this_preview">Couldn’t load this preview</string>
     <string name="message_could_not_open_the_export_destination">Couldn’t open the export location.</string>
     <string name="message_could_not_prepare_sharing">Couldn’t get ready to share</string>
     <string name="message_could_not_prepare_the_icloud_upload">Couldn’t prepare the upload</string>
     <string name="message_could_not_prepare_this_photo_for_android_trash">Couldn’t prepare this photo for the phone trash</string>
-    <string name="message_could_not_queue_this_upload">Couldn’t add this upload</string>
     <string name="message_could_not_read_the_icloud_change_cursor">Couldn’t check iCloud for changes</string>
     <string name="message_could_not_reconnect_to_icloud">Couldn’t reconnect to iCloud</string>
     <string name="message_could_not_refresh_the_library">Couldn’t refresh the library</string>
@@ -174,7 +162,6 @@
     <string name="message_could_not_sign_in_to_icloud">Couldn’t sign in to iCloud</string>
     <string name="message_could_not_stage_this_jpeg_check_file_access_and_the_upload_queue">Couldn’t prepare this photo for upload. Check photo access and try again.</string>
     <string name="message_could_not_start_backup_setup">Couldn’t start setting up backup</string>
-    <string name="message_could_not_upload_the_selected_photo">Couldn’t upload the selected photo</string>
     <string name="message_could_not_verify_an_icloud_candidate_yet_the_upload_will_not_be_repeated">Couldn’t confirm the upload in iCloud yet. Alba won’t upload it again.</string>
     <string name="message_could_not_verify_that_code">Couldn’t verify that code</string>
     <string name="message_exported_the_original">Exported the original.</string>
@@ -191,7 +178,6 @@
     <string name="message_upload_canceled_select_the_file_again_to_upload_it">Upload canceled. Choose the file again to upload it.</string>
     <string name="message_nothing_was_removed_from_this_phone">Nothing was removed from this phone.</string>
     <string name="message_only_photos_on_this_phone_can_be_uploaded">Only photos and videos on this phone can be uploaded</string>
-    <string name="message_original_staged_uploading_directly_to_icloud">Uploading straight to iCloud.</string>
     <string name="message_queued">Queued</string>
     <string name="message_reconnect_to_icloud_to_check_storage_saved_copies_remain_available">Reconnect to iCloud to check storage. Saved copies are still available.</string>
     <string name="message_saved_the_photo_and_motion_clip_as_two_gallery_items">Saved the photo and its video as two items in your phone gallery.</string>
@@ -271,7 +257,6 @@
     <string name="panoramas">Panoramas</string>
     <string name="password">Password</string>
     <string name="personal_icloud_library">Personal iCloud library</string>
-    <string name="photo_details_and_actions">Photo details and actions</string>
     <string name="photo_size">Photo size</string>
     <string name="photos">Photos</string>
     <string name="photos_service_has_not_been_checked">iCloud Photos not checked yet</string>
@@ -321,7 +306,6 @@
     <string name="sign_in_to_icloud">Sign in to iCloud</string>
     <string name="sign_in_to_upload">Sign in to upload</string>
     <string name="sign_out_and_use_demo_library">Sign out</string>
-    <string name="signed_in_to_icloud">Signed in to iCloud</string>
     <string name="signing_in">Signing in…</string>
     <string name="six_digit_code">Six-digit code</string>
     <string name="slo_mo">Slo-mo</string>
@@ -370,7 +354,6 @@
     <string name="checking_icloud_library_first">Checking whether it is already in iCloud</string>
     <string name="verify_and_continue">Verify and continue</string>
     <string name="videos">Videos</string>
-    <string name="viewer_position">%1$,d / %2$,d</string>
     <string name="viewer_edit">Edit</string>
     <string name="viewer_trash">Delete</string>
     <string name="viewer_add_to_album">Add to</string>
@@ -378,7 +361,6 @@
     <string name="pause_video">Pause video</string>
     <string name="mute_video">Mute video</string>
     <string name="unmute_video">Unmute video</string>
-    <string name="loop_video">Loop video</string>
     <string name="loop_video_on">Turn looping off</string>
     <string name="loop_video_off">Turn looping on</string>
     <string name="playback_speed">Playback speed</string>
@@ -425,7 +407,6 @@
     <string name="on_this_phone">On this phone</string>
     <string name="retry_photo">Couldn’t load photo · Retry</string>
     <string name="save_copy">Save copy</string>
-    <string name="edit_photo">Edit photo</string>
     <string name="crop_photo">Drag the crop corners</string>
     <string name="edit_copy_explanation">Saves an edited copy on this phone as a JPEG. The original stays as it is, on the phone and in iCloud. To add the copy to iCloud too, choose Save copy and upload to iCloud from the menu next to Save copy, or upload it later from the viewer. Live Photos are saved as a still photo.</string>
     <string name="reset">Reset</string>
@@ -575,8 +556,6 @@
     <string name="upload_processing_failed">iCloud could not process this file. The original is still on this phone. This upload will not be repeated.</string>
     <string name="upload_stage_failed">Couldn’t prepare this file for upload. Check photo access and try again.</string>
     <string name="shared_albums">Shared Albums</string>
-    <string name="shared_new">New · Info</string>
-    <string name="shared_legacy">Legacy · Info</string>
     <string name="shared_new_title">New shared album</string>
     <string name="shared_legacy_title">Legacy shared album</string>
     <string name="shared_new_body">New shared albums keep newly added photos and videos at original resolution. The owner provides iCloud storage. Depending on their role, participants can contribute or help manage the album, and the owner can invite people with a link.</string>
@@ -691,7 +670,6 @@
     <string name="shared_activity_empty">No posts yet</string>
     <string name="shared_load_more">Load earlier posts</string>
     <string name="about_title">About Alba</string>
-    <string name="about_back">Back to account</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_intro">Alba brings your iCloud photos to Android 11 and later. It is experimental software: features may break as Apple changes its services. Alba is independent of Apple.</string>
     <string name="about_source">View source on GitHub</string>
@@ -699,8 +677,6 @@
     <string name="about_diagnostics_title">Share diagnostics</string>
     <string name="about_diagnostics_unavailable">Diagnostic reporting is not configured in this build. No diagnostic data is sent.</string>
     <string name="about_diagnostics_description">Send anonymous crash and performance information to Sentry. This never includes photos, filenames, Apple Account details or credentials.</string>
-    <string name="about_missing">Not built yet</string>
-    <string name="about_checklist_note">This list shows what is missing, not settings or promised release dates.</string>
     <string name="about_missing_formats">Uploading Live Photos with their video, RAW, AVIF and animated images.</string>
     <string name="about_missing_shared_library">iCloud Shared Photo Library. Shared Albums are already available and are a different feature.</string>
     <string name="about_missing_shared_flows">Upgrading old shared albums, declining new-album invitations and joining as a guest without an Apple Account inside Alba. Use iCloud for these flows.</string>
@@ -736,24 +712,18 @@
     <string name="phone_photo_prompt_body">See photos and videos from this phone alongside your iCloud library. You choose what Alba can access.</string>
     <string name="phone_photo_prompt_action">Choose photos</string>
     <string name="profile_title">My profile</string>
-    <string name="profile_demo_description">Explore Alba with a sample library.</string>
     <string name="profile_library_section">Your library</string>
     <string name="profile_appearance_section">Appearance</string>
     <string name="phone_storage_used_section">Space used</string>
     <string name="phone_storage_limits_section">Storage limits</string>
     <string name="wallpaper_colors_title">Match wallpaper colors</string>
     <string name="wallpaper_colors_detail">Use your wallpaper’s colors instead of iCloud blue</string>
-    <string name="profile_backup_connect">Connect your account to get started</string>
     <string name="profile_backup_on">On</string>
     <string name="profile_backup_off">Off</string>
     <string name="profile_device_detail">Downloads and cache</string>
-    <string name="profile_connection_detail">Account status and network</string>
     <string name="profile_about_detail">Privacy, diagnostics and app information</string>
-    <string name="profile_plan_storage">iCloud plan &amp; storage</string>
-    <string name="profile_example_allowance">Example storage · not your account</string>
     <string name="profile_demo_storage">Connect your Apple Account to see your storage allowance and usage.</string>
     <string name="profile_manage_plan">View plan on iCloud.com</string>
-    <string name="profile_plan_note">Plan, billing and sharing details are available on iCloud.com.</string>
     <string name="profile_browser_unavailable">Open icloud.com/plan in a browser to view your plan.</string>
     <string name="close_surface">Close</string>
     <string name="profile_network">Internet</string>
@@ -793,7 +763,6 @@
     <string name="demo_backup_preview">Try backup with sample photos</string>
     <string name="demo_backup_title">Sample backup</string>
     <string name="demo_backup_disclosure">This demo simulates backup using three sample photos. Nothing is sent to Apple, no phone photos are read, and no photo permission is needed. Sample progress resets when you leave the demo or restart Alba. Real backup requires your Apple Account.</string>
-    <string name="demo_backup_running">Sample backup is on. You can turn it off at any time, then start again.</string>
     <string name="demo_backup_off">Try the waiting, upload and verification steps with sample data.</string>
     <string name="demo_backup_start">Try sample backup</string>
     <string name="demo_backup_waiting">Sample queued</string>
@@ -826,7 +795,6 @@
     <string name="shared_activity_notifications">Activity notifications</string>
     <string name="shared_activity_notifications_detail">New photos and invitations, in all shared albums</string>
     <string name="shared_notifications_off_in_android">Off in Android settings</string>
-    <string name="shared_added_to_album">Added to %1$s</string>
     <string name="album_sort_custom">Custom order</string>
     <string name="album_sort_activity">Recent activity</string>
     <string name="album_sort_recent">Most recent photo</string>
@@ -852,7 +820,6 @@
     <string name="incoming_destination_library">iCloud library</string>
     <string name="incoming_destination_shared">Shared album</string>
     <string name="incoming_choose_shared">Choose a shared album</string>
-    <string name="incoming_no_shared_albums">There are no shared albums you can add to.</string>
     <string name="incoming_album_note">To add these to one of your own albums, upload them to the library first, then use Add to album.</string>
     <string name="incoming_add_to_shared">Add to %1$s</string>
     <string name="incoming_adding_to_shared">Adding to %1$s…</string>
@@ -900,12 +867,7 @@
         <item quantity="other">View %1$,d photos in burst</item>
     </plurals>
     <string name="burst_stack">Show only the burst’s key photo</string>
-    <plurals name="burst_photo_count">
-        <item quantity="one">Burst, %1$,d photo</item>
-        <item quantity="other">Burst, %1$,d photos</item>
-    </plurals>
     <!-- Photo details -->
-    <string name="photo_caption">Caption</string>
     <string name="photo_added">Added to iCloud</string>
     <string name="photo_duration">Duration</string>
     <string name="photo_altitude">%1$s m above sea level</string>
@@ -1091,10 +1053,6 @@
     <plurals name="backup_detail_charging">
         <item quantity="one">%,d item waits for the phone to charge. Turn off “Only while charging” below to back up now.</item>
         <item quantity="other">%,d items wait for the phone to charge. Turn off “Only while charging” below to back up now.</item>
-    </plurals>
-    <plurals name="backup_failed_title">
-        <item quantity="one">%,d item can’t be backed up</item>
-        <item quantity="other">%,d items can’t be backed up</item>
     </plurals>
     <plurals name="backup_device_folders_detail">
         <item quantity="one">%,d folder besides the camera</item>

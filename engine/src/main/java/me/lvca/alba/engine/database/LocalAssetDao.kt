@@ -10,9 +10,6 @@ interface LocalAssetDao {
     @Upsert
     suspend fun upsertLocalAssets(assets: List<LocalAssetEntity>)
 
-    @Query("SELECT * FROM local_assets WHERE localAssetId = :localAssetId")
-    suspend fun findLocalAsset(localAssetId: String): LocalAssetEntity?
-
     @Query("SELECT * FROM media_store_checkpoints WHERE checkpointId = :checkpointId")
     suspend fun findMediaStoreCheckpoint(checkpointId: String): MediaStoreCheckpointEntity?
 

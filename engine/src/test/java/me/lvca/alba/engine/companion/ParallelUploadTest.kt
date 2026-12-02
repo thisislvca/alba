@@ -17,6 +17,7 @@ import me.lvca.alba.engine.database.TransferState
 import me.lvca.alba.engine.model.AutomaticBackupPolicy
 import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.TransferViewState
+import me.lvca.alba.engine.model.WakeReason
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,7 +61,7 @@ class ParallelUploadTest {
         icloud.hold = threeInFlight
         icloud.onInFlight = { if (it == MAX_UPLOADS_IN_FLIGHT) threeInFlight.complete(Unit) }
 
-        withTimeout(TIMEOUT_MILLIS) { photos.syncNow() }
+        withTimeout(TIMEOUT_MILLIS) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertEquals(MAX_UPLOADS_IN_FLIGHT, icloud.maxInFlight)
         assertEquals(3, icloud.registrations)
@@ -69,7 +70,7 @@ class ParallelUploadTest {
         assertEquals("The fourth was queued while the others uploaded", 1, rows.count { it.state == TransferViewState.WAITING })
         assertEquals("Every verified upload released its write slot", 0, database.transferDao().countWriteSlots(TestICloud.ACCOUNT))
 
-        withTimeout(TIMEOUT_MILLIS) { photos.syncNow() }
+        withTimeout(TIMEOUT_MILLIS) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertTrue(photos.observeTransfers().first().all { it.state == TransferViewState.VERIFIED })
         assertEquals(4, icloud.registrations)
@@ -85,7 +86,7 @@ class ParallelUploadTest {
         icloud.onFrozen = { if (it == 3) allFrozen.complete(Unit) }
         val dying = enrolled(companion())
         // Not a child of the test: a dead process's work is never joined.
-        launch(Job() + CoroutineExceptionHandler { _, _ -> }) { dying.syncNow() }
+        launch(Job() + CoroutineExceptionHandler { _, _ -> }) { dying.wake(WakeReason.USER_REQUESTED) }
         withTimeout(TIMEOUT_MILLIS) { allFrozen.await() }
         assertEquals(3, database.transferDao().countWriteSlots(TestICloud.ACCOUNT))
         assertEquals(3, database.transferDao().findInterruptedSending().size)
@@ -93,10 +94,10 @@ class ParallelUploadTest {
 
         // The app starts again on the same journal.
         val restarted = companion()
-        repeat(3) { withTimeout(TIMEOUT_MILLIS) { restarted.syncNow() } }
+        repeat(3) { withTimeout(TIMEOUT_MILLIS) { restarted.wake(WakeReason.USER_REQUESTED) } }
         // The upload stopped mid-bytes was never registered: it starts a fresh attempt after its backoff.
         clock += Reconciler.retryBackoffMillis(0) + 1
-        repeat(2) { withTimeout(TIMEOUT_MILLIS) { restarted.syncNow() } }
+        repeat(2) { withTimeout(TIMEOUT_MILLIS) { restarted.wake(WakeReason.USER_REQUESTED) } }
 
         val transfers = database.transferDao().observeTransfers().first()
         assertTrue(transfers.joinToString { "${it.displayName}=${it.state}" }, transfers.all { it.state == TransferState.VERIFIED })

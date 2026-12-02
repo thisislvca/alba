@@ -13,6 +13,7 @@ import me.lvca.alba.engine.database.VerificationProofEntity
 import me.lvca.alba.engine.model.RemoteRecordRef
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.engine.model.UserSelectedPhoto
+import me.lvca.alba.engine.model.WakeReason
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -51,7 +52,7 @@ class ReceiptVerificationTest {
         val original = phone.add(1)
         photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals("The receipt is enough; the original is never downloaded", 0, icloud.downloads)
@@ -93,11 +94,11 @@ class ReceiptVerificationTest {
         icloud.extraPairs += icloud.pairLike(bytes, "master:other")
         photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferState.AMBIGUOUS, transferState())
         assertEquals(0, icloud.downloads)
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(1, icloud.registrations)
     }
 
@@ -108,7 +109,7 @@ class ReceiptVerificationTest {
         icloud.lostResponses = 1
         photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferState.VERIFIED, transferState())
         assertEquals(0, icloud.downloads)
@@ -124,7 +125,7 @@ class ReceiptVerificationTest {
         val original = phone.add(1)
         photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferState.VERIFIED, transferState())
         assertEquals(1, icloud.downloads)
@@ -136,11 +137,11 @@ class ReceiptVerificationTest {
         val original = phone.add(1)
         photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("No match is not verified", TransferState.READ_FAILURE, transferState())
 
         clock += RECONCILIATION_DEADLINE_MILLIS
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals("Unmatched by the deadline goes to the existing uncertainty handling", TransferState.NOT_OBSERVED, transferState())
         assertEquals(0, proofMethods().size)

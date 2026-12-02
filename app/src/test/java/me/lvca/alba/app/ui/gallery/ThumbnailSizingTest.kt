@@ -13,11 +13,4 @@ class ThumbnailSizingTest {
         assertEquals(2_048, thumbnailSizeBucket(1_400))
         assertEquals(2_048, thumbnailSizeBucket(5_000))
     }
-
-    @Test
-    fun `sampling keeps the crop dimension large enough`() {
-        assertEquals(4, thumbnailSampleSize(width = 4_000, height = 3_000, targetSidePx = 512))
-        assertEquals(1, thumbnailSampleSize(width = 4_000, height = 700, targetSidePx = 512))
-        assertEquals(1, thumbnailSampleSize(width = 0, height = 0, targetSidePx = 512))
-    }
 }

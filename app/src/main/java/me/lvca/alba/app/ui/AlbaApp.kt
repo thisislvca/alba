@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -61,7 +61,6 @@ import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
 import me.lvca.alba.app.ui.viewer.LocalViewerBurst
 import me.lvca.alba.app.ui.viewer.MediaDetailScreen
-import me.lvca.alba.app.ui.viewer.PHOTO_TRANSITION_MILLIS
 import me.lvca.alba.app.ui.viewer.PhotoTransitionScope
 import me.lvca.alba.app.ui.viewer.ViewerBurst
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
@@ -186,6 +185,7 @@ fun AlbaApp(
         key = { it }, reduceMotion = reduceMotion, onBack = actions::closeAccount)
     var galleryBottomSpace by remember { mutableStateOf(100.dp) }
     val slide = with(LocalDensity.current) { NavigationMotion.SHARED_AXIS_DP.dp.roundToPx() }
+    val motion = MaterialTheme.motionScheme
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -200,7 +200,7 @@ fun AlbaApp(
     ) { padding ->
         accountTransition.AnimatedContent(
             transitionSpec = {
-                navigationTransform(if (targetState) NavigationDirection.FORWARD else NavigationDirection.BACK, slide,
+                navigationTransform(if (targetState) NavigationDirection.FORWARD else NavigationDirection.BACK, slide, motion,
                     gesture = accountBack.phase != BackPhase.IDLE, reduceMotion = reduceMotion)
             },
             modifier = Modifier
@@ -235,10 +235,10 @@ fun AlbaApp(
                                 // Keep the gallery opaque underneath the viewer. Fading both screens exposes
                                 // the scaffold between them and produces a pale flash.
                                 if (targetState is Destination.Media) {
-                                    fadeIn(tween(PHOTO_TRANSITION_MILLIS)).togetherWith(ExitTransition.None)
+                                    fadeIn(motion.fastEffectsSpec()).togetherWith(ExitTransition.None)
                                         .apply { targetContentZIndex = 1f }
                                 } else {
-                                    EnterTransition.None.togetherWith(fadeOut(tween(PHOTO_TRANSITION_MILLIS)))
+                                    EnterTransition.None.togetherWith(fadeOut(motion.fastEffectsSpec()))
                                         .apply { targetContentZIndex = 0f }
                                 }
                             },

@@ -6,10 +6,6 @@ plugins {
 android {
     namespace = "me.lvca.alba.engine"
 
-    defaultConfig {
-        consumerProguardFiles("consumer-rules.pro")
-    }
-
     sourceSets {
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }

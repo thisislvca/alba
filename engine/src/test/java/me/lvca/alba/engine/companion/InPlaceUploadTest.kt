@@ -11,6 +11,7 @@ import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.model.AutomaticBackupPolicy
 import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.TransferViewState
+import me.lvca.alba.engine.model.WakeReason
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -53,7 +54,7 @@ class InPlaceUploadTest {
         val item = phone.add(1)
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals("Nothing was copied into private storage", emptyList<String>(), stagingDirectory.list().orEmpty().toList())
@@ -71,13 +72,13 @@ class InPlaceUploadTest {
         phone.onOpenedInPlace = { uri, opens -> if (opens == 2) phone.edit(uri, edited) }
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals("The first version was never registered", 0, icloud.registrations)
         assertEquals("Its upload was let go as never registered", "SOURCE_CHANGED", uncertaintyReasons().single())
         assertEquals(TransferViewState.WAITING, photos.observeTransfers().first().single().state)
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
         assertEquals(1, icloud.registrations)
@@ -89,14 +90,14 @@ class InPlaceUploadTest {
     fun anOriginalEditedAfterItWasQueuedIsReadAgainBeforeItUploads() = runBlocking {
         (1L..4L).forEach { phone.add(it) }
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         // The fourth was queued while the first three uploaded; it is edited before its turn.
         val fourth = phone.items.last()
         assertEquals(TransferViewState.WAITING, photos.observeTransfers().first().single { it.displayName == fourth.fileName }.state)
         val edited = TestPhone.jpeg(id = 40, size = 9)
         phone.edit(fourth.contentUri, edited)
 
-        repeat(2) { photos.syncNow() }
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
 
         assertTrue(photos.observeTransfers().first().all { it.state == TransferViewState.VERIFIED })
         assertEquals(4, icloud.registrations)

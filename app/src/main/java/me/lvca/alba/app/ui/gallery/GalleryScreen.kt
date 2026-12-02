@@ -6,6 +6,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -141,6 +142,7 @@ internal fun GalleryScreenHost(
         }
     }
     val slide = with(LocalDensity.current) { NavigationMotion.SHARED_AXIS_DP.dp.roundToPx() }
+    val motion = MaterialTheme.motionScheme
     val photoTransition = LocalPhotoTransition.current
     transition.AnimatedContent(
         modifier = modifier,
@@ -149,7 +151,7 @@ internal fun GalleryScreenHost(
             val direction = galleryDirection(initialState, targetState, depth)
             val gesture = backState.phase != BackPhase.IDLE
             if (direction == NavigationDirection.LATERAL && !gesture && faded()) EnterTransition.None togetherWith ExitTransition.None
-            else navigationTransform(direction, slide, gesture = gesture, reduceMotion = reduceMotion)
+            else navigationTransform(direction, slide, motion, gesture = gesture, reduceMotion = reduceMotion)
         },
     ) { shown ->
         val isLibrary = shown == GalleryScreen(GalleryTab.LIBRARY)

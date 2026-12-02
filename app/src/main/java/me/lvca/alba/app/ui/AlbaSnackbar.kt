@@ -5,9 +5,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDefaults
@@ -47,14 +46,11 @@ import me.lvca.alba.app.R
 import me.lvca.alba.app.actions.MediaWork
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 
-/** Google Photos' actionable toast, read from GP 7.95 (`bt_animation_duration_toast_translation_ms`, `D/low`). */
+/**
+ * Google Photos' actionable toast, read from GP 7.95 (`D/low`). It slides in on the theme's default spatial spring and
+ * a leaving message fades out on the fast effects spring.
+ */
 internal object SnackbarSpec {
-    /** The toast slides in over 300 ms. */
-    const val SLIDE_IN_MILLIS = 300
-
-    /** Alba fades a leaving message out quickly, like GP's generic short fade (`photos_animations_fade_out_short`). */
-    const val FADE_OUT_MILLIS = 75
-
     /** Material's own durations for Alba's plain status messages. */
     const val SHORT_MILLIS = 4_000L
     const val LONG_MILLIS = 10_000L
@@ -115,7 +111,7 @@ private fun Context.screenReaderOn(): Boolean =
     (getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled == true
 
 /**
- * Alba's snackbar host. Messages slide up into place over 300 ms like Google Photos' toast and leave with a short
+ * Alba's snackbar host. Messages slide up into place like Google Photos' toast and leave with a short
  * fade; the host times them out itself so an undo message gets GP's 5 s (10 s or more with a screen reader).
  *
  * While [preparing] runs, its progress and Cancel ([onCancelPreparing]) fill the slot whenever no message is showing: a
@@ -136,14 +132,14 @@ internal fun AlbaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Mod
         data.dismiss()
     }
     val reduceMotion = reduceGalleryMotion()
+    val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = current ?: preparing,
         modifier = modifier,
         transitionSpec = {
-            val enter = if (reduceMotion) fadeIn(tween(SnackbarSpec.FADE_OUT_MILLIS))
-            else slideInVertically(tween(SnackbarSpec.SLIDE_IN_MILLIS, easing = LinearOutSlowInEasing)) { it } +
-                fadeIn(tween(SnackbarSpec.SLIDE_IN_MILLIS))
-            (enter togetherWith fadeOut(tween(SnackbarSpec.FADE_OUT_MILLIS))).using(SizeTransform(clip = true) { _, _ -> snap() })
+            val enter = if (reduceMotion) fadeIn(motion.fastEffectsSpec())
+            else slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec())
+            (enter togetherWith fadeOut(motion.fastEffectsSpec())).using(SizeTransform(clip = true) { _, _ -> snap() })
         },
         contentAlignment = Alignment.BottomCenter,
         label = "snackbar",

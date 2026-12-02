@@ -1,5 +1,6 @@
 package me.lvca.alba.engine.source
 
+import me.lvca.alba.engine.toHex
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
@@ -380,7 +381,7 @@ class MotionPhotoReader(private val fileLength: Long) : OutputStream() {
         if (length <= 0) return fail(MotionPhotoReadFailure.NO_MP4_AT_OFFSET)
         val mp4 = bytes.copyOfRange(start, start + length)
         val info = Mp4Boxes.info(mp4)?.takeIf { it.durationUs > 0 } ?: return fail(MotionPhotoReadFailure.NO_MOVIE_HEADER)
-        val sha = MessageDigest.getInstance("SHA-256").digest(mp4).joinToString("") { "%02x".format(it) }
+        val sha = MessageDigest.getInstance("SHA-256").digest(mp4).toHex()
         return MotionPhotoVideo(format, offset, mp4, sha, info, timestamp)
     }
 

@@ -2,6 +2,7 @@ package me.lvca.alba.app.ui.gallery
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import me.lvca.alba.app.ui.viewer.constrainPhotoPan
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

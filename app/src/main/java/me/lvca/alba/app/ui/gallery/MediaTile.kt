@@ -4,12 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -143,9 +140,8 @@ internal fun MediaTile(
                 if (media.origin == MediaOrigin.DEVICE) BackupBadgeOverlay(media.id)
             }
             AnimatedVisibility(selecting, Modifier.align(Alignment.TopStart).padding(GalleryFeel.SELECTION_BADGE_INSET),
-                enter = if (reducedMotion) EnterTransition.None
-                else fadeIn(tween(GalleryFeel.CHECK_FADE_IN_MILLIS, delayMillis = GalleryFeel.CHECK_FADE_IN_DELAY_MILLIS)),
-                exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(GalleryFeel.CHECK_FADE_OUT_MILLIS))) {
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
                 SelectionCircle(selected)
             }
         }
@@ -154,22 +150,24 @@ internal fun MediaTile(
 
 /**
  * A selected photo shrinks and rounds its corners, leaving the page showing around it as in Google Photos, so the
- * selection reads at a glance even without its circle. Toggling one photo is quick; entering or leaving selection mode is slower. It scales rather than
- * pads, so selecting never re-lays out the tile.
+ * selection reads at a glance even without its circle. Toggling one photo is quick (the theme's fast spatial spring);
+ * entering or leaving selection mode is slower (its default one). It scales rather than pads, so selecting never
+ * re-lays out the tile.
  */
 @Composable
 private fun Modifier.selectedInset(selected: Boolean, selecting: Boolean, reducedMotion: Boolean): Modifier {
     var wasSelecting by remember { mutableStateOf(selecting) }
     val modeChange = wasSelecting != selecting
     SideEffect { wasSelecting = selecting }
+    val motion = MaterialTheme.motionScheme
     val insetSpec: AnimationSpec<Dp> = when {
         reducedMotion -> snap()
-        modeChange -> tween(GalleryFeel.SELECTION_MODE_MILLIS, easing = FastOutSlowInEasing)
-        else -> tween(GalleryFeel.SELECT_TOGGLE_MILLIS, easing = LinearOutSlowInEasing)
+        modeChange -> motion.defaultSpatialSpec()
+        else -> motion.fastSpatialSpec()
     }
     val inset = animateDpAsState(if (selected) GalleryFeel.SELECTED_INSET else 0.dp, insetSpec, label = "selected-inset")
     val corner = animateDpAsState(if (selected) GalleryFeel.SELECTED_CORNER else TileCorner,
-        if (reducedMotion) snap() else tween(GalleryFeel.SELECT_TOGGLE_MILLIS, easing = LinearOutSlowInEasing), label = "selected-corner")
+        if (reducedMotion) snap() else motion.fastSpatialSpec(), label = "selected-corner")
     return graphicsLayer {
         val scale = if (size.width > 0f) (1f - 2f * inset.value.toPx() / size.width).coerceIn(MIN_SCALE, 1f) else 1f
         scaleX = scale; scaleY = scale
@@ -185,7 +183,7 @@ private const val MIN_SCALE = .01f
 private fun Modifier.selectedBacking(selected: Boolean, reducedMotion: Boolean): Modifier {
     val backing = MaterialTheme.colorScheme.surfaceVariant
     val alpha by animateFloatAsState(if (selected) 1f else 0f,
-        if (reducedMotion) snap() else tween(GalleryFeel.SELECT_TOGGLE_MILLIS, easing = LinearOutSlowInEasing), label = "selected-backing")
+        if (reducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "selected-backing")
     return drawBehind { if (alpha > 0f) drawRect(backing.copy(alpha = alpha)) }
 }
 

@@ -3,8 +3,6 @@ package me.lvca.alba.app.ui.account
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -49,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -152,12 +151,13 @@ internal fun SignInFlow(state: SignInFlowState, actions: SignInFlowActions) {
     val glowHeight = with(LocalDensity.current) { (WindowInsets.statusBars.getTop(this) + GlowHeight.roundToPx()).toFloat() }
     val reduceMotion = reduceGalleryMotion()
     val slide = with(LocalDensity.current) { NavigationMotion.SHARED_AXIS_DP.dp.roundToPx() }
+    val motion = MaterialTheme.motionScheme
     Box(Modifier.fillMaxSize().background(surface).drawBehind { drawDawnGlow(dawn, surface, glowHeight) }
         .testTag("sign-in-page")) {
         AnimatedContent(
             targetState = state.challenge,
             contentKey = { it != null },
-            transitionSpec = { stepTransform(forward = targetState != null, slide, reduceMotion) },
+            transitionSpec = { stepTransform(forward = targetState != null, slide, motion, reduceMotion) },
             label = "sign-in-step",
         ) { challenge ->
             if (challenge == null) CredentialsStep(state, actions) else CodeStep(challenge, state, actions)
@@ -165,12 +165,11 @@ internal fun SignInFlow(state: SignInFlowState, actions: SignInFlowActions) {
     }
 }
 
-/** Shared axis between the steps on critically damped springs, so nothing overshoots; a cross-fade with reduced motion. */
-private fun stepTransform(forward: Boolean, slidePx: Int, reduceMotion: Boolean): ContentTransform {
-    val fade = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+/** Shared axis between the steps on the theme's default springs; a cross-fade with reduced motion. */
+private fun stepTransform(forward: Boolean, slidePx: Int, motion: MotionScheme, reduceMotion: Boolean): ContentTransform {
+    val fade = motion.defaultEffectsSpec<Float>()
     if (reduceMotion) return fadeIn(fade) togetherWith fadeOut(fade)
-    val move = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow,
-        visibilityThreshold = IntOffset(1, 1))
+    val move = motion.defaultSpatialSpec<IntOffset>()
     val sign = if (forward) 1 else -1
     return (slideInHorizontally(move) { sign * slidePx } + fadeIn(fade))
         .togetherWith(slideOutHorizontally(move) { -sign * slidePx } + fadeOut(fade))
