@@ -110,9 +110,13 @@ internal fun doubleTapZoomTarget(
         (tap.x - viewport.width / 2f).coerceIn(offset.x - halfWidth, offset.x + halfWidth),
         (tap.y - viewport.height / 2f).coerceIn(offset.y - halfHeight, offset.y + halfHeight),
     )
-    val extent = photoPanExtent(viewport, image, target)
-    val next = zoomAroundOffset(offset, zoom, target, focus)
-    return target to Offset(next.x.coerceIn(-extent.x, extent.x), next.y.coerceIn(-extent.y, extent.y))
+    return target to constrainPhotoPan(zoomAroundOffset(offset, zoom, target, focus), viewport, image, target)
+}
+
+/** Clamp to the fitted image, not the letterboxed viewport, so panning cannot lose the photo. */
+internal fun constrainPhotoPan(offset: Offset, viewport: IntSize, image: IntSize, zoom: Float): Offset {
+    val extent = photoPanExtent(viewport, image, zoom)
+    return Offset(offset.x.coerceIn(-extent.x, extent.x), offset.y.coerceIn(-extent.y, extent.y))
 }
 
 /** Zoom and pan of one viewer photo. [zoom] and [offset] drive the photo's graphics layer. */
@@ -147,10 +151,7 @@ internal class PhotoZoomState {
         animation = scope.launch { block() }
     }
 
-    private fun constrain(value: Offset, atZoom: Float = zoom): Offset {
-        val extent = photoPanExtent(viewport, image, atZoom)
-        return Offset(value.x.coerceIn(-extent.x, extent.x), value.y.coerceIn(-extent.y, extent.y))
-    }
+    private fun constrain(value: Offset, atZoom: Float = zoom) = constrainPhotoPan(value, viewport, image, atZoom)
 
     private fun center() = Offset(viewport.width / 2f, viewport.height / 2f)
 

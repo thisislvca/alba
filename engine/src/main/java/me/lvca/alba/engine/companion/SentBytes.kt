@@ -1,6 +1,7 @@
 package me.lvca.alba.engine.companion
 
 import me.lvca.alba.engine.model.OneShotUploadSource
+import me.lvca.alba.engine.toHex
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -62,7 +63,7 @@ internal class SentBytesSource(
         private fun finish() {
             finished = true
             if (input.read() >= 0) throw SourceChangedException("The original is longer than when it was queued")
-            val hex = digest.digest().joinToString(separator = "") { byte -> "%02x".format(byte) }
+            val hex = digest.digest().toHex()
             if (hex != sha256Hex) throw SourceChangedException("The original's bytes changed since it was queued")
             beforeLastBytes()
             sent = SentBytes(count, hex)

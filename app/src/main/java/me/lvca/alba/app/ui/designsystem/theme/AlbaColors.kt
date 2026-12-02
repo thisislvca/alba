@@ -45,8 +45,6 @@ internal data class DawnColors(
     val coral: Color,
     val horizon: Color,
     val sun: Color,
-    /** Text and icons drawn on the sky. */
-    val onSky: Color = Color.White,
 )
 
 /** Neutral viewer surfaces that keep the media in focus: white or black canvas with soft greys around it. */

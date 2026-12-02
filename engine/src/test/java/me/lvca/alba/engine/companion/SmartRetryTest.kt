@@ -110,7 +110,7 @@ class SmartRetryTest {
         icloud.rejectStatus = 415
         val photos = enrolled()
 
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val row = photos.observeTransfers().first().single()
         assertEquals(TransferFailureReason.FORMAT_NOT_SUPPORTED, row.failureReason)
@@ -118,7 +118,7 @@ class SmartRetryTest {
         assertTrue("Nothing of it is in iCloud, so the user may still retry", row.retryable)
         assertEquals(0, database.transferDao().countWriteSlots(TestICloud.ACCOUNT))
         clock += Reconciler.RETRY_BACKOFF_CAP_MILLIS * 2
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         assertEquals("No automatic retry", 1, icloud.phases.size)
         assertEquals(0, icloud.registrations)
     }
@@ -137,8 +137,8 @@ class SmartRetryTest {
         }
         val photos = enrolled()
 
-        photos.syncNow()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
+        photos.wake(WakeReason.USER_REQUESTED)
 
         val row = photos.observeTransfers().first().single()
         assertEquals(TransferState.NEEDS_ATTENTION, database.transferDao().findTransfer(row.id.value)?.state)

@@ -47,12 +47,6 @@ import me.lvca.alba.app.ui.gallery.MediaThumbnail
 import me.lvca.alba.app.ui.gallery.mediaDuration
 import me.lvca.alba.engine.model.*
 
-@Composable
-internal fun SharedAlbumBadge(info: SharedAlbumInfo, click: () -> Unit) {
-    AssistChip(onClick = click, label = { Text(stringResource(if (info.generation == SharedAlbumGeneration.MODERN) R.string.shared_new else R.string.shared_legacy)) },
-        leadingIcon = { Icon(AlbaIcons.Info, null, Modifier.size(AlbaIconSize.inline)) }, modifier = Modifier.testTag("shared-version-badge"))
-}
-
 /**
  * What kind of shared album this is and what that means, at a glance: a chip for the generation, three facts with
  * their glyphs, your role with who shared it and how many take part, and that shared copies stay apart from your

@@ -67,29 +67,14 @@ internal fun MediaPill(
     }
 }
 
-/** A small capsule label on app chrome, such as the demo marker. [large] is for hero surfaces. */
+/** A small capsule that marks the sample library wherever the account would otherwise be named. */
 @Composable
-internal fun AlbaBadge(
-    text: String,
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    contentColor: Color = contentColorFor(color),
-    large: Boolean = false,
-) {
-    Surface(modifier, shape = CircleShape, color = color, contentColor = contentColor) {
-        Text(text, Modifier.padding(horizontal = if (large) 10.dp else 6.dp, vertical = if (large) 5.dp else 3.dp),
-            style = if (large) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall, maxLines = 1)
+internal fun DemoBadge(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(modifier, shape = CircleShape, color = color, contentColor = contentColorFor(color)) {
+        Text(stringResource(R.string.demo_badge), Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
-
-/** Marks the sample library wherever the account would otherwise be named. */
-@Composable
-internal fun DemoBadge(
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    contentColor: Color = contentColorFor(color),
-    large: Boolean = false,
-) = AlbaBadge(stringResource(R.string.demo_badge), modifier, color, contentColor, large)
 
 @AlbaPreviews
 @Composable
@@ -105,5 +90,4 @@ private fun MediaOverlaysPreview() = AlbaPreviewSurface {
         }
     }
     DemoBadge()
-    DemoBadge(large = true)
 }

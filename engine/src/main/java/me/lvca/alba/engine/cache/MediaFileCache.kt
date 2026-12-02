@@ -10,13 +10,13 @@ import kotlinx.coroutines.withContext
 import me.lvca.alba.engine.model.CacheLimit
 import me.lvca.alba.engine.model.LocalMediaCategory
 import me.lvca.alba.engine.model.LocalMediaStorage
+import me.lvca.alba.engine.sha256Hex
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -80,7 +80,7 @@ class MediaFileCache(
         variant: String,
         writer: suspend (OutputStream) -> Unit,
     ): File = withContext(Dispatchers.IO) {
-        val stem = sha256(mediaId)
+        val stem = sha256Hex(mediaId)
         require(variant.matches(VARIANT_PATTERN)) { "Invalid cache variant" }
         val directory = when (variant) {
             "preview" -> previewRoot
@@ -178,7 +178,6 @@ class MediaFileCache(
             viewerBytes = viewers.sumOf(File::length),
             originalBytes = files(originalRoot).sumOf(File::length),
             availableBytes = availableBytes(previewRoot),
-            previewCount = previews.size,
             offlineThumbnailBytes = inSet.sumOf(File::length),
             cacheBytes = (previews + viewers).filter(::isCached).sumOf(File::length),
         )
@@ -210,7 +209,7 @@ class MediaFileCache(
         // Taken in call order, before the hop, so a late older window never replaces a newer one.
         val ticket = windowTickets.incrementAndGet()
         withContext(Dispatchers.IO) {
-            val stems = mediaIds.mapTo(HashSet(mediaIds.size)) { sha256(it) }
+            val stems = mediaIds.mapTo(HashSet(mediaIds.size)) { sha256Hex(it) }
             val current = synchronized(this@MediaFileCache) {
                 (ticket > shownTicket).also { newer ->
                     if (newer) { shownTicket = ticket; shownStems = stems }
@@ -234,7 +233,7 @@ class MediaFileCache(
      * photo leaves the offline set, it is the first to go.
      */
     suspend fun markUnseen(mediaId: String, file: File) = withContext(Dispatchers.IO) {
-        val stem = sha256(mediaId)
+        val stem = sha256Hex(mediaId)
         if (stem in shownStems || pendingAccess.containsKey(file.path)) return@withContext
         file.setLastModified(NEVER_SEEN_MILLIS)
     }
@@ -290,9 +289,6 @@ class MediaFileCache(
         }
     }
 
-    /** Writes recent uses to the files' mtimes, which order the next trim and outlive the process. */
-    suspend fun flushPreviewAccess() = withContext(Dispatchers.IO) { flushAccess() }
-
     private fun flushAccess() {
         pendingAccess.keys.toList().forEach { path ->
             val used = pendingAccess[path] ?: return@forEach
@@ -323,7 +319,7 @@ class MediaFileCache(
         else -> false
     }
 
-    private fun previewName(mediaId: String) = "${sha256(mediaId)}$PREVIEW_SUFFIX"
+    private fun previewName(mediaId: String) = "${sha256Hex(mediaId)}$PREVIEW_SUFFIX"
 
     private class CachedFile(val file: File, val bytes: Long, val lastUsed: Long)
 
@@ -376,10 +372,6 @@ class MediaFileCache(
         val parent = file.parentFile ?: return null
         return file.takeIf { parent in setOf(canonicalRoot, previewRoot, originalRoot) }
     }
-
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString(separator = "") { byte -> "%02x".format(byte) }
 
     companion object {
         private val VARIANT_PATTERN = Regex("[a-z]+")
