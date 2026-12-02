@@ -13,8 +13,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.lvca.alba.app.screenshots.ScreenshotFixtures
 import me.lvca.alba.app.testing.SHORT_WAIT
+import me.lvca.alba.app.testing.motionMillis
 import me.lvca.alba.app.testing.setAlbaContent
-import me.lvca.alba.app.ui.gallery.GalleryFeel
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -82,7 +82,7 @@ class CoverShapeTest {
             val image = capture(tag)
             listOf(1, 3).all { x -> listOf(1, 3).all { y -> image[image.width * x / 4, image.height * y / 4].closeTo(photo) } }
         }
-        compose.mainClock.advanceTimeBy(GalleryFeel.TILE_FADE_IN_MILLIS.toLong())
+        compose.mainClock.advanceTimeBy(motionMillis { fastEffectsSpec() })
         compose.waitForIdle()
     }
 

@@ -3,7 +3,6 @@ package me.lvca.alba.app.ui.gallery
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,7 +134,7 @@ internal fun GalleryFastScroll(grid: LazyGridState, labels: List<GalleryScrollLa
     val thumbTop = thumbFraction * travel
     val thumbTopNow by rememberUpdatedState(thumbTop)
     val hiddenOffset by animateFloatAsState(if (active) 0f else handleWidthPx,
-        if (reducedMotion) snap() else tween(if (active) GalleryFeel.SCRUBBER_SHOW_MILLIS else GalleryFeel.SCRUBBER_HIDE_MILLIS), label = "scrubber-slide")
+        if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(), label = "scrubber-slide")
     val hiddenNow by rememberUpdatedState(hiddenOffset)
     val currentMonth = if (dragging) buckets.monthAt(dragFraction) else labels.indexOfLast { it.index <= grid.firstVisibleItemIndex }.coerceAtLeast(0)
     val label = labels.getOrElse(currentMonth) { labels.first() }
@@ -152,8 +152,8 @@ internal fun GalleryFastScroll(grid: LazyGridState, labels: List<GalleryScrollLa
         }.testTag("gallery-fast-scroll")) {
         // Year labels mark the track only while dragging, at each year's first month.
         AnimatedVisibility(dragging, Modifier.matchParentSize(),
-            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(GalleryFeel.SCRUBBER_LABEL_IN_MILLIS)),
-            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(GalleryFeel.SCRUBBER_LABEL_OUT_MILLIS))) {
+            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
             Box(Modifier.fillMaxSize()) {
                 val minGap = with(density) { 28.dp.toPx() }
                 var lastY = -minGap

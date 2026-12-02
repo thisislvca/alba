@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -113,7 +114,6 @@ import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
 import me.lvca.alba.app.ui.transfers.TransferQueueCard
 import me.lvca.alba.app.ui.transfers.failureGroups
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
-import me.lvca.alba.app.ui.viewer.galleryColorEase
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 import me.lvca.alba.engine.model.*
 import me.lvca.alba.protocol.account.ICloudAccountState
@@ -238,7 +238,8 @@ internal fun GalleryHome(
             GalleryTab.SEARCH -> searchQuery
         })
     }
-    val tabFade = remember(scope) { FadeThrough<GalleryTab>(scope) }
+    val motion = MaterialTheme.motionScheme
+    val tabFade = remember(scope, motion) { FadeThrough<GalleryTab>(scope, motion) }
     val reduceTabMotion = reduceGalleryMotion()
 
     // The navigation answers a tap at once; the screens switch once the current one has faded out. Only the navigation
@@ -356,9 +357,9 @@ internal fun GalleryHome(
         val collapseAllowed by rememberUpdatedState(collapseHeader)
         val reducedMotion = reduceGalleryMotion()
         val reducedMotionNow by rememberUpdatedState(reducedMotion)
-        val headerScroll = remember(headerState, libraryGrid, uiDensity) {
+        val headerScroll = remember(headerState, libraryGrid, uiDensity, motion) {
             GalleryHeaderScroll(headerState, HeaderScrollGate(GalleryFeel.HEADER_REVEAL_DP_PER_SECOND * uiDensity.density,
-                GalleryFeel.HEADER_HIDE_DP_PER_SECOND * uiDensity.density),
+                GalleryFeel.HEADER_HIDE_DP_PER_SECOND * uiDensity.density), motion,
                 enabled = { collapseAllowed && (headerState.heightOffset < 0f || libraryGrid.canScrollForward || libraryGrid.canScrollBackward) },
                 reducedMotion = { reducedMotionNow })
         }
@@ -371,7 +372,7 @@ internal fun GalleryHome(
             if (phonePhotos) {
                 if (galleryScrolled) MaterialTheme.colorScheme.galleryOverlay else MaterialTheme.colorScheme.surface
             } else MaterialTheme.colorScheme.background,
-            animationSpec = if (reducedMotion) snap() else tween(250, easing = galleryColorEase), label = "gallery-header-surface")
+            animationSpec = if (reducedMotion) snap() else motion.defaultEffectsSpec(), label = "gallery-header-surface")
         val sections = gallery.sections
         val monthOffsets = remember(sections, permissionPrompt, leadingItems, visibleLevel, query.date) {
             galleryMonthOffsets(sections, permissionPrompt, visibleLevel.dayHeaders, query.date, leadingItems)
@@ -951,7 +952,8 @@ private fun PhotoGrid(
     }
     val scope = rememberCoroutineScope()
     val reducedMotion = reduceGalleryMotion()
-    val pinch = remember(grid) { GridPinch(scope) }
+    val motion = MaterialTheme.motionScheme
+    val pinch = remember(grid, motion) { GridPinch(scope, motion) }
     SideEffect {
         pinch.level = level; pinch.grid = grid; pinch.reducedMotion = reducedMotion
         pinch.mediaKeys = positions.keys; pinch.indexIn = gridIndexOf; pinch.commit = onLevelChange
@@ -959,9 +961,8 @@ private fun PhotoGrid(
     val placementAnimates by rememberPlacementAnimates(level, counts.loaded, leading != null, leadingShape,
         showPermissionPrompt, counts.libraryPreparing != null)
     val checkboxEnter = if (reducedMotion) EnterTransition.None else
-        scaleIn(tween(GalleryFeel.SELECTION_MODE_MILLIS, easing = FastOutSlowInEasing)) +
-            fadeIn(tween(GalleryFeel.CHECK_FADE_IN_MILLIS, delayMillis = GalleryFeel.CHECK_FADE_IN_DELAY_MILLIS))
-    val checkboxExit = if (reducedMotion) ExitTransition.None else fadeOut(tween(GalleryFeel.CHECK_FADE_OUT_MILLIS))
+        scaleIn(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec())
+    val checkboxExit = if (reducedMotion) ExitTransition.None else fadeOut(motion.fastEffectsSpec())
 
     /** The grid's items at [shown]; [incoming] marks the next level laid out underneath during a pinch. */
     fun LazyGridScope.photoItems(shown: GridLevel, incoming: Boolean) {
@@ -1043,7 +1044,7 @@ private fun PhotoGrid(
                 val id = media.id
                 // Placement animates reflow when photos arrive or leave; the pinch morph draws level changes itself.
                 Box((if (incoming) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
-                    placementSpec = if (placementAnimates && !reducedMotion) spring(dampingRatio = 1f, stiffness = 450f) else null))
+                    placementSpec = if (placementAnimates && !reducedMotion) motion.defaultSpatialSpec() else null))
                     .then(posed(id))) {
                     MediaTile(
                         retryVersion = previewRetryVersion,

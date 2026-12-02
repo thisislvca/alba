@@ -2,10 +2,8 @@ package me.lvca.alba.app.ui.viewer
 
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.DecayAnimationSpec
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDecay
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -14,6 +12,7 @@ import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -119,9 +118,12 @@ internal fun constrainPhotoPan(offset: Offset, viewport: IntSize, image: IntSize
     return Offset(offset.x.coerceIn(-extent.x, extent.x), offset.y.coerceIn(-extent.y, extent.y))
 }
 
-/** Zoom and pan of one viewer photo. [zoom] and [offset] drive the photo's graphics layer. */
+/**
+ * Zoom and pan of one viewer photo. [zoom] and [offset] drive the photo's graphics layer; a double tap zooms on
+ * [motion]'s default spatial spring.
+ */
 @Stable
-internal class PhotoZoomState {
+internal class PhotoZoomState(private val motion: MotionScheme) {
     var zoom by mutableFloatStateOf(1f)
         private set
     var offset by mutableStateOf(Offset.Zero)
@@ -174,7 +176,9 @@ internal class PhotoZoomState {
         }
         val startZoom = zoom
         val startOffset = offset
-        animate(0f, 1f, animationSpec = tween(ViewerSpec.ZOOM_MILLIS, easing = FastOutSlowInEasing)) { t, _ ->
+        animate(0f, 1f, animationSpec = motion.defaultSpatialSpec()) { value, _ ->
+            // The spring's slight overshoot would zoom past the target, and past fit; it lands on the target instead.
+            val t = value.coerceAtMost(1f)
             zoom = lerp(startZoom, targetZoom, t)
             offset = lerp(startOffset, targetOffset, t)
         }
