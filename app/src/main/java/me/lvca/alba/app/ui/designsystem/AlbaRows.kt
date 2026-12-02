@@ -1,41 +1,44 @@
 package me.lvca.alba.app.ui.designsystem
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 
 /**
- * Alba's list row: an optional [leading] slot, a title with an optional subtitle, and an optional [trailing] slot.
- * Pass [selected] for a radio-style row inside a selectableGroup; otherwise the row is a button, or plain when
- * [onClick] is null (its trailing slot holding the action). Inside an [AlbaListGroup] it draws itself as a segment.
+ * Alba's list row, on Material's segmented list item: an optional [leading] slot, a title with an optional subtitle in
+ * Material's supporting text style, and an optional [trailing] slot. Pass [selected] for a radio-style row inside a
+ * selectableGroup; otherwise the row is a button, or plain when [onClick] is null (its trailing slot holding the
+ * action). Inside an [AlbaListGroup] it draws itself as a segment on the group's colour; elsewhere (a card, a dialog, a
+ * sheet, the viewer) its container is transparent and it keeps [shape].
  *
  * The title and leading icon take LocalContentColor, so a caller can dim a disabled row or recolour it
- * for the viewer by providing a different content colour.
+ * for the viewer by providing a different content colour. See [AlbaListDefaults.colors].
  */
 @Composable
 internal fun AlbaListRow(
@@ -43,7 +46,7 @@ internal fun AlbaListRow(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    /** Goes on the subtitle's text, so a test can find the supporting text alone. */
+    /** Goes on the subtitle's text, so a test can find the supporting text alone (in the unmerged tree: the row merges it). */
     subtitleModifier: Modifier = Modifier,
     /** Drawn under the title in place of a text subtitle, such as a status dot and one word. */
     supporting: (@Composable () -> Unit)? = null,
@@ -53,33 +56,42 @@ internal fun AlbaListRow(
     /** The box the leading content is centred in, so titles align across rows; null lets it size itself. */
     leadingSize: Dp? = 40.dp,
     trailing: (@Composable () -> Unit)? = null,
-    /** Clips the press ripple. Rows inside an [AlbaCard] keep the card's shape and stay rectangular. */
+    /** The row's shape outside a group. Rows inside an [AlbaCard] keep the card's shape and stay rectangular. */
     shape: Shape = RectangleShape,
-    contentPadding: PaddingValues = PaddingValues(horizontal = AlbaSpacing.lg, vertical = 14.dp),
-    gap: Dp = AlbaSpacing.md,
-    minHeight: Dp = 56.dp,
+    contentPadding: PaddingValues = ListItemDefaults.ContentPadding,
+    /** The space between the leading content and the text: Material's 12dp, or more. */
+    gap: Dp = AlbaListDefaults.LeadingGap,
+    /** Unspecified keeps Material's heights: 56dp for one line, 72dp for two, 88dp for three. */
+    minHeight: Dp = Dp.Unspecified,
 ) {
-    val interaction = when {
-        onClick == null -> Modifier
-        selected != null -> Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        else -> Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    }
     val grouped = LocalInAlbaListGroup.current
-    Row(modifier.albaListSegment().fillMaxWidth().clip(if (grouped) AlbaListDefaults.segmentShape else shape).then(interaction)
-        .heightIn(min = minHeight).padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-        if (leading != null) {
-            if (leadingSize == null) leading()
-            else Box(Modifier.size(leadingSize), contentAlignment = Alignment.Center) { leading() }
+    val shapes = if (grouped) AlbaListDefaults.segmentShapes() else AlbaListDefaults.plainShapes(shape)
+    val colors = AlbaListDefaults.colors(containerColor = if (grouped) albaGroupColor() else Color.Transparent)
+    val rowModifier = Modifier.fillMaxWidth().then(if (minHeight.isSpecified) Modifier.heightIn(min = minHeight) else Modifier)
+        .then(modifier)
+    val extraGap = (gap - AlbaListDefaults.LeadingGap).coerceAtLeast(0.dp)
+    val leadingContent: (@Composable () -> Unit)? = leading?.let {
+        {
+            Box(Modifier.padding(end = extraGap).then(if (leadingSize != null) Modifier.size(leadingSize) else Modifier),
+                contentAlignment = Alignment.Center) { it() }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xxs)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            subtitle?.let {
-                Text(it, subtitleModifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    val supportingContent: (@Composable () -> Unit)? = if (subtitle == null && supporting == null) null else {
+        {
+            Column(verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xxs)) {
+                subtitle?.let { Text(it, subtitleModifier) }
+                supporting?.invoke()
             }
-            supporting?.invoke()
         }
-        trailing?.invoke()
+    }
+    val headline: @Composable () -> Unit = { Text(title) }
+    when {
+        onClick == null -> SegmentedListItem(shapes, rowModifier, enabled, leadingContent, trailing, null, supportingContent,
+            colors = colors, contentPadding = contentPadding, content = headline)
+        selected != null -> SegmentedListItem(selected, onClick, shapes, rowModifier, enabled, leadingContent, trailing, null,
+            supportingContent, colors = colors, contentPadding = contentPadding, content = headline)
+        else -> SegmentedListItem(onClick, shapes, rowModifier.semantics { role = Role.Button }, enabled, leadingContent, trailing,
+            null, supportingContent, colors = colors, contentPadding = contentPadding, content = headline)
     }
 }
 
@@ -98,15 +110,25 @@ internal fun AlbaChevron(modifier: Modifier = Modifier) {
     Icon(AlbaIcons.ChevronRight, null, modifier.testTag(ALBA_CHEVRON_TAG), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** An explanatory row with an accent icon: onboarding and About use these to describe features. */
+/**
+ * An explanatory row with an accent icon: onboarding and About use these to describe features. It is Material's plain
+ * segmented list item with the title in titleMedium and the icon at the top, beside the first line.
+ */
 @Composable
 internal fun AlbaFeatureRow(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier) {
-    Row(modifier.albaListSegment().fillMaxWidth().padding(AlbaSpacing.lg), horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.lg)) {
-        Icon(icon, null, Modifier.padding(top = AlbaSpacing.xxs).size(AlbaIconSize.standard), tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    val grouped = LocalInAlbaListGroup.current
+    SegmentedListItem(
+        shapes = if (grouped) AlbaListDefaults.segmentShapes() else AlbaListDefaults.plainShapes(RectangleShape),
+        modifier = modifier.fillMaxWidth(),
+        leadingContent = {
+            Icon(icon, null, Modifier.padding(top = AlbaSpacing.xxs).size(AlbaIconSize.standard), tint = MaterialTheme.colorScheme.primary)
+        },
+        supportingContent = { Text(body, Modifier.padding(top = AlbaSpacing.xs)) },
+        verticalAlignment = Alignment.Top,
+        colors = AlbaListDefaults.colors(containerColor = if (grouped) albaGroupColor() else Color.Transparent),
+        contentPadding = PaddingValues(AlbaListDefaults.Padding),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
     }
 }
 
