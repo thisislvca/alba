@@ -242,14 +242,11 @@ private fun EditorTopBar(
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = requestClose, enabled = !saving) { Icon(AlbaIcons.Close, stringResource(R.string.cancel)) }
-        // Plain glyphs: the core icon set has no undo or redo arrows.
-        val undo = stringResource(R.string.undo_edit)
-        val redo = stringResource(R.string.redo_edit)
-        IconButton(onClick = edit::undo, enabled = !busy && edit.canUndo, modifier = Modifier.testTag("undo-edit").semantics { contentDescription = undo }) {
-            Text("↶", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.titleLarge)
+        IconButton(onClick = edit::undo, enabled = !busy && edit.canUndo, modifier = Modifier.testTag("undo-edit")) {
+            Icon(AlbaIcons.Undo, stringResource(R.string.undo_edit))
         }
-        IconButton(onClick = edit::redo, enabled = !busy && edit.canRedo, modifier = Modifier.testTag("redo-edit").semantics { contentDescription = redo }) {
-            Text("↷", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.titleLarge)
+        IconButton(onClick = edit::redo, enabled = !busy && edit.canRedo, modifier = Modifier.testTag("redo-edit")) {
+            Icon(AlbaIcons.Redo, stringResource(R.string.redo_edit))
         }
         Spacer(Modifier.weight(1f))
         Button(enabled = canSave, onClick = save, modifier = Modifier.testTag("save-edited-copy")) { Text(stringResource(R.string.save_copy)) }

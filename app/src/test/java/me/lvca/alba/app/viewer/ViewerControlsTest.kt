@@ -1,11 +1,15 @@
 package me.lvca.alba.app.viewer
 
 import android.content.Context
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -30,6 +34,7 @@ import me.lvca.alba.app.testing.setAlbaContent
 import me.lvca.alba.app.testing.testAlbaActions
 import me.lvca.alba.app.ui.ExternalUse
 import me.lvca.alba.engine.model.MediaAvailability
+import me.lvca.alba.engine.model.MediaKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -136,6 +141,19 @@ class ViewerControlsTest {
         compose.onNodeWithTag("viewer-more").performClick()
         compose.onNodeWithTag("viewer-menu-details").performClick()
         compose.onNodeWithTag("photo-details-panel").assertIsDisplayed()
+    }
+
+    @Test fun theLivePhotoControlIsASwitchWithAStableName() {
+        val live = photo.copy(kind = MediaKind.LIVE_PHOTO)
+        val state = gallery.copy(items = gallery.items.map { if (it.id == live.id) live else it }, selectedMedia = live)
+        compose.setAlbaContent(state, ScreenshotFixtures.signedIn)
+        val isSwitch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+        compose.onNodeWithTag("viewer-live").assert(isSwitch).assertIsOff().assertContentDescriptionEquals(text(R.string.live_photo))
+        compose.onNodeWithTag("viewer-live").performClick()
+        // Playing the motion turns the switch on; the name stays, so TalkBack reads the state, not a new label.
+        compose.onNodeWithTag("viewer-live").assertIsOn().assertContentDescriptionEquals(text(R.string.live_photo))
+        compose.onNodeWithTag("viewer-live").performClick()
+        compose.onNodeWithTag("viewer-live").assertIsOff()
     }
 
     @Test fun aPhotoWithNoPreviewSaysSoInTheMiddleAndOffersTryAgain() {

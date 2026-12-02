@@ -13,12 +13,14 @@ import me.lvca.alba.app.R
 import me.lvca.alba.app.testing.LONG_WAIT
 import me.lvca.alba.app.testing.OnboardingRule
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
+import me.lvca.alba.app.ui.viewer.PlaybackSpeedSheet
 import me.lvca.alba.app.ui.viewer.VideoPlayer
 import me.lvca.alba.engine.model.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 class VideoPlayerTest {
@@ -26,6 +28,24 @@ class VideoPlayerTest {
     @get:Rule(order = 1) val compose = createComposeRule()
     private val app get() = ApplicationProvider.getApplicationContext<AlbaApplication>()
     private fun text(id: Int) = app.getString(id)
+
+    @Test fun playbackSpeedIsASingleChoiceThatAppliesTheChosenSpeed() {
+        val chosen = mutableListOf<Float>()
+        compose.setContent { AlbaTheme(darkTheme = false) { PlaybackSpeedSheet(1f, select = { chosen += it }, dismiss = {}) } }
+        compose.onNodeWithTag("playback-speed-1.0").assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton))
+        compose.onNodeWithTag("playback-speed-0.25").assertIsNotSelected().assertTextEquals("0.25×")
+        compose.onNodeWithTag("playback-speed-2.0").assertTextEquals("2×")
+        compose.onNodeWithTag("playback-speed-1.5").performClick()
+        compose.runOnIdle { assertEquals(listOf(1.5f), chosen) }
+    }
+
+    @Config(qualifiers = "it")
+    @Test fun playbackSpeedsAreWrittenForTheLocale() {
+        compose.setContent { AlbaTheme(darkTheme = false) { PlaybackSpeedSheet(1f, select = {}, dismiss = {}) } }
+        compose.onNodeWithTag("playback-speed-0.25").assertTextEquals("0,25×")
+        compose.onNodeWithTag("playback-speed-1.5").assertTextEquals("1,5×")
+    }
 
     @Test fun failedVideoCanRetryInPlace() {
         val broken = java.util.concurrent.atomic.AtomicBoolean(true)

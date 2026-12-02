@@ -90,6 +90,15 @@ abstract class AppScreenshots(
         capture("gallery-selection-sharing")
     }
 
+    @Test fun gallerySelectionMore() {
+        state("gallery-selection-more")
+        val gallery = ScreenshotFixtures.gallery()
+        show(gallery.copy(selection = gallery.items.take(3).map { it.id }.toSet()))
+        compose.onNodeWithTag("selection-more").performClick()
+        compose.onNodeWithTag("selection-more-menu").assertExists()
+        capture("gallery-selection-more")
+    }
+
     @Test fun galleryOffline() {
         state("gallery-offline")
         show(session = ScreenshotFixtures.offline)
@@ -138,6 +147,15 @@ abstract class AppScreenshots(
         val gallery = ScreenshotFixtures.gallery()
         show(gallery.copy(selectedMedia = gallery.items[0]), mediaWork = MediaWork(busy = true, preparingOriginal = true))
         capture("viewer-preparing-original")
+    }
+
+    @Test fun viewerMore() {
+        state("viewer-more")
+        val gallery = ScreenshotFixtures.gallery()
+        show(gallery.copy(selectedMedia = gallery.items[0]))
+        compose.onNodeWithTag("viewer-more").performClick()
+        compose.onNodeWithTag("viewer-more-menu").assertExists()
+        capture("viewer-more")
     }
 
     @Test fun viewerDetails() {
@@ -238,8 +256,8 @@ class WideScreenshots : AppScreenshots("wide",
 
 @Config(qualifiers = STANDARD)
 class DarkScreenshots : AppScreenshots("dark", darkTheme = true,
-    states = setOf("gallery", "gallery-selection", "gallery-selection-sharing", "viewer", "filter-sheet", "profile", "sign-in", "sign-in-wrong-password",
-        "sign-in-signing-in", "sign-in-code", "sign-in-verifying"))
+    states = setOf("gallery", "gallery-selection", "gallery-selection-more", "gallery-selection-sharing", "viewer", "viewer-more",
+        "filter-sheet", "profile", "sign-in", "sign-in-wrong-password", "sign-in-signing-in", "sign-in-code", "sign-in-verifying"))
 
 /** The largest common accessibility text size short of the system maximum. */
 @Config(qualifiers = STANDARD)
