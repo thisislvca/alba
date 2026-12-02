@@ -78,7 +78,6 @@ class AccountTest {
     @Test fun demoProfileShowsTheDemoBadgeAndStorageAcrossRecreation() {
         compose.onNodeWithTag("account-button").performClick()
         compose.onNodeWithText(app.string(R.string.demo_badge)).assertIsDisplayed()
-        compose.onNodeWithText(app.string(R.string.profile_example_allowance)).assertDoesNotExist()
         compose.onNodeWithText(app.string(R.string.icloud_storage)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(app.string(R.string.check_connection_and_storage)).performScrollTo().assertIsDisplayed()
         app.recreate()

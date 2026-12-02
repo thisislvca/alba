@@ -552,17 +552,17 @@ class AppleAuthenticationService internal constructor(
     }
 
     private fun AppleHttpResponse.requireJsonObject(message: String): JsonObject = jsonObjectOrNull()
-        ?: throw malformed(message)
+        ?: malformedResponse(message)
 
     private fun AppleHttpResponse.jsonObjectOrNull(): JsonObject? = runCatching {
         json.parseToJsonElement(body).jsonObject
     }.getOrNull()
 
     private fun JsonObject.requiredString(name: String): String = text(name)
-        ?: throw malformed("Apple's authentication response is missing $name")
+        ?: malformedResponse("Apple's authentication response is missing $name")
 
     private fun JsonObject.requiredInt(name: String): Int = int(name)
-        ?: throw malformed("Apple's authentication response is missing $name")
+        ?: malformedResponse("Apple's authentication response is missing $name")
 
     /**
      * The first usable trusted number, in pyicloud's `_best_trusted_phone_number` order: `trustedPhoneNumber`, then
@@ -600,7 +600,7 @@ class AppleAuthenticationService internal constructor(
 
     private fun decodeBase64(value: String): ByteArray = runCatching {
         Base64.getDecoder().decode(value)
-    }.getOrElse { throw malformed("Apple returned invalid authentication bytes") }
+    }.getOrElse { malformedResponse("Apple returned invalid authentication bytes") }
 
     private fun invalidCredentials() = AppleProtocolException(
         AppleProtocolError.INVALID_CREDENTIALS,
@@ -631,11 +631,6 @@ class AppleAuthenticationService internal constructor(
         pendingAuth?.bridgeState?.let(trustedDeviceBridge::close)
         pendingAuth = null
     }
-
-    private fun malformed(message: String) = AppleProtocolException(
-        AppleProtocolError.MALFORMED_RESPONSE,
-        message,
-    )
 
     private data class PendingAuth(
         val appleId: String,

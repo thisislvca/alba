@@ -35,6 +35,7 @@ import me.lvca.alba.engine.source.MotionPhotoVideo
 import me.lvca.alba.engine.source.RawJpegPairs
 import me.lvca.alba.engine.source.UnsupportedUploadException
 import me.lvca.alba.engine.source.UploadMediaFormat
+import me.lvca.alba.engine.toHex
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -569,7 +570,7 @@ internal class TransferIntake(
         val coverage = (folders.sorted() + "video=${originals.hasVideoAccess()}" + "formats=$FORMAT_RULES_VERSION")
             .joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256").digest(coverage.toByteArray(Charsets.UTF_8))
-        return "$base:media:" + digest.take(COVERAGE_KEY_BYTES).joinToString("") { "%02x".format(it) }
+        return "$base:media:" + digest.copyOf(COVERAGE_KEY_BYTES).toHex()
     }
 
     private fun BackupEnrollmentEntity.baseline(): LocalDiscoveryCheckpoint? = discoveryBaselineVersion?.let { version ->

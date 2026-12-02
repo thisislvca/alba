@@ -181,9 +181,6 @@ sealed interface BackupChange {
     data object IncludeExisting : BackupChange
 }
 
-@JvmInline
-value class SyncTicket(val value: String)
-
 data class ReclaimProposal(
     val id: ReclaimProposalId,
     val eligibleMediaIds: Set<String>,
@@ -225,8 +222,6 @@ interface PhotoCompanion {
     suspend fun finishBackupEnrollment(draft: BackupDraftId, includeExisting: Boolean = false): BackupView
 
     suspend fun changeBackup(change: BackupChange): BackupView
-
-    suspend fun syncNow(): SyncTicket
 
     /** Execute manual uploads from the user-visible platform transfer runner. */
     suspend fun runUserUploads()

@@ -29,6 +29,10 @@ open class AppleProtocolException(
     cause: Throwable? = null,
 ) : Exception(message, cause)
 
+/** Apple answered, but not in a shape Alba understands. */
+internal fun malformedResponse(message: String): Nothing =
+    throw AppleProtocolException(AppleProtocolError.MALFORMED_RESPONSE, message)
+
 /**
  * Apple asked Alba to slow down: HTTP 429 or 503, or a CloudKit THROTTLED, TRY_AGAIN_LATER or ZONE_BUSY error.
  * [retryAfterMillis] is the wait Apple asked for, when it said. A library read waits and tries again.

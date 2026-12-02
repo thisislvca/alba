@@ -12,6 +12,7 @@ import me.lvca.alba.engine.database.VerificationProofEntity
 import me.lvca.alba.engine.model.AutomaticBackupPolicy
 import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.StoredMessage
+import me.lvca.alba.engine.model.WakeReason
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -51,7 +52,7 @@ class FreeUpSpaceByteCheckTest {
         val good = phone.add(1)
         val bad = phone.add(2)
         val photos = enrolled()
-        repeat(2) { photos.syncNow() }
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
         assertEquals("Both are backed up by their receipts", listOf("RECEIPT", "RECEIPT"), proofs().map { it.method })
         assertEquals("Nothing was downloaded to back them up", 0, icloud.downloads)
         listOf(good, bad).forEach { database.catalogDao().upsertItems(listOf(deviceRow(it))) }
@@ -81,7 +82,7 @@ class FreeUpSpaceByteCheckTest {
     fun anICloudReadThatFailsKeepsThePhoneCopyWithoutFlaggingIt() = runBlocking {
         val item = phone.add(1)
         val photos = enrolled()
-        photos.syncNow()
+        photos.wake(WakeReason.USER_REQUESTED)
         icloud.serveAs = { throw java.io.IOException("connection reset") }
 
         val proposal = photos.prepareTrash(setOf(item.id), allowPartial = true)

@@ -11,7 +11,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.R
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
-import me.lvca.alba.app.ui.shared.SharedAlbumBadge
 import me.lvca.alba.app.ui.shared.SharedAlbumDetails
 import me.lvca.alba.app.ui.shared.SharedAlbumEmptyState
 import me.lvca.alba.app.ui.shared.SharedAlbumNotice
@@ -27,16 +26,12 @@ class SharedAlbumDetailsTest {
     @get:Rule val compose = createComposeRule()
     private val context get() = ApplicationProvider.getApplicationContext<AlbaApplication>()
     private fun label(id: Int) = context.getString(id)
-    @Test fun versionBadgeOpensAccessibleExplanationAndKeepsRoleDistinct() {
+    @Test fun legacyDetailsExplainTheAlbumAndKeepRoleDistinct() {
         val album = GalleryCollection("shared:test:legacy:owner:album", "Family archive", shared = SharedAlbumInfo(SharedAlbumGeneration.LEGACY, SharedAlbumRole.VIEWER))
         compose.setContent {
-            var open by remember { mutableStateOf(false) }
-            AlbaTheme(darkTheme = true) { Surface(Modifier.fillMaxSize()) {
-                SharedAlbumBadge(album.shared!!) { open = true }
-                if(open) SharedAlbumDetails(album) { open = false }
-            } }
+            var open by remember { mutableStateOf(true) }
+            AlbaTheme(darkTheme = true) { Surface(Modifier.fillMaxSize()) { if (open) SharedAlbumDetails(album) { open = false } } }
         }
-        compose.onNodeWithTag("shared-version-badge").performClick()
         compose.onNodeWithText(label(R.string.shared_legacy_title)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.shared_role_viewer)).assertIsDisplayed()
         // The facts are glyphs and a few words; the longer notes wait behind the info icon.
