@@ -53,12 +53,12 @@ class PhoneCopiesTest {
         compose.onNodeWithTag("collection-live_photos").assertIsDisplayed()
         compose.onNodeWithTag("collection-live_photos").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
         compose.openGalleryMedia("fixture:icloud:0020")
-        compose.onNodeWithTag("viewer-live").assertContentDescriptionEquals("Play Live Photo").performClick()
+        compose.onNodeWithTag("viewer-live").assertContentDescriptionEquals("Live Photo").assertIsOff().performClick()
         compose.waitUntil(LONG_WAIT) {
             compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Playing")).fetchSemanticsNodes().isNotEmpty()
         }
-        // The same button now offers the still photo again.
-        compose.onNodeWithTag("viewer-live").assertContentDescriptionEquals("Show still photo").performClick()
+        // The same switch, now on, turns the motion off again.
+        compose.onNodeWithTag("viewer-live").assertContentDescriptionEquals("Live Photo").assertIsOn().performClick()
         val repository = (compose.activity.application as AlbaApplication).graph.galleryRepository
         repository.keepOriginalOffline("fixture:icloud:0020")
         val media = repository.observeGallery().first().first { it.id == "fixture:icloud:0020" }

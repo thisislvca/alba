@@ -264,7 +264,7 @@
     <string name="photos_service_is_available_for_this_account">Foto di iCloud è disponibile per questo account</string>
     <string name="photos_you_ve_marked_with_a_heart">Foto contrassegnate con un cuore</string>
     <string name="pixel_dimensions">%1$d × %2$d</string>
-    <string name="play_live_photo">Riproduci Live Photo</string>
+    <string name="live_photo">Live Photo</string>
     <string name="playing">Riproduzione</string>
     <string name="preparing_to_share">Preparazione della condivisione…</string>
     <string name="preview_cached">Anteprima salvata</string>
@@ -301,7 +301,6 @@
     <string name="show_item_progress">Mostra avanzamento</string>
     <string name="show_more_items">Mostra altri elementi</string>
     <string name="show_photos">Mostra foto</string>
-    <string name="show_still_photo">Mostra foto</string>
     <string name="sign_in_again_saved_photos_available">Accedi di nuovo · foto salvate disponibili</string>
     <string name="sign_in_expired_saved_copies_available">Accesso scaduto · copie salvate disponibili</string>
     <string name="sign_in_to_icloud">Accedi a iCloud</string>
@@ -775,6 +774,7 @@
     <string name="loop_video_on">Disattiva ripetizione</string>
     <string name="loop_video_off">Attiva ripetizione</string>
     <string name="playback_speed">Velocità di riproduzione</string>
+    <string name="playback_speed_value">%1$s×</string>
     <string name="demo_backup_preview">Prova il backup con foto di esempio</string>
     <string name="demo_backup_title">Backup di esempio</string>
     <string name="demo_backup_disclosure">Questa demo simula il backup con tre foto di esempio. Nulla viene inviato ad Apple, nessuna foto del telefono viene letta e non serve l’accesso alle foto. I progressi si azzerano quando esci dalla demo o riavvii Alba. Il backup reale richiede il tuo Account Apple.</string>

@@ -39,6 +39,7 @@ import me.lvca.alba.app.editing.AutoEnhance
 import me.lvca.alba.app.editing.ColorMatrices
 import me.lvca.alba.app.editing.LookFilter
 import me.lvca.alba.app.platform.PhotoCrop
+import me.lvca.alba.app.ui.designsystem.AlbaIcons
 
 internal val Adjustment.label: Int get() = when (this) {
     Adjustment.BRIGHTNESS -> R.string.adjust_brightness
@@ -114,10 +115,12 @@ internal fun CropPanel(edit: PhotoEditState, preview: Bitmap?, enabled: Boolean,
                 val direction = if (edge < 2) 1f else -1f
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1f))
-                    TextButton(enabled = enabled, onClick = { edit.adjustEdge(edge, -CROP_NUDGE * direction) },
-                        modifier = Modifier.semantics { contentDescription = adjustmentLabels[edge].first }) { Text("−") }
-                    TextButton(enabled = enabled, onClick = { edit.adjustEdge(edge, CROP_NUDGE * direction) },
-                        modifier = Modifier.semantics { contentDescription = adjustmentLabels[edge].second }) { Text("+") }
+                    IconButton(enabled = enabled, onClick = { edit.adjustEdge(edge, -CROP_NUDGE * direction) }) {
+                        Icon(AlbaIcons.Remove, adjustmentLabels[edge].first)
+                    }
+                    IconButton(enabled = enabled, onClick = { edit.adjustEdge(edge, CROP_NUDGE * direction) }) {
+                        Icon(AlbaIcons.Add, adjustmentLabels[edge].second)
+                    }
                 }
             }
         }
