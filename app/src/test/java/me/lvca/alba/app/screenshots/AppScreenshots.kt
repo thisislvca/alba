@@ -16,6 +16,7 @@ import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.account.SignInProblem
+import me.lvca.alba.app.actions.MediaWork
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.gallery.LibraryPreparing
 import me.lvca.alba.app.testing.openViewerDetails
@@ -60,8 +61,8 @@ abstract class AppScreenshots(
     private fun state(name: String) = assumeTrue("$variant does not capture $name", states == null || name in states)
 
     private fun show(gallery: GalleryState = ScreenshotFixtures.gallery(), session: SessionState = ScreenshotFixtures.signedIn,
-        transfers: TransferState = TransferState()) =
-        compose.setAlbaContent(gallery, session, transfers, darkTheme = darkTheme)
+        transfers: TransferState = TransferState(), mediaWork: MediaWork = MediaWork()) =
+        compose.setAlbaContent(gallery, session, transfers, darkTheme = darkTheme, mediaWork = mediaWork)
 
     private fun capture(name: String) {
         compose.waitForIdle()
@@ -79,6 +80,14 @@ abstract class AppScreenshots(
         val gallery = ScreenshotFixtures.gallery()
         show(gallery.copy(selection = gallery.items.take(3).map { it.id }.toSet()))
         capture("gallery-selection")
+    }
+
+    @Test fun gallerySelectionSharing() {
+        state("gallery-selection-sharing")
+        // Copies of the selection are being prepared for the share sheet.
+        val gallery = ScreenshotFixtures.gallery()
+        show(gallery.copy(selection = gallery.items.take(3).map { it.id }.toSet()), mediaWork = MediaWork(busy = true, sharing = true))
+        capture("gallery-selection-sharing")
     }
 
     @Test fun gallerySelectionMore() {
@@ -130,6 +139,14 @@ abstract class AppScreenshots(
         val gallery = ScreenshotFixtures.gallery()
         show(gallery.copy(selectedMedia = gallery.items[0]))
         capture("viewer")
+    }
+
+    @Test fun viewerPreparingOriginal() {
+        state("viewer-preparing-original")
+        // The original is being fetched to open in another app.
+        val gallery = ScreenshotFixtures.gallery()
+        show(gallery.copy(selectedMedia = gallery.items[0]), mediaWork = MediaWork(busy = true, preparingOriginal = true))
+        capture("viewer-preparing-original")
     }
 
     @Test fun viewerMore() {
@@ -239,8 +256,8 @@ class WideScreenshots : AppScreenshots("wide",
 
 @Config(qualifiers = STANDARD)
 class DarkScreenshots : AppScreenshots("dark", darkTheme = true,
-    states = setOf("gallery", "gallery-selection", "gallery-selection-more", "viewer", "viewer-more", "filter-sheet", "profile",
-        "sign-in", "sign-in-wrong-password", "sign-in-signing-in", "sign-in-code", "sign-in-verifying"))
+    states = setOf("gallery", "gallery-selection", "gallery-selection-more", "gallery-selection-sharing", "viewer", "viewer-more",
+        "filter-sheet", "profile", "sign-in", "sign-in-wrong-password", "sign-in-signing-in", "sign-in-code", "sign-in-verifying"))
 
 /** The largest common accessibility text size short of the system maximum. */
 @Config(qualifiers = STANDARD)

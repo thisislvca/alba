@@ -2,6 +2,7 @@ package me.lvca.alba.app.ui
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.snap
@@ -9,9 +10,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarData
@@ -28,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.liveRegion
@@ -35,6 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import me.lvca.alba.app.R
+import me.lvca.alba.app.actions.MediaWork
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 
 /**
@@ -80,15 +89,37 @@ internal fun snackbarTimeoutMillis(visuals: SnackbarVisuals, screenReaderOn: Boo
     return if (screenReaderOn && hasAction) maxOf(millis, SnackbarSpec.SCREEN_READER_ACTION_MILLIS) else millis
 }
 
+/**
+ * Copies being prepared for another app: the share sheet, or an app that opens, edits or prints the original. It shows
+ * as a snackbar with Cancel for as long as it runs, instead of a dialog that blocks the screen.
+ */
+internal enum class Preparation(@StringRes val message: Int, val tag: String) {
+    SHARE(R.string.preparing_to_share, "share-preparing"),
+    ORIGINAL(R.string.viewer_preparing_original, "original-preparing"),
+    ;
+
+    companion object {
+        fun of(work: MediaWork): Preparation? = when {
+            work.sharing -> SHARE
+            work.preparingOriginal -> ORIGINAL
+            else -> null
+        }
+    }
+}
+
 private fun Context.screenReaderOn(): Boolean =
     (getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled == true
 
 /**
  * Alba's snackbar host. Messages slide up into place like Google Photos' toast and leave with a short
  * fade; the host times them out itself so an undo message gets GP's 5 s (10 s or more with a screen reader).
+ *
+ * While [preparing] runs, its progress and Cancel ([onCancelPreparing]) fill the slot whenever no message is showing: a
+ * message takes the slot for its time, then the progress comes back, so neither waits for the other.
  */
 @Composable
-internal fun AlbaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+internal fun AlbaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier, preparing: Preparation? = null,
+    onCancelPreparing: () -> Unit = {}) {
     val current = state.currentSnackbarData
     val accessibility = LocalAccessibilityManager.current
     val context = LocalContext.current
@@ -103,7 +134,7 @@ internal fun AlbaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Mod
     val reduceMotion = reduceGalleryMotion()
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
-        targetState = current,
+        targetState = current ?: preparing,
         modifier = modifier,
         transitionSpec = {
             val enter = if (reduceMotion) fadeIn(motion.fastEffectsSpec())
@@ -112,11 +143,34 @@ internal fun AlbaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Mod
         },
         contentAlignment = Alignment.BottomCenter,
         label = "snackbar",
-    ) { data ->
-        if (data != null) Box(Modifier.semantics {
-            liveRegion = LiveRegionMode.Polite
-            dismiss { data.dismiss(); true }
-        }) { AlbaSnackbar(data) }
+    ) { shown ->
+        when (shown) {
+            is SnackbarData -> Box(Modifier.semantics {
+                liveRegion = LiveRegionMode.Polite
+                dismiss { shown.dismiss(); true }
+            }) { AlbaSnackbar(shown) }
+            // Only Cancel ends it: the work goes on until it finishes or is cancelled.
+            is Preparation -> Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                PreparingSnackbar(shown, onCancelPreparing)
+            }
+        }
+    }
+}
+
+/** Indeterminate progress with what is being prepared, and Cancel. */
+@Composable
+private fun PreparingSnackbar(preparation: Preparation, cancel: () -> Unit) {
+    Snackbar(
+        modifier = Modifier.testTag(preparation.tag).padding(12.dp),
+        action = {
+            TextButton(onClick = cancel, colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor),
+                modifier = Modifier.testTag("preparing-cancel")) { Text(stringResource(R.string.cancel)) }
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            CircularProgressIndicator(Modifier.size(20.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+            Text(stringResource(preparation.message), maxLines = SnackbarSpec.UNDO_MAX_LINES, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

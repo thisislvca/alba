@@ -84,6 +84,7 @@ internal fun testAlbaActions(
     confirmMixedTrash: (List<GalleryMedia>) -> Unit = {},
     useElsewhere: (GalleryMedia, ExternalUse) -> Unit = { _, _ -> },
     refresh: () -> Unit = {},
+    cancelShare: () -> Unit = {},
 ): AlbaActions {
     // Renamed so the overrides below cannot resolve to themselves.
     val onSharedActivity = sharedActivity; val onSharedPostDiscussion = sharedPostDiscussion; val onSharedPostPhotos = sharedPostPhotos
@@ -104,6 +105,7 @@ internal fun testAlbaActions(
     val onSignOut = signOut; val onSendCodeBySms = sendCodeBySms; val onResend = resendTwoFactor
     val onCancelTwoFactor = cancelTwoFactor; val onConfirmMixedTrash = confirmMixedTrash
     val onUseElsewhere = useElsewhere; val onIncludeExisting = includeExistingInBackup; val onRefresh = refresh
+    val onCancelShare = cancelShare
     return object : AlbaActions {
         override fun retryTransfer(transferId: TransferId) = onRetry(transferId)
         override fun retryAllTransfers() = onRetryAll()
@@ -179,7 +181,7 @@ internal fun testAlbaActions(
         override fun cancelDownloadBatch(batchId: String) = Unit
         override fun requestUpload(mediaId: String) = Unit
         override fun share(items: List<GalleryMedia>) = Unit
-        override fun cancelShare() = Unit
+        override fun cancelShare() = onCancelShare()
         override fun closeMedia() = Unit
         override suspend fun loadViewer(mediaId: String) = Unit
         override suspend fun openPlayback(mediaId: String, position: Long, length: Long): MediaRead = error("Unavailable")
