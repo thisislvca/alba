@@ -1,5 +1,9 @@
 package me.lvca.alba.app.ui.viewer
 
+import android.content.ContentResolver
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -8,15 +12,38 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 
+/**
+ * Whether the user turned animations off (Developer options or Accessibility > Remove animations, both of which set
+ * the animator duration scale to 0). It follows the setting while Alba is open, so motion stops or resumes at once.
+ */
 @Composable
 internal fun reduceGalleryMotion(): Boolean {
-    val context = LocalContext.current
-    return Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    val resolver = LocalContext.current.contentResolver
+    var reduce by remember(resolver) { mutableStateOf(resolver.animationsOff()) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduce = resolver.animationsOff()
+            }
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        reduce = resolver.animationsOff()
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return reduce
 }
+
+private fun ContentResolver.animationsOff(): Boolean =
+    Settings.Global.getFloat(this, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
 internal data class PhotoTransitionScope(
     val shared: SharedTransitionScope,

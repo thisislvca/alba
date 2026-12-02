@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -155,12 +157,16 @@ internal data class AlbaMeterSegment(val fraction: Float, val color: Color)
 
 /**
  * A thick rounded bar that fills with [segments] in order over a quiet track, for storage and progress. [description]
- * is what TalkBack reads for it, such as "180 GB of 200 GB used".
+ * is what TalkBack reads for it, such as "180 GB of 200 GB used", followed by how full the bar is.
  */
 @Composable
 internal fun AlbaMeter(segments: List<AlbaMeterSegment>, description: String, modifier: Modifier = Modifier, height: Dp = 10.dp) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    Canvas(modifier.fillMaxWidth().height(height).clip(CircleShape).semantics { contentDescription = description }) {
+    val filled = segments.sumOf { it.fraction.coerceIn(0f, 1f).toDouble() }.toFloat().coerceIn(0f, 1f)
+    Canvas(modifier.fillMaxWidth().height(height).clip(CircleShape).semantics {
+        contentDescription = description
+        progressBarRangeInfo = ProgressBarRangeInfo(filled, 0f..1f)
+    }) {
         drawRect(track)
         var start = 0f
         segments.forEach { segment ->
