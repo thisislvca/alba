@@ -415,7 +415,7 @@ jobs:
         run: bash scripts/ci_device_tests.sh --setup "${{ matrix.device }}"
       - name: Save the emulator
         if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 0
+          matrix.shard == 0
           && steps.setup-emulator.outcome == 'success' && steps.restore-emulator.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -439,6 +439,13 @@ jobs:
       - name: Run protocol-icloud-web device tests
         if: ${{ !cancelled() && matrix.libraries && steps.build-test-apks.outcome == 'success' && steps.setup-emulator.outcome == 'success' }}
         run: bash scripts/ci_device_tests.sh protocol-icloud-web "${{ matrix.device }}" "${{ matrix.title }} (protocol-icloud-web)"
+      - name: TEMPORARY diagnostics
+        if: always()
+        run: |
+          du -sh "$ANDROID_SDK_ROOT"/system-images/*/*/* ~/.android/avd ~/.android/avd/* ~/.android/avd/gradle-managed/* 2>&1 || true
+          find ~/.android -maxdepth 6 -size +10M -exec ls -lsh {} + 2>&1 || true
+          ls -la ~/.android/avd/gradle-managed/*/snapshots/* 2>&1 || true
+          for f in */build/device-test-attempts/first/*.xml; do grep -o '<testcase [^>]*' "$f" | sed -E 's/.*name="([^"]*)" classname="([^"]*)" time="([^"]*)".*/\3 \2#\1/'; done | sort -rn
       - name: Upload device test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
