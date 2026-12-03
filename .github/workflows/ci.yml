@@ -20,20 +20,83 @@ permissions:
 concurrency:
   # The event is part of the key so a nightly run and a push to main do not cancel each other. Only a pull request's
   # newer push cancels its older run; every push to main finishes its full device run, however quickly merges follow.
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # The bot's golden commits (pushed by the GitHub App, so the actor is a bot) run in a group of their own: their run
+  # reuses the results of the run still testing the commit before them (see "Plan the checks"), so it must not cancel it.
+  group: >-
+    ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'pull_request'
+    && endsWith(github.actor, '[bot]') && github.actor != 'dependabot[bot]' && '-goldens' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  android:
-    # JVM tests: plain unit tests, Robolectric UI tests and the Roborazzi screenshot goldens, plus the builds and checks.
-    name: Build, JVM tests and lint
+  plan:
+    # Decides whether this run builds and tests everything (mode full, almost every run) or only verifies the
+    # screenshots (mode reuse). Reuse is for a pull request whose head is the bot's golden commit, when the CI run of the
+    # commit before it passed "Build, JVM tests and lint" and the device tests on a tree that differs from this run's only
+    # in golden PNGs under app/src/test/screenshots, which nothing but the screenshot tests reads. That run is usually
+    # still going when the golden commit arrives (it is not cancelled, see concurrency), so this job waits for it. Any
+    # other difference, a failed or missing run, or an error means full; scripts/golden_reuse.mjs has the rules. Mode
+    # superseded: that run did not pass and the pull request has moved on, so the newer commit's run decides.
+    #
+    # Every pull request run also records the tree it tests (artifact tested-tree), which is what a later golden
+    # commit's run compares against.
+    name: Plan the checks
     if: github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Waits at most 80 minutes for the earlier run (scripts/golden_reuse.mjs WAIT_MS), then plans a full run.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
-      # true when the only problem is golden images; a same-repository pull request then gets them updated
-      # (update-screenshots). The job itself still fails, as it always has, so nothing else can hide behind this.
-      update-goldens: ${{ steps.classify.outputs.update-goldens }}
+      mode: ${{ steps.plan.outputs.mode || 'full' }}
+      reused-run: ${{ steps.plan.outputs.reused-run }}
+    steps:
+      # Depth 3 reaches the parent of the pull request head (HEAD is the merge, HEAD^2 the head).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Record the tree this run tests
+        if: github.event_name == 'pull_request'
+        run: git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/tested-tree.txt"
+      - name: Upload the tested tree
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-tree
+          path: ${{ runner.temp }}/tested-tree.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: github.event_name == 'pull_request'
+        with:
+          node-version-file: '.nvmrc'
+          package-manager-cache: false
+      - name: Look for a run to reuse
+        id: plan
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: node scripts/golden_reuse.mjs plan | tee -a "$GITHUB_STEP_SUMMARY"
+
+  android:
+    # The build, every JVM test except the screenshot tests (plain unit tests and Robolectric UI tests), and the static
+    # checks. The screenshot tests run in their own job, "Screenshot tests", so a golden update does not wait for this
+    # one. Only a successful plan to reuse an earlier run skips it; a failed plan tests everything.
+    name: Build, JVM tests and lint
+    needs: plan
+    if: >-
+      ${{ !cancelled() && github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
+      && needs.plan.outputs.mode != 'reuse' && needs.plan.outputs.mode != 'superseded' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       ALBA_SENTRY_DSN: ''
       ALBA_SENTRY_PROPERTIES: /tmp/alba-ci-no-sentry.properties
@@ -58,7 +121,73 @@ jobs:
         run: |
           cmp THIRD_PARTY_NOTICES.md app/src/main/res/raw/third_party_notices.txt
           node --test 'scripts/**/*.test.mjs'
-          bash -n scripts/*.sh
+          # bash -n checks one script per call; later arguments would be the script's arguments.
+          for script in scripts/*.sh scripts/*/*.sh; do bash -n "$script"; done
+      - name: Build
+        id: build
+        run: >-
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :engine:assembleDebugAndroidTest
+          :protocol-icloud-web:assembleDebugAndroidTest :app:assembleRelease :benchmark:assembleBenchmark
+          :benchmark:assembleProfile --no-daemon --console=plain
+      # --continue runs every module's tests even when one fails. The app's *Screenshots classes are left out
+      # (app/build.gradle.kts); "Screenshot tests" runs exactly those.
+      - name: JVM tests
+        id: tests
+        if: ${{ !cancelled() }}
+        run: >-
+          ./gradlew testDebugUnitTest -PalbaExcludeScreenshotTests=true
+          --continue --no-daemon --console=plain
+      - name: Lint and static analysis
+        id: lint
+        if: ${{ !cancelled() }}
+        run: ./gradlew lintDebug detekt ktlintCheck --no-daemon --console=plain
+      - name: Summarize JVM tests
+        if: ${{ !cancelled() }}
+        run: >-
+          find . -path '*/build/test-results/testDebugUnitTest/*' -name 'TEST-*.xml' -print0
+          | xargs -0 node scripts/device_test_summary.mjs "JVM tests" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload JVM test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jvm-test-reports
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+          retention-days: 7
+
+  screenshots:
+    # The Roborazzi screenshot tests alone, compared with the goldens at zero pixels. It needs no other job, so a golden
+    # update starts as soon as it finishes. Every run has it, one that reuses an earlier run's results included: it is
+    # what checks the new goldens.
+    name: Screenshot tests
+    if: github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      # true when the only problem is golden images; a same-repository pull request then gets them updated
+      # (update-screenshots). The job itself still fails, as it always has, so nothing else can hide behind this.
+      update-goldens: ${{ steps.classify.outputs.update-goldens }}
+    env:
+      ALBA_SENTRY_DSN: ''
+      ALBA_SENTRY_PROPERTIES: /tmp/alba-ci-no-sentry.properties
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       # Goldens are verified when they exist. Without any (the first run after adding screenshot tests), this run
       # records them for review and fails until they are committed.
       - name: Choose the screenshot mode
@@ -69,40 +198,25 @@ jobs:
           else
             echo "mode=record" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build
-        id: build
-        run: >-
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :engine:assembleDebugAndroidTest
-          :protocol-icloud-web:assembleDebugAndroidTest :app:assembleRelease :benchmark:assembleBenchmark
-          :benchmark:assembleProfile --no-daemon --console=plain
-      # --continue runs every module's tests even when one fails, so "only screenshots failed" is judged on all of them.
-      - name: JVM tests
+      - name: Screenshot tests
         id: tests
-        if: ${{ !cancelled() }}
         run: >-
-          ./gradlew testDebugUnitTest -Proborazzi.test.${{ steps.screenshots.outputs.mode }}=true
-          --continue --no-daemon --console=plain
-      - name: Lint and static analysis
-        id: lint
-        if: ${{ !cancelled() }}
-        run: ./gradlew lintDebug detekt ktlintCheck --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest --tests '*Screenshots'
+          -Proborazzi.test.${{ steps.screenshots.outputs.mode }}=true --no-daemon --console=plain
       # From the JUnit XML and Roborazzi's results summary, not the logs: true only when every failed test is a
-      # screenshot difference (changed, or new without a golden), or when goldens are left over from removed tests, and
-      # the build and the static checks passed.
+      # screenshot difference (changed, or new without a golden), or when goldens are left over from removed tests.
       - name: Classify the failures
         id: classify
         if: ${{ !cancelled() }}
         env:
-          BUILD_OUTCOME: ${{ steps.build.outcome }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
-          LINT_OUTCOME: ${{ steps.lint.outcome }}
           MODE: ${{ steps.screenshots.outputs.mode }}
         run: node scripts/screenshot_changes.mjs classify | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Summarize JVM tests
+      - name: Summarize screenshot tests
         if: ${{ !cancelled() }}
         run: >-
-          find . -path '*/build/test-results/testDebugUnitTest/*' -name 'TEST-*.xml' -print0
-          | xargs -0 node scripts/device_test_summary.mjs "JVM tests" >> "$GITHUB_STEP_SUMMARY"
+          find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' -print0
+          | xargs -0 node scripts/device_test_summary.mjs "Screenshot tests" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -114,14 +228,14 @@ jobs:
             app/src/test/screenshots/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Upload JVM test reports
+      - name: Upload screenshot test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jvm-test-reports
+          name: screenshot-test-reports
           path: |
-            **/build/reports/tests/
-            **/build/test-results/
+            app/build/reports/tests/
+            app/build/test-results/
           retention-days: 7
       - name: Require committed screenshot goldens
         if: ${{ steps.screenshots.outputs.mode == 'record' }}
@@ -131,18 +245,21 @@ jobs:
           exit 1
 
   update-screenshots:
-    # The usual way goldens change. When a pull request from a branch of this repository fails only because screenshots
-    # differ (see "Classify the failures" above), this job records every golden on Linux, commits the changed images to
-    # the PR branch as the repository's GitHub App, and comments on the PR which screens changed. The push starts a new
-    # run, which cancels this one (PR concurrency) and is the one that counts. A reviewer accepts the images by merging,
-    # after looking at them in Files changed. Never for forks, main, pushes or the nightly: those fail as always.
+    # The usual way goldens change. When a pull request from a branch of this repository fails "Screenshot tests" only
+    # because screenshots differ (see "Classify the failures" there), this job records every golden on Linux, commits the
+    # changed images to the PR branch as the repository's GitHub App, and comments on the PR which screens changed. It
+    # does not wait for the build, the other JVM tests, lint or the device tests, which carry on in this run. The push
+    # starts a new run, which does not cancel this one (see concurrency) and is the one that counts: when this run passes
+    # the rest and the push changed only goldens, the new run reuses this run's results (plan) and verifies the
+    # screenshots. A reviewer accepts the images by merging, after looking at them in Files changed. Never for forks,
+    # main, pushes or the nightly: those fail as always.
     #
     # The commit is pushed with a token from the App (secrets ALBA_BOT_APP_ID and ALBA_BOT_PRIVATE_KEY): a GITHUB_TOKEN
     # push would start no workflows. GITHUB_TOKEN only comments, which is why this job alone has pull-requests: write.
     name: Update screenshot goldens
-    needs: android
+    needs: screenshots
     if: >-
-      ${{ !cancelled() && needs.android.outputs.update-goldens == 'true' && github.event_name == 'pull_request'
+      ${{ !cancelled() && needs.screenshots.outputs.update-goldens == 'true' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -156,7 +273,7 @@ jobs:
       ALBA_SENTRY_PROPERTIES: /tmp/alba-ci-no-sentry.properties
     steps:
       # Needs the scripts, so it comes after the checkout below; the secrets check still runs before the long recording.
-      # The merge of the PR into its base is what the JVM job verified. No credentials stay in the checkout.
+      # The merge of the PR into its base is what "Screenshot tests" verified. No credentials stay in the checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -202,7 +319,6 @@ jobs:
           private-key: ${{ secrets.ALBA_BOT_PRIVATE_KEY }}
           branch: ${{ github.event.pull_request.head.ref }}
           pr-number: ${{ github.event.pull_request.number }}
-      # Only reached if the push did not start a new run that cancelled this one.
       - name: Report the failure on the pull request
         if: ${{ failure() }}
         env:
@@ -280,8 +396,14 @@ jobs:
     # level. The nightly schedule runs the @Smoke tests on the minimum SDK and a compact phone (main's pushes already
     # cover the Pixel 9); manual runs do all three. Dropping devices from the matrix, rather than skipping a job, keeps
     # the result "Android checks" requires meaningful.
+    #
+    # Only a successful plan to reuse an earlier run skips this job; a failed plan tests everything. The pull request
+    # device job's title is in scripts/golden_reuse.mjs REQUIRED_JOBS: change both together.
     name: ${{ matrix.title }}
-    if: github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
+    needs: plan
+    if: >-
+      ${{ !cancelled() && github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
+      && needs.plan.outputs.mode != 'reuse' && needs.plan.outputs.mode != 'superseded' }}
     runs-on: ubuntu-24.04
     # The test orchestrator starts a fresh instrumentation for each test, which adds a few seconds per test.
     timeout-minutes: 75
@@ -349,24 +471,39 @@ jobs:
   checks:
     name: Android checks
     if: always() && github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
-    needs: [android, update-screenshots, instrumentation]
+    needs: [plan, android, screenshots, update-screenshots, instrumentation]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      # instrumentation is a matrix; its result is success only if every device that ran passed.
+      # Every job must pass: the build, JVM tests and lint, the screenshot tests and the instrumentation matrix (its
+      # result is success only if every device that ran passed).
       #
-      # A pull request whose goldens were just pushed is the exception: its commit is superseded by the pushed one,
-      # whose own run decides. This run is normally cancelled by that run (concurrency); if it is not, it does not report
-      # the old commit's screenshot failure, or its device tests, which the new run repeats, as the result.
+      # Two exceptions. A pull request whose goldens were just pushed: its commit is superseded by the pushed one, whose
+      # own run decides, so this run does not report the old commit's screenshot failure as the result. And a run that
+      # reuses an earlier run's results (plan mode reuse): it ran only the screenshot tests, which must pass, and the
+      # earlier run passed the rest on the same files but for the goldens.
       - name: Require all checks
         env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          REUSED_RUN: ${{ needs.plan.outputs.reused-run }}
           BUILD_RESULT: ${{ needs.android.result }}
+          SCREENSHOTS_RESULT: ${{ needs.screenshots.result }}
           DEVICE_RESULT: ${{ needs.instrumentation.result }}
           UPDATE_RESULT: ${{ needs.update-screenshots.result }}
           PUSHED: ${{ needs.update-screenshots.outputs.pushed }}
         run: |
           if [ "$UPDATE_RESULT" = success ] && [ "$PUSHED" = true ]; then
             echo "Screenshots updated: the commit pushed to this branch is checked by its own run." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$MODE" = superseded ]; then
+            echo "::error::The run this golden update relies on did not pass, and the pull request has moved on: the newer commit's run decides."
+            exit 1
+          fi
+          test "$SCREENSHOTS_RESULT" = success
+          if [ "$MODE" = reuse ] && [ "$PLAN_RESULT" = success ]; then
+            echo "Only goldens changed since $REUSED_RUN passed the build, JVM tests, lint and device tests; this run verified the screenshots." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           test "$BUILD_RESULT" = success && test "$DEVICE_RESULT" = success

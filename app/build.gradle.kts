@@ -109,6 +109,12 @@ roborazzi {
     outputDir.set(file("src/test/screenshots"))
 }
 
+// CI runs the screenshot tests (`--tests '*Screenshots'`) in a job of their own and leaves them out of its other JVM
+// tests with -PalbaExcludeScreenshotTests=true; see AGENTS.md "Screenshot goldens".
+if (providers.gradleProperty("albaExcludeScreenshotTests").orNull == "true") {
+    tasks.withType<Test>().configureEach { filter.excludeTestsMatching("*Screenshots") }
+}
+
 sentry {
     ignoredBuildTypes.set(setOf("benchmark", "profile"))
     org.set(sentryProperties.getProperty("org", "mannaworks"))

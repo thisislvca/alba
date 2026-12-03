@@ -14,17 +14,15 @@ const result = (name, type) => ({ type, golden_file_path: `/work/app/src/test/sc
 const roborazzi = name => `java.lang.AssertionError: Roborazzi: /work/app/src/test/screenshots/standard/${name}.png is changed.`;
 
 const base = {
-  modules: ['app', 'engine'],
   goldens: ['standard/gallery.png', 'standard/viewer.png'],
-  outcomes: { build: 'success', tests: 'failure', lint: 'success' },
+  tests: 'failure',
   mode: 'verify',
 };
-const engine = report('engine', pass('e.EngineTest', 'ok'));
 
 test('screenshot differences alone are a golden update', () => {
   const verdict = classify({
     ...base,
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')), pass(shot, 'viewer'), pass('a.B', 'c')), engine],
+    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')), pass(shot, 'viewer'))],
     summary: { results: [result('gallery', 'changed'), result('viewer', 'unchanged')] },
   });
   assert.equal(verdict.update, true);
@@ -34,7 +32,7 @@ test('a new screenshot without a golden is a golden update', () => {
   const message = 'java.lang.AssertionError: Roborazzi: The original file(/x/standard/viewer.png) was not found.';
   const verdict = classify({
     ...base,
-    reports: [report('app', pass(shot, 'gallery'), fail(shot, 'viewer', message)), engine],
+    reports: [report('app', pass(shot, 'gallery'), fail(shot, 'viewer', message))],
     summary: { results: [result('gallery', 'unchanged'), result('viewer', 'added')] },
   });
   assert.equal(verdict.update, true);
@@ -43,7 +41,7 @@ test('a new screenshot without a golden is a golden update', () => {
 test('another failing test blocks the update', () => {
   const verdict = classify({
     ...base,
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')), fail('a.B', 'c', 'boom')), engine],
+    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')), fail('a.B', 'c', 'boom'))],
     summary: { results: [result('gallery', 'changed')] },
   });
   assert.equal(verdict.update, false);
@@ -52,44 +50,21 @@ test('another failing test blocks the update', () => {
 test('a non-Roborazzi failure in a screenshot class blocks the update', () => {
   const verdict = classify({
     ...base,
-    reports: [report('app', fail(shot, 'gallery', 'java.lang.IllegalStateException: no activity')), engine],
+    reports: [report('app', fail(shot, 'gallery', 'java.lang.IllegalStateException: no activity'))],
     summary: { results: [result('gallery', 'unchanged')] },
   });
   assert.equal(verdict.update, false);
 });
 
-test('a failed engine test blocks the update', () => {
-  const verdict = classify({
-    ...base,
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery'))), report('engine', fail('e.E', 'x', 'boom'))],
-    summary: { results: [result('gallery', 'changed')] },
-  });
+test('a run without results (compile error) blocks the update', () => {
+  const verdict = classify({ ...base, reports: [], summary: { results: [] } });
   assert.equal(verdict.update, false);
-});
-
-test('a module without results (compile error) blocks the update', () => {
-  const verdict = classify({
-    ...base,
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')))],
-    summary: { results: [result('gallery', 'changed')] },
-  });
-  assert.equal(verdict.update, false);
-});
-
-test('a build, lint or detekt failure blocks the update', () => {
-  const input = {
-    ...base,
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery'))), engine],
-    summary: { results: [result('gallery', 'changed')] },
-  };
-  assert.equal(classify({ ...input, outcomes: { ...base.outcomes, build: 'failure' } }).update, false);
-  assert.equal(classify({ ...input, outcomes: { ...base.outcomes, lint: 'failure' } }).update, false);
 });
 
 test('a screenshot test that died before capturing blocks the update', () => {
   const verdict = classify({
     ...base,
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')), fail(shot, 'viewer', 'java.lang.OutOfMemoryError')), engine],
+    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')), fail(shot, 'viewer', 'java.lang.OutOfMemoryError'))],
     summary: { results: [result('gallery', 'changed')] },
   });
   assert.equal(verdict.update, false);
@@ -98,7 +73,7 @@ test('a screenshot test that died before capturing blocks the update', () => {
 test('a failed step without a failed test blocks the update', () => {
   const verdict = classify({
     ...base,
-    reports: [report('app', pass(shot, 'gallery')), engine],
+    reports: [report('app', pass(shot, 'gallery'))],
     summary: { results: [result('gallery', 'unchanged')] },
   });
   assert.equal(verdict.update, false);
@@ -107,8 +82,8 @@ test('a failed step without a failed test blocks the update', () => {
 test('orphaned goldens are removed when everything passes', () => {
   const input = {
     ...base,
-    outcomes: { build: 'success', tests: 'success', lint: 'success' },
-    reports: [report('app', pass(shot, 'gallery')), engine],
+    tests: 'success',
+    reports: [report('app', pass(shot, 'gallery'))],
     summary: { results: [result('gallery', 'unchanged')] },
   };
   assert.equal(classify({ ...input, goldens: ['standard/gallery.png', 'standard/old.png'] }).update, true);
@@ -119,7 +94,7 @@ test('only verify mode updates', () => {
   const verdict = classify({
     ...base,
     mode: 'record',
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery'))), engine],
+    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery')))],
     summary: { results: [result('gallery', 'changed')] },
   });
   assert.equal(verdict.update, false);
