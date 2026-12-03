@@ -1,6 +1,7 @@
 package me.lvca.alba.app.account
 
 import android.text.format.Formatter
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -71,6 +72,7 @@ class PhoneStorageTest {
         compose.onNodeWithTag("offline-photos-percent").performScrollTo().assertTextEquals("67%")
         compose.onNodeWithTag("offline-photos-progress").assertTextEquals("8,400 of 12,606 available offline")
         compose.onNodeWithTag("offline-photos-bar").assertContentDescriptionEquals("8,400 of 12,606 available offline")
+            .assertRangeInfoEquals(ProgressBarRangeInfo(8_400f / 12_606f, 0f..1f))
         compose.onNodeWithTag("offline-photos-wait", useUnmergedTree = true).assertTextEquals(text(R.string.offline_photos_waiting))
         // 1 GB holds the whole library: no suggestion.
         compose.onNodeWithTag("offline-photos-suggestion").assertDoesNotExist()
