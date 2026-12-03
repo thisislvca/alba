@@ -76,7 +76,7 @@ class SharedActivityWorker(context: Context, params: WorkerParameters) : Corouti
         accounts.restore()
         val decision = accounts.backgroundSessionDecision()
         val account = (accounts.state.value as? ICloudAccountState.SignedIn)?.takeIf { it.status == SessionStatus.VERIFIED }
-        // Only a verified account has real invitations and albums to announce; never the demo library.
+        // Only a verified account has invitations and albums to announce.
         if (decision != BackgroundSessionDecision.RUN || account == null) {
             return if (decision == BackgroundSessionDecision.RETRY) Result.retry() else Result.success()
         }

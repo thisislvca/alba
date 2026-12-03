@@ -55,10 +55,9 @@ internal val TransferFailureReason.tag: String get() = name.lowercase().replace(
 /**
  * The items that need the user, or wait on something the user can fix, grouped by why, in [TransferFailureReason] order.
  * A queued automatic item over [LARGE_ITEM_BYTES] needs Wi-Fi while the phone is on mobile data or offline; every queued
- * item waits for space while iCloud is full. The demo's sample rows have no reasons.
+ * item waits for space while iCloud is full.
  */
-internal fun failureGroups(transfers: TransferState, network: NetworkStatus?, demo: Boolean): List<FailureGroup> {
-    if (demo) return emptyList()
+internal fun failureGroups(transfers: TransferState, network: NetworkStatus?): List<FailureGroup> {
     val storageFull = transfers.backup.storageFullSinceEpochMillis != null
     val onMobileOrOffline = network != null && (!network.online || network.metered)
     return transfers.queue.mapNotNull { item ->

@@ -106,7 +106,7 @@ data class SessionState(
         }
 
     val cloudSourceLabel: String
-        get() = if (accountState != ICloudAccountState.Demo) "iCloud Personal Library" else "Demo iCloud library"
+        get() = "iCloud Personal Library"
 }
 
 /** The account, the photo companion and the library the account screen reads and resets. */
@@ -139,7 +139,7 @@ private data class AccountFlags(
 )
 
 /**
- * Sign-in, two-factor verification, sign-out, switching between the demo and iCloud, and connection checks.
+ * Sign-in, two-factor verification, sign-out and connection checks.
  * Work that belongs to the outgoing account is stopped through [AccountSwitchHooks.cancelCloudWork];
  * [AccountSwitchHooks.accountChanged] resets the rest.
  */
@@ -196,7 +196,7 @@ internal class AccountController(
             requestedPage = flags.page,
             signInProblem = flags.problem,
             webAccessOff = sync.webAccessOff,
-            // Only an iCloud library is large enough to read for a while; the demo and signed-out reads are instant.
+            // Only an iCloud library is large enough to read for a while; a signed-out read is instant.
             // A rescan of a library Alba already shows is a quiet refresh, so only a first load carries its progress.
             catalogScan = sync.catalogScan.takeIf { account is ICloudAccountState.SignedIn && it?.initialLoad == true },
             libraryPreparing = sync.libraryPreparing.takeIf { account is ICloudAccountState.SignedIn },
@@ -274,13 +274,18 @@ internal class AccountController(
         signInDraft.password = ""
     }
 
-    /** Switches to the sample library, leaving sign-in if it was open. */
-    fun startDemo() {
-        closeAccount()
-        selectLibraryMode(demo = true)
+    /** Opens sign-in once the saved account, if any, is restored. */
+    fun connectAccount() {
+        scope.launch {
+            try {
+                sync.restoreAccount()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                messages.show(error.toUserMessage(R.string.message_could_not_restore_the_saved_account_refresh_to_retry))
+            }
+            openAccount()
+        }
     }
-
-    fun connectAccount() = selectLibraryMode(demo = false)
 
     /**
      * Opens sign-in as the first screen. A recreation finds it open already, and must not restart an attempt that is
@@ -290,27 +295,9 @@ internal class AccountController(
         if (!accountOpen.value) connectAccount()
     }
 
-    private fun selectLibraryMode(demo: Boolean) {
-        scope.launch {
-            try {
-                hooks.cancelCloudWork()
-                sync.restoreAccount()
-                if (accountManager.session.value == null) {
-                    accountManager.selectDemo(demo)
-                    accountChanged()
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                messages.show(error.toUserMessage(R.string.message_could_not_restore_the_saved_account_refresh_to_retry))
-            }
-            if (!demo) openAccount()
-        }
-    }
-
-    /** Re-checks the session, storage and profile. The demo refreshes its sample library instead. */
+    /** Re-checks the session, storage and profile. */
     fun checkConnection() {
         if (accountManager.state.value == ICloudAccountState.SignedOut) return
-        if (accountManager.state.value == ICloudAccountState.Demo) sync.launchRefresh(replaceActive = false)
         if (accountInfoJob?.isActive == true || busy.value) return
         accountInfoJob = scope.launch {
             val span = diagnostics.start(DiagnosticOperation.ICLOUD_STORAGE, mapOf(DiagnosticAttribute.ACTION to "connection_check"))

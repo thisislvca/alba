@@ -29,7 +29,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.lvca.alba.app.DiagnosticsConsent
 import me.lvca.alba.app.R
-import me.lvca.alba.app.platform.demoEntry
 import me.lvca.alba.app.testing.testAlbaActions
 import me.lvca.alba.app.transfers.TransferState
 import me.lvca.alba.app.ui.account.ICloudAccountScreen
@@ -57,7 +56,6 @@ class SignInFormTest {
     private var smsRequests = 0
     private val signIns = mutableListOf<Pair<String, String>>()
     private var closes = 0
-    private var demos = 0
     private val codes = mutableListOf<String>()
     private var resends = 0
     private var codeCancels = 0
@@ -95,8 +93,7 @@ class SignInFormTest {
     }
 
     @Test fun signingInShowsProgressAndLocksTheForm() {
-        render(SessionState(accountState = ICloudAccountState.SigningIn("alex@example.com"), accountBusy = true),
-            tryDemo = demoEntry({ demos++ }, enabled = true))
+        render(SessionState(accountState = ICloudAccountState.SigningIn("alex@example.com"), accountBusy = true))
         compose.onNodeWithTag("sign-in-progress").assertIsDisplayed()
         compose.onNodeWithTag("sign-in-title").assertTextEquals(string(R.string.signing_in))
         compose.onNodeWithText(context.getString(R.string.connecting_as, "alex@example.com")).assertIsDisplayed()
@@ -104,7 +101,6 @@ class SignInFormTest {
         compose.onNodeWithTag("sign-in-apple-id").assertIsNotEnabled().assert(notEditable()).assert(hasText("alex@example.com"))
         compose.onNodeWithTag("sign-in-password").assertIsNotEnabled().assert(notEditable())
         compose.onNodeWithTag("sign-in-submit").assertIsNotEnabled()
-        compose.onNodeWithTag("sign-in-demo").assertIsNotEnabled()
         compose.onNodeWithTag("sign-in-show-password").assertIsNotEnabled()
         compose.onNodeWithTag("sign-in-forgot-password").assertIsNotEnabled()
         compose.onNodeWithTag("sign-in-compatibility").assertIsNotEnabled()
@@ -115,20 +111,6 @@ class SignInFormTest {
         compose.onNodeWithTag("sign-in-page").assertIsDisplayed()
         compose.onNodeWithContentDescription(string(R.string.back_action)).assertDoesNotExist()
         compose.onNodeWithTag("sign-in-back").assertDoesNotExist()
-        assertEquals(0, closes)
-    }
-
-    @Test fun releaseBuildsOfferNoDemo() {
-        render(SessionState(accountState = ICloudAccountState.SignedOut), tryDemo = demoEntry({ demos++ }, enabled = false))
-        compose.onNodeWithTag("sign-in-compatibility").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("sign-in-demo").assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.welcome_demo)).assertDoesNotExist()
-    }
-
-    @Test fun debugBuildsOfferTheDemoAsTheWayOut() {
-        render(SessionState(accountState = ICloudAccountState.SignedOut), tryDemo = demoEntry({ demos++ }, enabled = true))
-        compose.onNodeWithTag("sign-in-demo").assertIsDisplayed().assertTextEquals(string(R.string.welcome_demo)).performClick()
-        assertEquals(1, demos)
         assertEquals(0, closes)
     }
 
@@ -263,9 +245,9 @@ class SignInFormTest {
     private fun notEditable() = SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, false)
     private fun editable() = SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, true)
 
-    private fun render(session: SessionState, tryDemo: (() -> Unit)? = null) = render(tryDemo) { session }
+    private fun render(session: SessionState) = render { session }
 
-    private fun render(tryDemo: (() -> Unit)? = null, session: () -> SessionState) {
+    private fun render(session: () -> SessionState) {
         val handler = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
         compose.setContent {
             CompositionLocalProvider(LocalUriHandler provides handler) {
@@ -279,7 +261,6 @@ class SignInFormTest {
                         actions = testAlbaActions(signOut = { signOuts++ }, sendCodeBySms = { smsRequests++ },
                             signIn = { appleId, password -> signIns += appleId to password }, closeAccount = { closes++ },
                             submitTwoFactor = { codes += it }, resendTwoFactor = { resends++ }, cancelTwoFactor = { codeCancels++ }),
-                        tryDemo = tryDemo,
                     )
                 }
             }

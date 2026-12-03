@@ -43,7 +43,6 @@ import me.lvca.alba.engine.model.TransferViewState
 internal fun DeviceUploadControls(
     uploadTransfer: TransferView?,
     isSignedIn: Boolean,
-    demo: Boolean = false,
     isWorking: Boolean,
     onRequestUpload: () -> Unit,
     onContinuePastUnresolved: () -> Unit,
@@ -52,7 +51,7 @@ internal fun DeviceUploadControls(
     onRetry: () -> Unit = {},
 ) {
     if (uploadTransfer == null) {
-        if (isSignedIn || demo) {
+        if (isSignedIn) {
             Button(
                 onClick = onRequestUpload,
                 enabled = !isWorking,
@@ -68,7 +67,7 @@ internal fun DeviceUploadControls(
                     Icon(AlbaIcons.CloudUpload, contentDescription = null)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(if (isWorking) stringResource(R.string.staging_original) else stringResource(if (demo) R.string.demo_upload_title else R.string.upload_to_icloud))
+                Text(if (isWorking) stringResource(R.string.staging_original) else stringResource(R.string.upload_to_icloud))
             }
         } else {
             OutlinedButton(
@@ -103,7 +102,7 @@ internal fun DeviceUploadControls(
                             style = MaterialTheme.typography.labelLarge)
                         val explanation = uploadTransfer.message != null || uploadTransfer.state == TransferViewState.UNRESOLVED
                         if (explanation) AlbaInfoToggle(why, { why = it }, stringResource(R.string.details), Modifier.testTag("upload-info"))
-                        if (uploadTransfer.retryable && !demo) RetryIconButton(onRetry, Modifier.testTag("retry-upload"), enabled = !isWorking)
+                        if (uploadTransfer.retryable) RetryIconButton(onRetry, Modifier.testTag("retry-upload"), enabled = !isWorking)
                     }
                     AlbaReveal(why) {
                         Column(verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {

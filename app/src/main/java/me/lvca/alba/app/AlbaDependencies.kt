@@ -2,7 +2,6 @@ package me.lvca.alba.app
 
 import kotlinx.coroutines.flow.Flow
 import me.lvca.alba.app.account.AccountPhotoStore
-import me.lvca.alba.app.demo.DemoMediaImporter
 import me.lvca.alba.app.di.AlbaGraph
 import me.lvca.alba.app.diagnostics.AlbaDiagnostics
 import me.lvca.alba.app.platform.BackupPreferences
@@ -33,7 +32,6 @@ data class AlbaDependencies(
     val transferScheduler: TransferScheduler,
     val exporter: GalleryExporter,
     val photoEdits: PhotoEditStore,
-    val demoImporter: DemoMediaImporter,
     val network: Flow<NetworkStatus?>,
     /** Whether the phone is charging; null while unknown. */
     val charging: Flow<Boolean?>,
@@ -58,7 +56,6 @@ data class AlbaDependencies(
             transferScheduler = graph.transferScheduler,
             exporter = graph.exporter,
             photoEdits = graph.photoEdits,
-            demoImporter = graph.demoImporter,
             network = graph.network,
             charging = graph.charging,
             diagnostics = graph.diagnostics,

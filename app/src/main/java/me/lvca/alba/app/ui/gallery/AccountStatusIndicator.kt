@@ -41,14 +41,13 @@ internal data class AccountStatus(val kind: AccountStatusKind, val description: 
 /**
  * The account and sync state the header once spelled out under the logo, now a quiet mark on the avatar: a ring while
  * the library loads or backup uploads, a badge when backup or the account needs the user. A verified, idle account, a
- * refresh of a library Alba already shows, the demo and a signed-out app have none.
+ * refresh of a library Alba already shows and a signed-out app have none.
  */
 @Composable
 internal fun accountStatus(session: SessionState, transfers: TransferState, libraryLoad: LibraryLoad): AccountStatus? {
     val signedIn = session.accountState as? ICloudAccountState.SignedIn
     val backup = backupStatus(transfers, session.accountState, session.network, session.charging)
     return when {
-        session.accountState == ICloudAccountState.Demo -> null
         session.accountState == ICloudAccountState.Restoring ->
             AccountStatus(AccountStatusKind.SYNCING, stringResource(R.string.restoring_icloud))
         signedIn == null -> null
@@ -70,7 +69,7 @@ internal fun accountStatus(session: SessionState, transfers: TransferState, libr
         backup == BackupStatus.Paused || backup is BackupStatus.PausedForICloudChange ->
             AccountStatus(AccountStatusKind.PAUSED, backup.headline())
         // Backing up: the same thin ring, filling as the Activity sheet's progress bar does.
-        backup is BackupStatus.BackingUp -> AccountStatus(AccountStatusKind.SYNCING, backup.headline(), backupFraction(transfers, demo = false))
+        backup is BackupStatus.BackingUp -> AccountStatus(AccountStatusKind.SYNCING, backup.headline(), backupFraction(transfers))
         else -> null
     }
 }

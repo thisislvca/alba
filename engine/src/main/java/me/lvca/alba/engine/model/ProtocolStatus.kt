@@ -53,7 +53,7 @@ interface ProtocolStatusGate {
      */
     suspend fun pauseFor(area: ProtocolArea): ProtocolPause?
 
-    /** Nothing is ever paused: tests, the demo and builds without a status document. */
+    /** Nothing is ever paused: tests and builds without a status document. */
     object Open : ProtocolStatusGate {
         override val pauses: Flow<List<ProtocolPause>> = flowOf(emptyList())
         override suspend fun pauseFor(area: ProtocolArea): ProtocolPause? = null

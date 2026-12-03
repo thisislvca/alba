@@ -231,7 +231,7 @@ class BackupHeroTest {
         charging: Boolean? = true,
     ) = compose.setContent {
         AlbaTheme(darkTheme = false) {
-            BackupHero(backupStatus(transfers, account, network, charging), transfers, demo = false, canTurnOn = canTurnOn,
+            BackupHero(backupStatus(transfers, account, network, charging), transfers, canTurnOn = canTurnOn,
                 onAction = { actions += it }, now = now)
         }
     }

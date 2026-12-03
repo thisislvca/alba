@@ -2,7 +2,6 @@ package me.lvca.alba.protocol.fixture
 
 import kotlinx.coroutines.runBlocking
 import me.lvca.alba.engine.model.*
-import me.lvca.alba.engine.source.CloudCatalogSource
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -11,38 +10,6 @@ import java.io.ByteArrayOutputStream
 class DemoFeatureCoverageTest {
     private val photo = "fixture:icloud:0001"
     private val owner = "shared:demo-library:private:owner:two"
-
-    @Test fun signedOutCatalogNeverFallsBackToFixtures() = runBlocking {
-        val sample = java.lang.reflect.Proxy.newProxyInstance(CloudCatalogSource::class.java.classLoader,
-            arrayOf(CloudCatalogSource::class.java)) { _, method, _ ->
-            throw AssertionError("Signed-out mode reached cloud source: ${method.name}")
-        } as CloudCatalogSource
-        val source = me.lvca.alba.protocol.photos.AccountAwareICloudCatalogSource(sample, sample) { null }
-        assertTrue(source.fetchPage(null, 100).records.isEmpty())
-        assertTrue(source.collections().collections.isEmpty())
-        assertTrue(source.sharedAlbums().records.isEmpty())
-        assertNull(source.accountProfile())
-        assertNull(source.writeAccountId)
-        assertTrue(runCatching { source.writeOriginal("fixture:1", java.io.ByteArrayOutputStream()) }.isFailure)
-    }
-
-    @Test fun signedOutCatalogRoutesSampleReadsAndWritesAwayFromTheLiveBackend() = runBlocking {
-        val type = me.lvca.alba.engine.source.CloudCatalogSource::class.java
-        val live = java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
-            throw AssertionError("Demo reached live backend: ${method.name}")
-        } as me.lvca.alba.engine.source.CloudCatalogSource
-        val sample = demoSource(includeSharedAlbums = true, openVideo = { byteArrayOf(1, 2, 3).inputStream() })
-        val source = me.lvca.alba.protocol.photos.AccountAwareICloudCatalogSource(sample, live, { true }) { null }
-        assertEquals("demo-library", source.accountLabel)
-        assertEquals(22, source.fetchPage(null, 100).records.size)
-        source.setFavorite(photo, true)
-        source.createAlbum("Local demo album")
-        source.changeSharedAlbum(owner, SharedCommand(SharedAction.INVITE, value = "sample@example.invalid"), "sample-invite")
-        assertEquals(8, source.sharedAlbums().collections.collections.size)
-        assertTrue(source.storageUsage().isDemo)
-        source.openPlayback("fixture:icloud:0019", 0, -1).use { assertEquals(3, it.input.readBytes().size) }
-        source.openPlayback("$owner:video", 0, -1).use { assertEquals(3, it.input.readBytes().size) }
-    }
 
     @Test fun personalLibraryMutationsSurviveRefreshWithinTheDemoSession() = runBlocking {
         val source = demoSource()
@@ -191,7 +158,7 @@ class DemoFeatureCoverageTest {
         assertTrue(source.changes(source.captureSyncToken(), me.lvca.alba.engine.source.KnownCloudRecords.NONE).upserts.any { it.id == saved.id })
     }
 
-    @Test fun mediaReadsUseBundledVideoAndStorageIsExplicitlySampleData() = runBlocking {
+    @Test fun mediaReadsUseTheBundledVideo() = runBlocking {
         val bytes = ByteArray(64) { it.toByte() }
         val source = demoSource(openVideo = { bytes.inputStream() })
         source.openPlayback("fixture:icloud:0019", 8, 12).use {
@@ -204,7 +171,6 @@ class DemoFeatureCoverageTest {
         val original = ByteArrayOutputStream()
         source.writeOriginal("fixture:icloud:0019", original)
         assertArrayEquals(bytes, original.toByteArray())
-        assertTrue(source.storageUsage().isDemo)
         assertNull(source.writeAccountId)
     }
 }

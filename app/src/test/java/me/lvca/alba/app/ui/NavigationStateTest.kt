@@ -37,7 +37,7 @@ class NavigationStateTest {
     }
 
     @Test fun rootDialogsSurviveRecreation() {
-        listOf(RootDialog.DemoUpload, RootDialog.ConfirmCloudTrash(listOf("a", "b"), trashed = false),
+        listOf(RootDialog.ConfirmCloudTrash(listOf("a", "b"), trashed = false),
             RootDialog.ConfirmRemoveFromAlbum("album", listOf("a"))).forEach { dialog ->
             assertEquals(dialog, RootDialog.Saver.roundTrip(dialog))
         }
@@ -68,6 +68,5 @@ class NavigationStateTest {
         assertFalse(signInHandsOff(ICloudAccountState.SignedIn("alex@example.com"), signInFirst = false))
         // An account without iCloud Photos stays, to say what to turn on.
         assertFalse(signInHandsOff(ICloudAccountState.SignedIn("alex@example.com", SessionStatus.PHOTOS_NOT_ENABLED), signInFirst = true))
-        assertFalse(signInHandsOff(ICloudAccountState.Demo, signInFirst = true))
     }
 }

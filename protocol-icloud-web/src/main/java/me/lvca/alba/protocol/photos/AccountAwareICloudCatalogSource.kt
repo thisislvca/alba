@@ -3,13 +3,11 @@ package me.lvca.alba.protocol.photos
 import me.lvca.alba.engine.source.CloudCatalogPage
 import me.lvca.alba.engine.source.CloudCatalogSource
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
-import me.lvca.alba.protocol.fixture.isDemoId
 import java.io.OutputStream
 
+/** The signed-in account's [liveSource]; signed out, an empty library that never reaches it. */
 class AccountAwareICloudCatalogSource(
-    private val demoSource: CloudCatalogSource,
     private val liveSource: CloudCatalogSource,
-    private val demoEnabled: () -> Boolean = { false },
     private val sessionProvider: () -> AppleSessionSnapshot?,
 ) : CloudCatalogSource {
     override val writeAccountId: String? get() = currentSource().writeAccountId
@@ -49,25 +47,25 @@ class AccountAwareICloudCatalogSource(
     override suspend fun addToAlbum(id: String, mediaIds: List<String>) = currentSource().addToAlbum(id, mediaIds)
     override suspend fun accountProfile() = currentSource().accountProfile()
     override suspend fun storageUsage() = currentSource().storageUsage()
-    override suspend fun writeMotion(mediaId: String, output: OutputStream) = sourceForMedia(mediaId).writeMotion(mediaId, output)
+    override suspend fun writeMotion(mediaId: String, output: OutputStream) = currentSource().writeMotion(mediaId, output)
     override suspend fun captureSyncToken() = currentSource().captureSyncToken()
     override suspend fun changes(token: String, known: me.lvca.alba.engine.source.KnownCloudRecords) = currentSource().changes(token, known)
     override suspend fun libraryItemCount() = currentSource().libraryItemCount()
     override suspend fun libraryRecords(assetRecordNames: List<String>) = currentSource().libraryRecords(assetRecordNames)
     override suspend fun collections() = currentSource().collections()
-    override suspend fun openPlayback(mediaId: String, position: Long, length: Long) = sourceForMedia(mediaId).openPlayback(mediaId, position, length)
+    override suspend fun openPlayback(mediaId: String, position: Long, length: Long) = currentSource().openPlayback(mediaId, position, length)
 
     override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage =
         currentSource().fetchPage(cursor, limit)
 
-    override suspend fun writeDisplay(mediaId: String, output: OutputStream) = sourceForMedia(mediaId).writeDisplay(mediaId, output)
+    override suspend fun writeDisplay(mediaId: String, output: OutputStream) = currentSource().writeDisplay(mediaId, output)
 
     override suspend fun writePreview(mediaId: String, output: OutputStream) {
-        sourceForMedia(mediaId).writePreview(mediaId, output)
+        currentSource().writePreview(mediaId, output)
     }
 
     override suspend fun writeOriginal(mediaId: String, output: OutputStream) {
-        sourceForMedia(mediaId).writeOriginal(mediaId, output)
+        currentSource().writeOriginal(mediaId, output)
     }
 
     override suspend fun prepareDownloads(mediaIds: List<String>) = currentSource().prepareDownloads(mediaIds)
@@ -79,16 +77,5 @@ class AccountAwareICloudCatalogSource(
         override suspend fun writeOriginal(mediaId: String, output: OutputStream): Unit = error("No cloud account connected")
     }
 
-    private fun currentSource(): CloudCatalogSource = when {
-        sessionProvider() != null -> liveSource
-        demoEnabled() -> demoSource
-        else -> signedOutSource
-    }
-
-    /** The signed-in account's source checks the media is its own; the demo only serves demo media. */
-    private fun sourceForMedia(mediaId: String): CloudCatalogSource = when {
-        sessionProvider() != null -> liveSource
-        demoEnabled() && isDemoId(mediaId) -> demoSource
-        else -> signedOutSource
-    }
+    private fun currentSource(): CloudCatalogSource = if (sessionProvider() != null) liveSource else signedOutSource
 }

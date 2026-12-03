@@ -129,8 +129,6 @@ internal class SignInFlowActions(
     val onSendCodeBySms: () -> Unit,
     /** Leaves the code step for the Apple Account and password. */
     val onCancelCode: () -> Unit,
-    /** The sample library, where the build offers it. */
-    val onTryDemo: (() -> Unit)?,
 )
 
 /**
@@ -214,13 +212,7 @@ private fun CredentialsStep(state: SignInFlowState, actions: SignInFlowActions) 
             else -> stringResource(R.string.sign_in_intro)
         },
         bodyTag = "sign-in-expired".takeIf { state.expired && !signingIn },
-        secondary = actions.onTryDemo?.let { tryDemo ->
-            {
-                TextButton(onClick = tryDemo, enabled = !signingIn, modifier = Modifier.testTag("sign-in-demo")) {
-                    Text(stringResource(R.string.welcome_demo))
-                }
-            }
-        },
+        secondary = null,
         primary = {
             Button(onClick = submit, enabled = canSubmit, modifier = Modifier.testTag("sign-in-submit")) {
                 Text(stringResource(R.string.sign_in_submit))

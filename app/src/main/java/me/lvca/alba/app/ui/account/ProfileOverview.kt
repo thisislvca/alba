@@ -39,7 +39,6 @@ import me.lvca.alba.app.ui.designsystem.AlbaListRow
 import me.lvca.alba.app.ui.designsystem.AlbaStatusChip
 import me.lvca.alba.app.ui.designsystem.AlbaSwitchRow
 import me.lvca.alba.app.ui.designsystem.AlbaTone
-import me.lvca.alba.app.ui.designsystem.DemoBadge
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
@@ -98,7 +97,6 @@ internal fun ProfileOverview(
     val state = session.accountState
     val busy = session.accountBusy
     val signedIn = state as? ICloudAccountState.SignedIn
-    val demo = state == ICloudAccountState.Demo
     val status = when (signedIn?.status) {
         SessionStatus.VERIFIED -> null
         SessionStatus.EXPIRED -> R.string.sign_in_again_saved_photos_available
@@ -108,7 +106,7 @@ internal fun ProfileOverview(
     }
     val context = LocalContext.current
     val profile = session.accountInfo.profile?.takeIf { signedIn != null }
-    val allowance = session.accountInfo.storage?.takeIf { it.isDemo == demo }
+    val allowance = session.accountInfo.storage
     val profileColors = AlbaTheme.colors.profile
     // Apple Account's header on a calm grouped card: the account's avatar as the header shows it, the name, the
     // Apple Account and the plan. The dawn gradient stays for brand moments; this is an everyday screen.
@@ -129,9 +127,8 @@ internal fun ProfileOverview(
                 CloudPlanSource.COMPLIMENTARY -> R.string.profile_plan_complimentary
                 CloudPlanSource.MANAGED -> R.string.profile_plan_managed
             }) }
-            if (demo || planLabels != null || allowance != null) Row(Modifier.padding(top = AlbaSpacing.xs),
+            if (planLabels != null || allowance != null) Row(Modifier.padding(top = AlbaSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
-                if (demo) DemoBadge(color = MaterialTheme.colorScheme.surfaceContainerHighest)
                 planLabels?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("profile-plan-name")) }
                 allowance?.let {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.small) {
@@ -142,7 +139,7 @@ internal fun ProfileOverview(
             }
             status?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center) }
-            if (demo || signedIn?.status == SessionStatus.EXPIRED || signedIn?.status == SessionStatus.PHOTOS_NOT_ENABLED) {
+            if (signedIn?.status == SessionStatus.EXPIRED || signedIn?.status == SessionStatus.PHOTOS_NOT_ENABLED) {
                 Button(onClick = { onNavigate(if (signedIn?.status == SessionStatus.PHOTOS_NOT_ENABLED) ProfilePage.ACTIVATION else ProfilePage.SIGN_IN) }, enabled = !busy,
                     modifier = Modifier.padding(top = AlbaSpacing.md).testTag("profile-sign-in")) {
                     Text(stringResource(if (signedIn?.status == SessionStatus.PHOTOS_NOT_ENABLED) R.string.how_to_activate_icloud_photos else R.string.sign_in_to_icloud))
@@ -155,13 +152,13 @@ internal fun ProfileOverview(
         WebAccessOffCard()
     }
     Spacer(Modifier.height(AlbaSpacing.xl))
-    ProfileStorage(session, demo, signedIn != null, onCheckConnection)
+    ProfileStorage(session, signedIn != null, onCheckConnection)
     Spacer(Modifier.height(AlbaSpacing.xl))
     AccountDiagnostics(session, onCheckConnection)
     Spacer(Modifier.height(AlbaSpacing.xxl))
     AlbaListGroup(title = stringResource(R.string.profile_library_section)) {
         ProfileRow(stringResource(R.string.backup_title),
-            stringResource(if (demo) R.string.demo_backup_preview else if (backup.enabled) R.string.profile_backup_on else R.string.profile_backup_off),
+            stringResource(if (backup.enabled) R.string.profile_backup_on else R.string.profile_backup_off),
             AlbaIcons.CloudUpload, profileColors.backupTile, "profile-backup",
             onClick = { onNavigate(ProfilePage.BACKUP) })
         val phoneSummary = phoneStorage.usage?.let { phoneStorageSummary(it) } ?: stringResource(R.string.profile_device_detail)
@@ -193,7 +190,7 @@ internal fun ProfileOverview(
             AlbaListItem(contentPadding = PaddingValues(vertical = 6.dp)) {
                 ConfirmSignOutButton(onSignOut = onSignOut) { onClick ->
                     TextButton(onClick = onClick, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("profile-sign-out")) {
-                        Text(stringResource(R.string.sign_out_and_use_demo_library), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                        Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -228,17 +225,17 @@ private fun PlanLink() {
 }
 
 @Composable
-internal fun ProfileStorage(session: SessionState, demo: Boolean, hasAccount: Boolean, check: () -> Unit,
+internal fun ProfileStorage(session: SessionState, hasAccount: Boolean, check: () -> Unit,
     labelRes: Int = R.string.icloud_storage) {
     val info = session.accountInfo
-    val storage = info.storage?.takeIf { it.isDemo == demo }
+    val storage = info.storage
     val categoryColors = AlbaTheme.colors.profile.storage
     AlbaCard {
         Column(Modifier.padding(AlbaSpacing.xl).testTag("profile-storage"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
             // The title, then when Apple last reported usage and a small refresh, instead of sentences under the legend.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {
                 Text(stringResource(labelRes), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (storage != null && !demo) {
+                if (storage != null) {
                     val lastChecked = stringResource(R.string.last_checked_at, timestampLabel(Instant.ofEpochMilli(storage.checkedAtEpochMillis)))
                     Text(shortCheckedLabel(storage.checkedAtEpochMillis), Modifier.testTag("storage-checked-at").semantics { contentDescription = lastChecked },
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -281,8 +278,8 @@ internal fun ProfileStorage(session: SessionState, demo: Boolean, hasAccount: Bo
                         Text(icloudSize(segment.bytes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            } else Text(stringResource(if (info.checking) R.string.checking_storage else if (demo)
-                R.string.profile_demo_storage else R.string.storage_usage_is_not_available_yet), style = MaterialTheme.typography.bodyMedium,
+            } else Text(stringResource(if (info.checking) R.string.checking_storage else R.string.storage_usage_is_not_available_yet),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             info.error?.let { Text(it.localized(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (storage == null && hasAccount) TextButton(onClick = check, enabled = !info.checking && !session.accountBusy) {

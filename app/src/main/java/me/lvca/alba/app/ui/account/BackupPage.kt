@@ -41,7 +41,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.SessionState
-import me.lvca.alba.app.demo.DemoTransferMode
 import me.lvca.alba.app.messages.localizedStoredMessage
 import me.lvca.alba.app.platform.FREE_UP_SPACE_ENABLED
 import me.lvca.alba.app.platform.PHONE_TRASH_LIMIT
@@ -75,7 +74,6 @@ import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupView
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.MotionPhotoMode
-import me.lvca.alba.engine.model.TransferId
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.protocol.account.ICloudAccountState
 import me.lvca.alba.protocol.account.SessionStatus
@@ -96,43 +94,35 @@ internal fun BackupPage(
     onNavigate: (ProfilePage) -> Unit,
 ) {
     val state = session.accountState
-    val demo = state == ICloudAccountState.Demo
     val signedIn = state as? ICloudAccountState.SignedIn
     val connected = signedIn?.status == SessionStatus.VERIFIED
     val backup = transfers.backup
     val status = backupStatus(transfers, state, session.network, session.charging)
-    val verified = backupItems(transfers, demo).count { it.state == TransferViewState.VERIFIED }
+    val verified = backupItems(transfers).count { it.state == TransferViewState.VERIFIED }
     LaunchedEffect(backup.enabled, verified) { actions.refreshBackupStatus() }
 
-    if (demo) {
-        Text(stringResource(R.string.demo_backup_disclosure), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(18.dp))
-    }
     BackupStatusCard(session, transfers, status, actions, onNavigate)
-    if (!demo && backup.offersExisting) {
+    if (backup.offersExisting) {
         Spacer(Modifier.height(AlbaSpacing.xl))
         IncludeExistingCard(backup.destinationLabel ?: signedIn?.appleId.orEmpty(), actions::includeExistingInBackup)
     }
-    if (!demo) {
-        // Under the status, so "Backup paused: allow access" leads straight to what to allow.
-        Spacer(Modifier.height(AlbaSpacing.xl))
-        AlbaListGroup {
-            BackupRow(stringResource(R.string.permissions_title), permissionsSummary(rememberAppPermissions().value),
-                AlbaIcons.Lock, "backup-permissions") { onNavigate(ProfilePage.PERMISSIONS) }
-        }
+    // Under the status, so "Backup paused: allow access" leads straight to what to allow.
+    Spacer(Modifier.height(AlbaSpacing.xl))
+    AlbaListGroup {
+        BackupRow(stringResource(R.string.permissions_title), permissionsSummary(rememberAppPermissions().value),
+            AlbaIcons.Lock, "backup-permissions") { onNavigate(ProfilePage.PERMISSIONS) }
     }
 
     Spacer(Modifier.height(AlbaSpacing.xl))
-    ProfileStorage(session, demo = demo, hasAccount = connected, check = actions::checkConnection, labelRes = R.string.cloud_storage)
+    ProfileStorage(session, hasAccount = connected, check = actions::checkConnection, labelRes = R.string.cloud_storage)
     if (backup.enabled) {
         Spacer(Modifier.height(AlbaSpacing.xl))
-        FailedItems(transfers, session, demo, actions)
+        FailedItems(transfers, session, actions)
         val inFlight = transfers.queue.filter { it.state in PendingTransferStates }
-        if (inFlight.isNotEmpty() || (demo && transfers.queue.isNotEmpty())) {
-            TransferQueueCard(if (demo) transfers.queue else inFlight, actions::demoBackupAction, demo = demo,
+        if (inFlight.isNotEmpty()) {
+            TransferQueueCard(inFlight, actions::continuePastUnresolved,
                 onRetry = actions::retryTransfer, title = stringResource(R.string.backup_queue_title))
-            if (!demo && inFlight.any { !it.automatic }) {
+            if (inFlight.any { !it.automatic }) {
                 OutlinedButton(onClick = actions::cancelUploads, modifier = Modifier.fillMaxWidth().testTag("backup-cancel-uploads")) {
                     Text(stringResource(R.string.cancel_uploads))
                 }
@@ -140,22 +130,18 @@ internal fun BackupPage(
         }
     }
 
-    if (!demo) {
-        Spacer(Modifier.height(AlbaSpacing.xl))
-        if (FREE_UP_SPACE_ENABLED) {
-            AlbaListGroup {
-                BackupRow(stringResource(R.string.free_up_space_title), stringResource(R.string.free_up_space_row), AlbaIcons.DeleteSweep,
-                    "backup-free-up-space") { onNavigate(ProfilePage.FREE_UP_SPACE) }
-            }
-            Spacer(Modifier.height(AlbaSpacing.xl))
+    Spacer(Modifier.height(AlbaSpacing.xl))
+    if (FREE_UP_SPACE_ENABLED) {
+        AlbaListGroup {
+            BackupRow(stringResource(R.string.free_up_space_title), stringResource(R.string.free_up_space_row), AlbaIcons.DeleteSweep,
+                "backup-free-up-space") { onNavigate(ProfilePage.FREE_UP_SPACE) }
         }
-        BackupSettingsCard(transfers, backup.enabled && backup.scope == BackupScope.CAMERA_MEDIA, actions, onNavigate)
-    }
-
-    if (!demo) {
         Spacer(Modifier.height(AlbaSpacing.xl))
-        HowBackupWorks()
     }
+    BackupSettingsCard(transfers, backup.enabled && backup.scope == BackupScope.CAMERA_MEDIA, actions, onNavigate)
+
+    Spacer(Modifier.height(AlbaSpacing.xl))
+    HowBackupWorks()
 
     if (backup.enabled) {
         Spacer(Modifier.height(AlbaSpacing.lg))
@@ -163,7 +149,6 @@ internal fun BackupPage(
             Text(stringResource(R.string.turn_off_automatic_backup))
         }
     }
-    if (demo) DemoControls(session, transfers, actions)
 }
 
 /**
@@ -203,32 +188,31 @@ private fun BackupStatusCard(
     actions: AccountScreenActions,
     onNavigate: (ProfilePage) -> Unit,
 ) {
-    val demo = session.accountState == ICloudAccountState.Demo
     val signedIn = session.accountState as? ICloudAccountState.SignedIn
     val connected = signedIn?.status == SessionStatus.VERIFIED
     val backup = transfers.backup
-    val items = backupItems(transfers, demo)
+    val items = backupItems(transfers)
     AlbaListGroup(Modifier.testTag("backup-status")) {
-        val offDetail = if (demo) R.string.demo_backup_off else R.string.off_you_can_still_upload_one_photo_at_a_time_from_the_system_photo_picker
+        val offDetail = R.string.off_you_can_still_upload_one_photo_at_a_time_from_the_system_photo_picker
         AlbaSwitchRow(
-            stringResource(if (demo) R.string.demo_backup_title else R.string.backup_title),
+            stringResource(R.string.backup_title),
             checked = backup.enabled,
             onCheckedChange = { on -> if (on) actions.enableAutomaticBackup() else actions.disableAutomaticBackup() },
             modifier = Modifier.testTag("backup-switch"),
             subtitle = if (backup.enabled) backup.destinationLabel ?: signedIn?.appleId.orEmpty() else stringResource(offDetail),
-            enabled = connected || demo || backup.enabled,
+            enabled = connected || backup.enabled,
         )
         AlbaListItem(verticalArrangement = Arrangement.spacedBy(AlbaSpacing.lg)) {
             if (!backup.enabled) {
                 backup.message?.let { Text(localizedStoredMessage(it).localized(), style = MaterialTheme.typography.bodyMedium) }
-                Button(enabled = connected || demo, onClick = actions::enableAutomaticBackup, modifier = Modifier.fillMaxWidth().testTag("backup-start")) {
-                    Text(stringResource(if (demo) R.string.demo_backup_start else R.string.set_up_automatic_backup))
+                Button(enabled = connected, onClick = actions::enableAutomaticBackup, modifier = Modifier.fillMaxWidth().testTag("backup-start")) {
+                    Text(stringResource(R.string.set_up_automatic_backup))
                 }
             } else {
                 var why by rememberSaveable { mutableStateOf(false) }
                 val detail = statusDetail(status)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.xl)) {
-                    BackupRing(status, transfers, demo)
+                    BackupRing(status, transfers)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AlbaStatusChip(status.headline(), status.tone(), Modifier.weight(1f, fill = false), icon = status.icon(),
@@ -257,13 +241,13 @@ private fun BackupStatusCard(
  * count in its middle. With nothing to count it is full or empty, with the status glyph in its middle.
  */
 @Composable
-private fun BackupRing(status: BackupStatus, transfers: TransferState, demo: Boolean) {
-    val counted = transfers.backupProgress?.takeIf { it.eligible > 0 && !demo }
-    val items = backupItems(transfers, demo)
+private fun BackupRing(status: BackupStatus, transfers: TransferState) {
+    val counted = transfers.backupProgress?.takeIf { it.eligible > 0 }
+    val items = backupItems(transfers)
     val verified = items.count { it.state == TransferViewState.VERIFIED }
     val done = counted?.backedUp ?: verified
     val total = counted?.eligible ?: (verified + items.count { it.state in PendingTransferStates })
-    val fraction = backupFraction(transfers, demo) ?: if (status == BackupStatus.UpToDate) 1f else 0f
+    val fraction = backupFraction(transfers) ?: if (status == BackupStatus.UpToDate) 1f else 0f
     val description = if (total > 0) stringResource(R.string.backup_progress, done, total) else status.headline()
     AlbaProgressRing(fraction, status.tone(), Modifier.testTag("backup-progress").clearAndSetSemantics { contentDescription = description }) {
         if (total > 0) Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -368,8 +352,8 @@ private fun IncludeExistingCard(destination: String, include: () -> Unit) {
  * reason, its next try time while it waits to retry, and Retry where nothing was sent. Retry all covers the rest.
  */
 @Composable
-private fun FailedItems(transfers: TransferState, session: SessionState, demo: Boolean, actions: AccountScreenActions) {
-    val groups = failureGroups(transfers, session.network, demo)
+private fun FailedItems(transfers: TransferState, session: SessionState, actions: AccountScreenActions) {
+    val groups = failureGroups(transfers, session.network)
     if (groups.isEmpty()) return
     val failed = groups.flatMap { it.items }
     FailureGroups(groups, actions, actions::enableAutomaticBackup, showItems = true, itemLimit = FAILED_ROWS)
@@ -621,42 +605,4 @@ internal fun FreeUpSpacePage(transfers: TransferState, actions: AccountScreenAct
             }
         }
     }
-}
-
-/** The demo's scenario controls, so reviewers can see an interruption, a Wi-Fi wait and the clean-up preview. */
-@Composable
-private fun DemoControls(session: SessionState, transfers: TransferState, actions: AccountScreenActions) {
-    val backup = transfers.backup
-    Spacer(Modifier.height(18.dp))
-    Text(stringResource(R.string.demo_sync_description), style = MaterialTheme.typography.bodyMedium)
-    session.lastRefreshedAt?.let {
-        Text(stringResource(R.string.library_refreshed_at, timestampLabel(it)), style = MaterialTheme.typography.bodySmall)
-    }
-    OutlinedButton(onClick = actions::checkConnection, enabled = !session.isRefreshing, modifier = Modifier.fillMaxWidth().testTag("demo-sync-refresh")) {
-        Text(stringResource(R.string.demo_sync_refresh))
-    }
-    if (!backup.enabled) return
-    var confirmCleanup by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { actions.demoBackupAction(TransferId(DemoTransferMode.CONTROL_INTERRUPT)) },
-        modifier = Modifier.fillMaxWidth().testTag("demo-backup-interrupt")) {
-        Text(stringResource(R.string.demo_backup_interrupt))
-    }
-    OutlinedButton(onClick = { actions.demoBackupAction(TransferId(DemoTransferMode.CONTROL_WIFI)) },
-        modifier = Modifier.fillMaxWidth().testTag("demo-backup-pause-wifi")) {
-        Text(stringResource(R.string.demo_backup_pause_wifi))
-    }
-    if (FREE_UP_SPACE_ENABLED) OutlinedButton(onClick = { confirmCleanup = true }, modifier = Modifier.fillMaxWidth().testTag("demo-cleanup-preview"),
-        enabled = transfers.queue.isNotEmpty() && transfers.queue.all { row -> row.state == TransferViewState.VERIFIED }) {
-        Text(stringResource(R.string.demo_cleanup_preview))
-    }
-    if (FREE_UP_SPACE_ENABLED && confirmCleanup) AlertDialog(onDismissRequest = { confirmCleanup = false },
-        title = { Text(stringResource(R.string.demo_cleanup_preview)) },
-        text = { Text(stringResource(R.string.demo_cleanup_disclosure)) },
-        confirmButton = {
-            TextButton(onClick = { confirmCleanup = false; actions.demoBackupAction(TransferId(DemoTransferMode.CONTROL_CLEANUP)) },
-                modifier = Modifier.testTag("demo-cleanup-confirm")) {
-                Text(stringResource(R.string.welcome_continue))
-            }
-        },
-        dismissButton = { TextButton(onClick = { confirmCleanup = false }) { Text(stringResource(R.string.not_now)) } })
 }
