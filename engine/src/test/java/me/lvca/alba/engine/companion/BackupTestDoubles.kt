@@ -99,6 +99,9 @@ internal open class TestPhone(private val context: Context) : ExactOriginalSourc
     var boot: String? = null
     var trashState: LocalTrashState? = LocalTrashState(true, null)
 
+    /** When every item was last modified, as MediaStore reports it. */
+    var modifiedAt = MODIFIED_AT
+
     /** A record for item [id], with its [content] and revision known to the phone but in none of its lists yet. */
     fun record(
         id: Long, name: String = "IMG_$id.jpg", content: ByteArray = jpeg(id), capturedAt: Long = 1_000L + id,
@@ -218,7 +221,7 @@ internal open class TestPhone(private val context: Context) : ExactOriginalSourc
             InPlaceDescription(
                 contentUri = contentUri, displayName = requireNotNull(find(contentUri)).fileName,
                 lineageKey = "lineage:$contentUri", sourceRevision = revision, acquisitionMethod = "TEST_IN_PLACE",
-                originalFormatRequested = true, unredacted = true, lastModifiedAtEpochMillis = MODIFIED_AT,
+                originalFormatRequested = true, unredacted = true, lastModifiedAtEpochMillis = modifiedAt,
                 dateTakenEpochMillis = null,
             ),
             byteCount = content.size.toLong(), descriptor = open.fd,
@@ -246,7 +249,7 @@ internal open class TestPhone(private val context: Context) : ExactOriginalSourc
             contentUri = contentUri, displayName = name ?: find(contentUri)?.fileName ?: "selected.jpg",
             mimeType = "image/jpeg", lineageKey = "lineage:$contentUri", sourceRevision = revisions[contentUri] ?: PICKED_REVISION,
             acquisitionMethod = "TEST", originalFormatRequested = true, unredacted = true, formatValidated = true,
-            byteCount = content.size.toLong(), sha256Hex = sha256(content), lastModifiedAtEpochMillis = MODIFIED_AT,
+            byteCount = content.size.toLong(), sha256Hex = sha256(content), lastModifiedAtEpochMillis = modifiedAt,
             dateTakenEpochMillis = dateTaken[contentUri],
         )
     }
