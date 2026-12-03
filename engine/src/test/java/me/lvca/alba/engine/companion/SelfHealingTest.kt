@@ -1,17 +1,11 @@
 package me.lvca.alba.engine.companion
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import me.lvca.alba.engine.cache.UploadStagingStore
-import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.database.TransferState
 import me.lvca.alba.engine.database.VerificationProofEntity
+import me.lvca.alba.engine.model.AutomaticBackupPolicy
 import me.lvca.alba.engine.model.RemotePairCandidate
-import me.lvca.alba.engine.model.RemoteRecordRef
 import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.UserSelectedPhoto
 import me.lvca.alba.engine.model.WakeReason
@@ -19,37 +13,15 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
 
 /**
  * Uploads that ended uncertain heal themselves. A NOT_OBSERVED upload is looked for again after later library
  * refreshes, by Apple's receipt, and verified when it appears; after the healing window it is sent again only when nothing
  * in iCloud could be it. An AMBIGUOUS upload is never sent again, and is settled by its bytes only when the user opens it.
  */
-@RunWith(AndroidJUnit4::class)
-class SelfHealingTest {
-    private lateinit var context: Context
-    private lateinit var database: AlbaDatabase
-    private lateinit var staging: UploadStagingStore
-    private val phone by lazy { TestPhone(context) }
-    private val icloud = TestICloud()
+class SelfHealingTest : BackupHarness() {
     private val library = TestLibrary(icloud)
-    private var clock = NOW
-
-    @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        database = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).allowMainThreadQueries().build()
-        staging = UploadStagingStore(context).also { it.sweepOrphans(emptySet(), minimumAgeMillis = 0) }
-    }
-
-    @After
-    fun tearDown() {
-        database.close()
-        staging.sweepOrphans(emptySet(), minimumAgeMillis = 0)
-    }
 
     @Test
     fun aNotObservedUploadHealsOnALaterLibraryRefresh() = runBlocking {
@@ -115,7 +87,7 @@ class SelfHealingTest {
         val original = phone.add(1)
         val bytes = phone.bytes.getValue(original.contentUri)
         // Another client uploaded the same bytes meanwhile: two records carry the receipt.
-        icloud.extraPairs += pairLike(bytes, "master:other")
+        icloud.extraPairs += icloud.pairLike(bytes, "master:other")
         val ticket = photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
         photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(TransferState.AMBIGUOUS, state())
@@ -212,49 +184,13 @@ class SelfHealingTest {
         clock += 1
     }
 
-    private suspend fun state() = database.transferDao().observeTransfers().first().single().state
+    private fun writeSlots() = count("SELECT COUNT(*) FROM account_write_slots")
 
-    private fun writeSlots() = database.query("SELECT COUNT(*) FROM account_write_slots", null).use { it.moveToFirst(); it.getInt(0) }
+    private fun activeSuppressions() = count("SELECT COUNT(*) FROM upload_suppressions WHERE active = 1")
 
-    private fun activeSuppressions() =
-        database.query("SELECT COUNT(*) FROM upload_suppressions WHERE active = 1", null).use { it.moveToFirst(); it.getInt(0) }
-
-    private fun proofMethods(): List<String> = database.query("SELECT method FROM verification_proofs", null).use { cursor ->
-        buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
-    }
-
-    private fun companion() = DefaultPhotoCompanion(
-        database = database,
-        originals = phone,
-        staging = staging,
-        protocol = icloud,
-        scheduler = NoWakeups,
-        now = { clock },
-        elapsedRealtime = { clock },
-        cloudLibrary = library,
-    )
-
-    private fun pairLike(bytes: ByteArray, master: String) = RemotePairCandidate(
-        RemoteRecordRef(master, "tag"), RemoteRecordRef("asset-of-$master", "tag"),
-        relationIsCurrent = true, masterDeleted = false, assetDeleted = false, originalResourceIdentity = "resource:$master",
-        originalByteCount = bytes.size.toLong(), originalFileChecksum = TestICloud.checksum(bytes),
-        originalFingerprint = TestICloud.checksum(bytes),
-    ).also { icloud.stored[master] = bytes }
+    override fun companion() = companion(policy = AutomaticBackupPolicy { false }, cloudLibrary = library)
 
     /** A library item the same size as [sizeOf] whose bytes and checksum differ. */
-    private fun otherPair(master: String, sizeOf: RemotePairCandidate): RemotePairCandidate {
-        val bytes = ByteArray(requireNotNull(sizeOf.originalByteCount).toInt()) { 9 }
-        return RemotePairCandidate(
-            RemoteRecordRef(master, "tag"), RemoteRecordRef("asset-of-$master", "tag"),
-            relationIsCurrent = true, masterDeleted = false, assetDeleted = false, originalResourceIdentity = "resource:$master",
-            originalByteCount = bytes.size.toLong(), originalFileChecksum = TestICloud.checksum(bytes),
-            originalFingerprint = TestICloud.checksum(bytes),
-        ).also { icloud.stored[master] = bytes }
-    }
-
-    private companion object {
-        const val NOW = 1_000_000L
-        const val HOUR = 60 * 60 * 1_000L
-        const val DAY = 24 * HOUR
-    }
+    private fun otherPair(master: String, sizeOf: RemotePairCandidate) =
+        icloud.pairLike(ByteArray(requireNotNull(sizeOf.originalByteCount).toInt()) { 9 }, master)
 }

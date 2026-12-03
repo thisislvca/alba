@@ -1,52 +1,19 @@
 package me.lvca.alba.engine.companion
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
-import me.lvca.alba.engine.cache.UploadStagingStore
-import me.lvca.alba.engine.database.AlbaDatabase
-import me.lvca.alba.engine.database.CatalogItemEntity
 import me.lvca.alba.engine.database.VerificationProofEntity
-import me.lvca.alba.engine.model.AutomaticBackupPolicy
-import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.StoredMessage
 import me.lvca.alba.engine.model.WakeReason
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
 
 /**
  * Backed up by receipt is not enough to delete a phone copy. Free up space downloads each iCloud original right before
  * Android's trash request and compares every byte; only items that pass are offered, and their proof becomes a byte
  * proof. An item whose iCloud original differs stays on the phone, flagged, and is never offered again.
  */
-@RunWith(AndroidJUnit4::class)
-class FreeUpSpaceByteCheckTest {
-    private lateinit var context: Context
-    private lateinit var database: AlbaDatabase
-    private lateinit var staging: UploadStagingStore
-    private val phone by lazy { TestPhone(context) }
-    private val icloud = TestICloud()
-    private var clock = NOW
-
-    @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        database = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).allowMainThreadQueries().build()
-        staging = UploadStagingStore(context).also { it.sweepOrphans(emptySet(), minimumAgeMillis = 0) }
-    }
-
-    @After
-    fun tearDown() {
-        database.close()
-        staging.sweepOrphans(emptySet(), minimumAgeMillis = 0)
-    }
-
+class FreeUpSpaceByteCheckTest : BackupHarness() {
     @Test
     fun theByteCheckRunsRightBeforeDeletionAndOnlyItemsThatPassAreOffered() = runBlocking {
         val good = phone.add(1)
@@ -94,34 +61,6 @@ class FreeUpSpaceByteCheckTest {
         assertEquals(VerificationProofEntity.METHOD_RECEIPT, proof.method)
     }
 
-    private fun proofs(): List<VerificationProofEntity> = database.query("SELECT proofId FROM verification_proofs ORDER BY mediaId", null)
-        .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+    private fun proofs(): List<VerificationProofEntity> = strings("SELECT proofId FROM verification_proofs ORDER BY mediaId")
         .map { runBlocking { requireNotNull(database.verificationDao().findProof(it)) } }
-
-    private suspend fun enrolled(): DefaultPhotoCompanion {
-        val photos = DefaultPhotoCompanion(
-            database = database,
-            originals = phone,
-            staging = staging,
-            protocol = icloud,
-            scheduler = NoWakeups,
-            now = { clock },
-            automaticBackupPolicy = AutomaticBackupPolicy { true },
-            elapsedRealtime = { clock },
-        )
-        val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_MEDIA)
-        photos.acceptBackupDisclosure(draft.id)
-        photos.finishBackupEnrollment(draft.id, includeExisting = false)
-        return photos
-    }
-
-    private fun deviceRow(record: me.lvca.alba.engine.source.DeviceMediaRecord) = CatalogItemEntity(
-        mediaId = record.id, fileName = record.fileName, capturedAtEpochMillis = record.capturedAtEpochMillis,
-        width = 10, height = 10, origin = "DEVICE", sourceRevision = record.sourceRevision, localUri = record.contentUri,
-        previewCachePath = null, originalCachePath = null, accentStartArgb = 0, accentEndArgb = 0, lastSeenScanId = "scan",
-    )
-
-    private companion object {
-        const val NOW = 1_000_000L
-    }
 }

@@ -1,14 +1,7 @@
 package me.lvca.alba.engine.companion
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import me.lvca.alba.engine.cache.UploadStagingStore
-import me.lvca.alba.engine.database.AlbaDatabase
-import me.lvca.alba.engine.database.CatalogItemEntity
 import me.lvca.alba.engine.database.MotionPhotoPartEntity
 import me.lvca.alba.engine.model.AutomaticBackupPolicy
 import me.lvca.alba.engine.model.BackupAttribute
@@ -16,7 +9,6 @@ import me.lvca.alba.engine.model.BackupBreadcrumb
 import me.lvca.alba.engine.model.BackupDiagnostics
 import me.lvca.alba.engine.model.BackupEvent
 import me.lvca.alba.engine.model.BackupPhase
-import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.BackupTelemetry
 import me.lvca.alba.engine.model.BackupTrace
@@ -27,18 +19,14 @@ import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.engine.model.UploadReceipt
 import me.lvca.alba.engine.model.WakeReason
-import me.lvca.alba.engine.source.DeviceMediaRecord
 import me.lvca.alba.engine.source.MotionPhotoFixtures
-import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
 
 /**
  * Motion photos backed up as Live Photos: the still uploads as before, then its video is read out of the phone's file
@@ -46,33 +34,16 @@ import org.junit.runner.RunWith
  * resumes without sending anything twice; a refused attach leaves the still backed up and flagged, with Retry; and Free
  * up space removes a motion photo only once both its still and its video pass the byte check.
  */
-@RunWith(AndroidJUnit4::class)
-class MotionPhotoBackupTest {
-    private lateinit var context: Context
-    private lateinit var database: AlbaDatabase
-    private lateinit var staging: UploadStagingStore
-    private val phone by lazy { TestPhone(context) }
-    private val icloud = TestICloud()
+class MotionPhotoBackupTest : BackupHarness() {
     private val recorder = RecordingDiagnostics()
-    private var clock = NOW
     private var settings = BackupSettings() // The default: As Live Photo.
-    private val policy = object : AutomaticBackupPolicy {
-        override fun isUnmetered() = true
-        override fun settings() = settings
-    }
     private val video = MotionPhotoFixtures.mp4(durationMs = 2_966, width = 1440, height = 1080)
 
-    @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        database = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).allowMainThreadQueries().build()
-        staging = UploadStagingStore(context).also { it.sweepOrphans(emptySet(), minimumAgeMillis = 0) }
-    }
-
-    @After
-    fun tearDown() {
-        database.close()
-        staging.sweepOrphans(emptySet(), minimumAgeMillis = 0)
+    init {
+        policy = object : AutomaticBackupPolicy {
+            override fun isUnmetered() = true
+            override fun settings() = settings
+        }
     }
 
     @Test
@@ -276,31 +247,7 @@ class MotionPhotoBackupTest {
     private suspend fun transferFor(mediaId: String) =
         database.transferDao().findTransfersForMedia(TestICloud.ACCOUNT, mediaId).single().transferId
 
-    private fun companion() = DefaultPhotoCompanion(
-        database = database,
-        originals = phone,
-        staging = staging,
-        protocol = icloud,
-        scheduler = NoWakeups,
-        now = { clock },
-        automaticBackupPolicy = policy,
-        elapsedRealtime = { clock },
-        diagnostics = recorder,
-    )
-
-    private suspend fun enrolled(): DefaultPhotoCompanion {
-        val photos = companion()
-        val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_MEDIA)
-        photos.acceptBackupDisclosure(draft.id)
-        photos.finishBackupEnrollment(draft.id, includeExisting = false)
-        return photos
-    }
-
-    private fun deviceRow(record: DeviceMediaRecord) = CatalogItemEntity(
-        mediaId = record.id, fileName = record.fileName, capturedAtEpochMillis = record.capturedAtEpochMillis,
-        width = 10, height = 10, origin = "DEVICE", sourceRevision = record.sourceRevision, localUri = record.contentUri,
-        previewCachePath = null, originalCachePath = null, accentStartArgb = 0, accentEndArgb = 0, lastSeenScanId = "scan",
-    )
+    override fun companion() = companion(diagnostics = recorder)
 
     /** Records what backup reports, as the app's Sentry layer would receive it. */
     private class RecordingDiagnostics : BackupDiagnostics {
@@ -319,9 +266,5 @@ class MotionPhotoBackupTest {
         override fun capture(event: BackupEvent, severity: DiagnosticSeverity, attributes: Map<BackupAttribute, Any>) {
             events += Triple(event, severity, attributes)
         }
-    }
-
-    private companion object {
-        const val NOW = 1_000_000L
     }
 }
