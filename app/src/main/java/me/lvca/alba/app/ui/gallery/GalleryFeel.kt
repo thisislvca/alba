@@ -87,12 +87,6 @@ internal object GalleryFeel {
 
     // Scrolling header.
 
-    /** A hidden header starts revealing only when scrolling back at this speed (scrollingtoolbar_entry_threshold). */
-    const val HEADER_REVEAL_DP_PER_SECOND = 400f
-
-    /** A shown header starts hiding only when scrolling forward at this speed (scrollingtoolbar_exit_threshold). */
-    const val HEADER_HIDE_DP_PER_SECOND = 80f
-
     /**
      * The status-bar tint over scrolled photos. Photos tints rather than hides them (they stay faintly visible under
      * the clock); the opacity is estimated from its 7.94 screenshots, since the value comes from the theme.
