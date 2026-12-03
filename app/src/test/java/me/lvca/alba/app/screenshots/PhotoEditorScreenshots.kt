@@ -40,7 +40,7 @@ class PhotoEditorScreenshots {
 
     private fun drawPhoto() = photo.also { photo ->
         val bitmap = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
-        for (x in 0 until 120) for (y in 0 until 80) bitmap.setPixel(x, y, if (y < 50) Color.rgb(214, 84, 62) else Color.rgb(127, 176, 105))
+        for (x in 0 until 120) for (y in 0 until 80) bitmap.setPixel(x, y, if (y < 50) Color.rgb(91, 141, 184) else Color.rgb(127, 176, 105))
         photo.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
