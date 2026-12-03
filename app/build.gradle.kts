@@ -111,6 +111,14 @@ roborazzi {
     outputDir.set(file("src/test/screenshots"))
 }
 
+// The goldens decide whether a verify run passes, but Roborazzi does not declare them as test inputs. Declared here, a
+// change to them re-runs the tests instead of reusing a result from the build cache.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("src/test/screenshots"))
+        .withPropertyName("screenshotGoldens")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 sentry {
     ignoredBuildTypes.set(setOf("benchmark", "profile"))
     org.set(sentryProperties.getProperty("org", "mannaworks"))
