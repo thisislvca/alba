@@ -356,13 +356,10 @@ internal fun GalleryHome(
         // A short grid can fit after collapse; it must still allow a reverse drag to restore the header.
         val collapseAllowed by rememberUpdatedState(collapseHeader)
         val reducedMotion = reduceGalleryMotion()
-        val reducedMotionNow by rememberUpdatedState(reducedMotion)
-        val headerScroll = remember(headerState, libraryGrid, uiDensity, motion) {
-            GalleryHeaderScroll(headerState, HeaderScrollGate(GalleryFeel.HEADER_REVEAL_DP_PER_SECOND * uiDensity.density,
-                GalleryFeel.HEADER_HIDE_DP_PER_SECOND * uiDensity.density), motion,
-                enabled = { collapseAllowed && (headerState.heightOffset < 0f || libraryGrid.canScrollForward || libraryGrid.canScrollBackward) },
-                reducedMotion = { reducedMotionNow })
-        }
+        // Material's enter-always behaviour: the header follows the scroll 1:1 both ways and snaps when it stops.
+        val headerScroll = TopAppBarDefaults.enterAlwaysScrollBehavior(headerState,
+            canScroll = { collapseAllowed && (headerState.heightOffset < 0f || libraryGrid.canScrollForward || libraryGrid.canScrollBackward) },
+            snapAnimationSpec = if (reducedMotion) snap() else motion.fastSpatialSpec())
         val headerHidden by remember { derivedStateOf { headerState.collapsedFraction >= .99f } }
         // Returning the header is independent of reaching the beginning of the grid.
         val galleryScrolled by remember(libraryGrid, headerState) {
@@ -486,7 +483,7 @@ internal fun GalleryHome(
         Row(Modifier.fillMaxSize().windowInsetsPadding(sideInsets.only(if (wide) WindowInsetsSides.End else WindowInsetsSides.Horizontal))) {
             if (wide) GalleryNavigationRail(selectedTab(), { navigate(it) },
                 Modifier.onSizeChanged { railWidth = with(uiDensity) { it.width.toDp() } })
-            Scaffold(modifier = Modifier.weight(1f).nestedScroll(headerScroll)
+            Scaffold(modifier = Modifier.weight(1f).nestedScroll(headerScroll.nestedScrollConnection)
                 .then(if (collapseTitle) Modifier.nestedScroll(titleScroll.nestedScrollConnection) else Modifier), contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 containerColor = if (phonePhotos) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,
                 topBar = {
