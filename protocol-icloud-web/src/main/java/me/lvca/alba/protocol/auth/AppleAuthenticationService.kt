@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -180,18 +181,13 @@ class AppleAuthenticationService internal constructor(
 
             PendingTwoFactorRoute.SMS -> {
                 val verification = transport.execute(
-                    AppleHttpRequest(
-                        method = "POST",
-                        url = "$AUTH_ENDPOINT/verify/phone/securitycode",
-                        headers = authHeaders(pending.clientId),
-                        body = buildJsonObject {
-                            putJsonObject("phoneNumber") {
-                                put("id", pending.phoneId ?: error("Missing trusted phone id"))
-                            }
-                            putJsonObject("securityCode") { put("code", code) }
-                            put("mode", "sms")
-                        }.toString(),
-                    ),
+                    authRequest("POST", "/verify/phone/securitycode", pending.clientId) {
+                        putJsonObject("phoneNumber") {
+                            put("id", pending.phoneId ?: error("Missing trusted phone id"))
+                        }
+                        putJsonObject("securityCode") { put("code", code) }
+                        put("mode", "sms")
+                    },
                 )
                 requireAcceptedSecurityCode(verification, smsRoute = true)
                 true
@@ -199,13 +195,7 @@ class AppleAuthenticationService internal constructor(
         }
         if (!verified) throw invalidTwoFactorCode()
 
-        val trust = transport.execute(
-            AppleHttpRequest(
-                method = "GET",
-                url = "$AUTH_ENDPOINT/2sv/trust",
-                headers = authHeaders(pending.clientId),
-            ),
-        )
+        val trust = transport.execute(authRequest("GET", "/2sv/trust", pending.clientId))
         if (trust.code !in 200..299) {
             throw AppleProtocolException(
                 AppleProtocolError.SESSION_EXPIRED,
@@ -220,14 +210,9 @@ class AppleAuthenticationService internal constructor(
 
     private suspend fun verifyLegacyTrustedDevice(pending: PendingAuth, code: String): Boolean {
         val verification = transport.execute(
-            AppleHttpRequest(
-                method = "POST",
-                url = "$AUTH_ENDPOINT/verify/trusteddevice/securitycode",
-                headers = authHeaders(pending.clientId),
-                body = buildJsonObject {
-                    putJsonObject("securityCode") { put("code", code) }
-                }.toString(),
-            ),
+            authRequest("POST", "/verify/trusteddevice/securitycode", pending.clientId) {
+                putJsonObject("securityCode") { put("code", code) }
+            },
         )
         requireAcceptedSecurityCode(verification)
         return true
@@ -263,11 +248,7 @@ class AppleAuthenticationService internal constructor(
         val pending = requireNotNull(pendingAuth) { "No Apple verification challenge is active" }
         when (pending.route) {
             PendingTwoFactorRoute.LEGACY_TRUSTED_DEVICE -> {
-                val request = AppleHttpRequest(
-                    method = "GET",
-                    url = "$AUTH_ENDPOINT/verify/trusteddevice",
-                    headers = authHeaders(pending.clientId),
-                )
+                val request = authRequest("GET", "/verify/trusteddevice", pending.clientId)
                 if (transport.execute(request).code !in 200..299) throw resendFailed()
             }
 
@@ -290,17 +271,7 @@ class AppleAuthenticationService internal constructor(
             }
 
             PendingTwoFactorRoute.SMS -> {
-                val request = AppleHttpRequest(
-                    method = "PUT",
-                    url = "$AUTH_ENDPOINT/verify/phone",
-                    headers = authHeaders(pending.clientId),
-                    body = buildJsonObject {
-                        putJsonObject("phoneNumber") {
-                            put("id", pending.phoneId ?: error("Missing trusted phone id"))
-                        }
-                        put("mode", "sms")
-                    }.toString(),
-                )
+                val request = smsRequest(pending.clientId, pending.phoneId ?: error("Missing trusted phone id"))
                 if (transport.execute(request).code !in 200..299) throw resendFailed()
             }
         }
@@ -326,15 +297,14 @@ class AppleAuthenticationService internal constructor(
         return AppleSignInResult.RequiresTwoFactor(pending.appleId, TwoFactorDelivery.SMS, phone.hint)
     }
 
-    private fun smsRequest(clientId: String, phoneId: String) = AppleHttpRequest(
-        method = "PUT",
-        url = "$AUTH_ENDPOINT/verify/phone",
-        headers = authHeaders(clientId),
-        body = buildJsonObject {
-            putJsonObject("phoneNumber") { put("id", phoneId) }
-            put("mode", "sms")
-        }.toString(),
-    )
+    private fun smsRequest(clientId: String, phoneId: String) = authRequest("PUT", "/verify/phone", clientId) {
+        putJsonObject("phoneNumber") { put("id", phoneId) }
+        put("mode", "sms")
+    }
+
+    /** A request to the Apple ID endpoint at [path], with the sign-in headers for [clientId] and an optional JSON [body]. */
+    private fun authRequest(method: String, path: String, clientId: String, body: (JsonObjectBuilder.() -> Unit)? = null) =
+        AppleHttpRequest(method, "$AUTH_ENDPOINT$path", authHeaders(clientId), body?.let { buildJsonObject(it).toString() })
 
     suspend fun logout(snapshot: AppleSessionSnapshot) {
         try {
@@ -374,18 +344,13 @@ class AppleAuthenticationService internal constructor(
         publicA: ByteArray,
     ): JsonObject {
         val response = transport.execute(
-            AppleHttpRequest(
-                method = "POST",
-                url = "$AUTH_ENDPOINT/signin/init",
-                headers = authHeaders(clientId),
-                body = buildJsonObject {
-                    put("a", encodeBase64(publicA))
-                    put("accountName", appleId)
-                    putJsonArray("protocols") {
-                        AppleSrpProtocol.entries.forEach { add(JsonPrimitive(it.wireValue)) }
-                    }
-                }.toString(),
-            ),
+            authRequest("POST", "/signin/init", clientId) {
+                put("a", encodeBase64(publicA))
+                put("accountName", appleId)
+                putJsonArray("protocols") {
+                    AppleSrpProtocol.entries.forEach { add(JsonPrimitive(it.wireValue)) }
+                }
+            },
         )
         if (response.code == HTTP_TOO_MANY_REQUESTS) throw tooManyAttempts()
         if (response.code !in 200..299) throw invalidCredentials()
@@ -400,21 +365,16 @@ class AppleAuthenticationService internal constructor(
     ): AppleHttpResponse {
         val trustToken = transport.headers.trustToken
         return transport.execute(
-            AppleHttpRequest(
-                method = "POST",
-                url = "$AUTH_ENDPOINT/signin/complete?isRememberMeEnabled=true",
-                headers = authHeaders(clientId),
-                body = buildJsonObject {
-                    put("accountName", appleId)
-                    put("c", challengeId)
-                    put("m1", encodeBase64(proof.clientProof))
-                    put("m2", encodeBase64(proof.expectedServerProof))
-                    put("rememberMe", true)
-                    putJsonArray("trustTokens") {
-                        trustToken?.let { add(JsonPrimitive(it)) }
-                    }
-                }.toString(),
-            ),
+            authRequest("POST", "/signin/complete?isRememberMeEnabled=true", clientId) {
+                put("accountName", appleId)
+                put("c", challengeId)
+                put("m1", encodeBase64(proof.clientProof))
+                put("m2", encodeBase64(proof.expectedServerProof))
+                put("rememberMe", true)
+                putJsonArray("trustTokens") {
+                    trustToken?.let { add(JsonPrimitive(it)) }
+                }
+            },
         )
     }
 
@@ -464,13 +424,7 @@ class AppleAuthenticationService internal constructor(
             }
         }
 
-        val trustedDevice = transport.execute(
-            AppleHttpRequest(
-                method = "GET",
-                url = "$AUTH_ENDPOINT/verify/trusteddevice",
-                headers = authHeaders(clientId),
-            ),
-        )
+        val trustedDevice = transport.execute(authRequest("GET", "/verify/trusteddevice", clientId))
         if (trustedDevice.code in 200..299) {
             return PendingAuth(
                 appleId = appleId,
@@ -511,13 +465,7 @@ class AppleAuthenticationService internal constructor(
 
     /** `GET /appleauth/auth` with [accept], or null when the request itself failed. */
     private suspend fun authOptionsResponse(clientId: String, accept: String): AppleHttpResponse? = try {
-        transport.execute(
-            AppleHttpRequest(
-                method = "GET",
-                url = AUTH_ENDPOINT,
-                headers = authHeaders(clientId) + ("Accept" to accept),
-            ),
-        )
+        transport.execute(authRequest("GET", "", clientId).let { it.copy(headers = it.headers + ("Accept" to accept)) })
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
