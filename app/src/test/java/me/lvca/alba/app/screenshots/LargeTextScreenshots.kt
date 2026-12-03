@@ -4,8 +4,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.DiagnosticsConsent
 import me.lvca.alba.app.account.PhoneStorageState
 import me.lvca.alba.app.account.SessionState
@@ -26,7 +24,7 @@ import java.util.TimeZone
 
 /**
  * Settings rows at Android's largest text size (2×), where a row's button can leave its title almost no room. Italian
- * is captured too: its labels ("Apri impostazioni") are the longest. Recorded and compared like [AppScreenshots].
+ * is captured too: its labels ("Apri impostazioni") are the longest. Rendered like [AppScreenshots].
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "en-rUS-w411dp-h914dp-port-hdpi")
@@ -50,8 +48,7 @@ class LargeTextScreenshots {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/font-2.0/$name.png",
-            roborazziOptions = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f)))
+        renderScreenshot("font-2.0", name)
     }
 
     @Test fun permissions() {

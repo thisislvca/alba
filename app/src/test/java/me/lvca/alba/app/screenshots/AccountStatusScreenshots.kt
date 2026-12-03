@@ -4,8 +4,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.DiagnosticsConsent
 import me.lvca.alba.app.account.PhoneStorageState
 import me.lvca.alba.app.account.SessionState
@@ -25,8 +23,8 @@ import org.robolectric.annotation.Config
 import java.util.TimeZone
 
 /**
- * Goldens of the account's status pages, from fixed state: the Permissions page as dots and words with one row open,
- * and iCloud Photos not active as numbered steps. Recorded and compared like [AppScreenshots]; the account is invented.
+ * Screenshots of the account's status pages, from fixed state: the Permissions page as dots and words with one row open,
+ * and iCloud Photos not active as numbered steps. Rendered like [AppScreenshots]; the account is invented.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = STANDARD)
@@ -45,7 +43,7 @@ class AccountStatusScreenshots {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/standard/$name.png", roborazziOptions = strict)
+        renderScreenshot("standard", name)
     }
 
     @Test fun permissions() {
@@ -64,8 +62,5 @@ class AccountStatusScreenshots {
         val online = NetworkStatus(true, false)
     }
 }
-
-/** Any changed pixel fails verification, as in [AppScreenshots]. */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 private const val STANDARD = "en-rUS-w411dp-h914dp-port-hdpi"

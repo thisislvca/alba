@@ -19,7 +19,7 @@ Notes for coding agents and contributors. Product direction is in [VISION.md](VI
 
 ## Tests
 
-- Put a test in the lowest layer that can show the behaviour: plain JVM, Robolectric UI from fixed state (`setAlbaContent`), screenshot goldens, and only then a device test. A device test that doesn't need a device is in the wrong layer.
+- Put a test in the lowest layer that can show the behaviour: plain JVM, Robolectric UI from fixed state (`setAlbaContent`) and the UI checks, and only then a device test. A device test that doesn't need a device is in the wrong layer.
 - Locally, run the JVM layers before pushing. Run a device test class only when a change touches device-only behaviour, and only the classes it affects. Never run the whole device suite locally: CI runs it.
 - CI runs every device test on the Pixel 9 (API 36) on every pull request and push to `main`; nightly and manual runs add the `@Smoke` tests on API 30 and a compact phone. `@Smoke` is the fast subset for local runs. A test that passes only on the retry is listed as flaky in the job summary. Fix it at the root, don't add waits.
 - Whole-app tests use `AlbaAppRule` (JVM and device): it signs in the fixture account, a verified iCloud account that never reaches Apple, loads its library into the repository before the activity starts and holds Compose until it is on screen, so never wait for the initial library. A request to Apple that the fixture account does not answer fails the test. A journey with no device-only step (MediaStore, permissions, real intents, system dialogs, WorkManager, video playback, real rendering or system bars) belongs in the JVM `AlbaAppRule` tests.
@@ -27,21 +27,11 @@ Notes for coding agents and contributors. Product direction is in [VISION.md](VI
 - Find what a test clicks, types into, scrolls to or waits on by `testTag`; add a stable tag to the UI when one is missing. Match text only where the test checks the wording, as `LocalizationTest` does.
 - Never weaken an assertion to make a test pass. When behaviour changes on purpose, change the test to check the new behaviour.
 
-## Screenshot goldens
+## Screenshot report
 
-Goldens are recorded and compared on Linux in CI, with a zero-pixel threshold. A local run renders them but doesn't compare.
+Screenshots are a review aid, not a check. The screenshot tests write each screen to `app/build/screenshots/` and compare nothing; whether a screen is broken is for the blocking UI checks in `app/src/test/.../uichecks` (overlap, clipping, touch targets, contrast).
 
-When a change alters how a screen looks on purpose, push it:
-
-1. CI's "JVM tests" job fails on the differing screens. If those are the only failures (no other test failed, and the "Build" and "Lint and static analysis" jobs passed), an "Update screenshot goldens" job records every golden on Linux, commits the changed images under `app/src/test/screenshots` to your branch as the repository's GitHub App (`test: update screenshot goldens`), and comments on the pull request with the changed, new and removed screens by variant. The push starts a fresh run, which replaces the old one.
-2. Open the pull request's Files changed, look at the images and check they're the differences you meant.
-3. Merge once the new run is green. Merging accepts the images.
-
-Goldens left over from a removed screenshot test are deleted the same way. This works for branches of this repository only. For a fork, or a branch without a pull request, open Actions > CI > Run workflow, pick the branch and tick "record-screenshots": it records and pushes the same way. If the head commit is already a bot golden update and the screenshots still differ, rendering isn't deterministic: CI fails instead of committing again, so fix what varies. Re-recorded PNGs whose pixels are unchanged are dropped before the bot commits, so only real pixel changes reach a commit.
-
-Both paths push with the App's token, because a push with the default `GITHUB_TOKEN` starts no CI. The App's ID and private key are the repository secrets `ALBA_BOT_APP_ID` and `ALBA_BOT_PRIVATE_KEY`. Without them the update fails and names the missing one; there is no fallback. To create them, register a GitHub App with Contents: read and write on this repository, install it there, and store its ID and a generated private key (the whole `.pem` file) as those two secrets.
-
-Never commit goldens recorded on a Mac.
+On every pull request, CI's "Screenshot report" job renders them on the pull request and on its base and keeps one comment up to date with a before and after table of the screens whose pixels changed (README "Screenshot report"). It never fails because a screen changed, and "Android checks" does not need it. When you change how a screen looks on purpose, look at the comment and check the changes are the ones you meant. No images are committed.
 
 ## Emulators
 
@@ -51,7 +41,7 @@ Never commit goldens recorded on a Mac.
 
 ## Cloud sessions
 
-Claude Code cloud sessions (claude.ai/code) build Alba and run the JVM layers: unit tests, Robolectric and screenshot rendering. They have no emulator, so device tests stay in CI, and goldens are still recorded only by CI's bot.
+Claude Code cloud sessions (claude.ai/code) build Alba and run the JVM layers: unit tests, Robolectric and screenshot rendering. They have no emulator, so device tests stay in CI, and the screenshot report is still CI's.
 
 - `scripts/cloud/setup.sh` installs the Android SDK packages CI uses into `/opt/android-sdk`. The cloud image already has JDK 21.
 - The SessionStart hook in `.claude/settings.json` runs `scripts/cloud/session-start.sh`. It installs the SDK if the setup script didn't, and exports `JAVA_HOME`, `ANDROID_HOME` and CI's no-Sentry variables. On your own machine it does nothing.

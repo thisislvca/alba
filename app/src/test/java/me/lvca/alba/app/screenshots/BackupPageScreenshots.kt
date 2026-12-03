@@ -2,8 +2,6 @@ package me.lvca.alba.app.screenshots
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.DiagnosticsConsent
 import me.lvca.alba.app.account.PhoneStorageState
 import me.lvca.alba.app.account.SessionState
@@ -28,8 +26,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * Goldens of the Backup page and the backup consent dialog, from fixed state: backing up with the ring counting, and the
- * dialog with its storage meter. The page's other states are checked in `BackupPageTest`. Recorded and compared like
+ * Screenshots of the Backup page and the backup consent dialog, from fixed state: backing up with the ring counting,
+ * and the dialog with its storage meter. The page's other states are checked in `BackupPageTest`. Rendered like
  * [AppScreenshots]; the account is invented.
  */
 @RunWith(AndroidJUnit4::class)
@@ -39,7 +37,7 @@ class BackupPageScreenshots {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/standard/$name.png", roborazziOptions = strict)
+        renderScreenshot("standard", name)
     }
 
     @Test fun backingUp() {
@@ -76,8 +74,5 @@ class BackupPageScreenshots {
         val storage = CloudStorageUsage(usedBytes = 112L * GIB, totalBytes = 200L * GIB, categories = emptyList(), checkedAtEpochMillis = 0)
     }
 }
-
-/** Any changed pixel fails verification, as in [AppScreenshots]. */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 private const val STANDARD = "en-rUS-w411dp-h914dp-port-hdpi"
