@@ -28,7 +28,8 @@ jobs:
   # needs, and setup-gradle restores the Gradle build cache (org.gradle.caching) from that job's last run on main, so
   # tasks whose inputs did not change come FROM-CACHE. Only main writes the cache; other branches and pull requests read
   # it, which keeps the repository's cache within GitHub's limit.
-  build:
+  # Not "build": setup-gradle keys its cache by job id, and the release workflow has a "build" job.
+  assemble:
     name: Build
     if: github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
     runs-on: ubuntu-24.04
@@ -196,9 +197,9 @@ jobs:
     # The commit is pushed with a token from the App (secrets ALBA_BOT_APP_ID and ALBA_BOT_PRIVATE_KEY): a GITHUB_TOKEN
     # push would start no workflows. GITHUB_TOKEN only comments, which is why this job alone has pull-requests: write.
     name: Update screenshot goldens
-    needs: [build, jvm-tests, lint]
+    needs: [assemble, jvm-tests, lint]
     if: >-
-      ${{ !cancelled() && needs.jvm-tests.outputs.update-goldens == 'true' && needs.build.result == 'success'
+      ${{ !cancelled() && needs.jvm-tests.outputs.update-goldens == 'true' && needs.assemble.result == 'success'
       && needs.lint.result == 'success' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-24.04
@@ -409,7 +410,7 @@ jobs:
     # The required check of branch protection: passes only when every job above passed.
     name: Android checks
     if: always() && github.repository != 'thisislvca/mela-archive' && !inputs.record-screenshots
-    needs: [build, jvm-tests, lint, update-screenshots, instrumentation]
+    needs: [assemble, jvm-tests, lint, update-screenshots, instrumentation]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
