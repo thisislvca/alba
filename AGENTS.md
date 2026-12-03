@@ -33,7 +33,7 @@ Goldens are recorded and compared on Linux in CI, with a zero-pixel threshold. A
 
 When a change alters how a screen looks on purpose, push it:
 
-1. CI's JVM job fails on the differing screens. If those are the only failures (no other test, build, lint, detekt or ktlint failure), an "Update screenshot goldens" job records every golden on Linux, commits the changed images under `app/src/test/screenshots` to your branch as the repository's GitHub App (`test: update screenshot goldens`), and comments on the pull request with the changed, new and removed screens by variant. The push starts a fresh run, which replaces the old one.
+1. CI's "JVM tests" job fails on the differing screens. If those are the only failures (no other test failed, and the "Build" and "Lint and static analysis" jobs passed), an "Update screenshot goldens" job records every golden on Linux, commits the changed images under `app/src/test/screenshots` to your branch as the repository's GitHub App (`test: update screenshot goldens`), and comments on the pull request with the changed, new and removed screens by variant. The push starts a fresh run, which replaces the old one.
 2. Open the pull request's Files changed, look at the images and check they're the differences you meant.
 3. Merge once the new run is green. Merging accepts the images.
 
