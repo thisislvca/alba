@@ -13,7 +13,6 @@ import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.dateMillis
 import me.lvca.alba.engine.model.isShared
 import me.lvca.alba.protocol.account.ICloudAccountState
-import me.lvca.alba.protocol.fixture.isDemoSharedId
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -105,7 +104,7 @@ internal class PhoneOnlyIndex {
     private val inCloud = HashMap<PhoneKey, Boolean>()
 
     fun apply(items: List<GalleryMedia>, accountState: ICloudAccountState): Set<String> {
-        if (accountState !is ICloudAccountState.SignedIn && accountState != ICloudAccountState.Demo) return emptySet()
+        if (accountState !is ICloudAccountState.SignedIn) return emptySet()
         val library = items.filter { it.origin == MediaOrigin.ICLOUD && !it.isTrashed && !it.isShared }
         val keys = library.mapNotNull { item -> item.byteCount?.takeIf { it > 0 }?.let { CloudKey(item.fileName, it, item.capturedAtEpochMillis) } }
         if (keys != cloud) {
@@ -167,7 +166,7 @@ internal fun visibleCollections(
     accountState: ICloudAccountState,
     deviceFolders: List<GalleryCollection>,
 ): List<GalleryCollection> =
-    (if (accountState is ICloudAccountState.SignedIn || accountState == ICloudAccountState.Demo) collections else emptyList()) + deviceFolders
+    (if (accountState is ICloudAccountState.SignedIn) collections else emptyList()) + deviceFolders
 
 internal fun projectTransfers(transfers: List<TransferView>): TransferContent {
     val byMediaId = LinkedHashMap<String, TransferView>()
@@ -193,11 +192,9 @@ internal fun buildGallerySections(
     return groupedItems.map { (month, media) -> GallerySection(month, media) }
 }
 
-private fun GalleryMedia.isVisibleFor(accountState: ICloudAccountState): Boolean = when (accountState) {
-    is ICloudAccountState.SignedIn -> true
-    ICloudAccountState.Demo -> !id.startsWith("icloud:") && (!isShared || isDemoSharedId(id))
-    else -> origin == MediaOrigin.DEVICE
-}
+/** Signed in, everything the catalog holds (only ever this account's); otherwise only the phone's own items. */
+private fun GalleryMedia.isVisibleFor(accountState: ICloudAccountState): Boolean =
+    accountState is ICloudAccountState.SignedIn || origin == MediaOrigin.DEVICE
 
 internal class GallerySectionProjection {
     private var previous: List<GalleryMedia> = emptyList()

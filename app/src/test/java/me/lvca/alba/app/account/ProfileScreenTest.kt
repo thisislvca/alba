@@ -107,17 +107,15 @@ class ProfileScreenTest {
         compose.onNodeWithTag("profile-about").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun expiredAccountDoesNotShowDemoAllowanceAndCanReconnect() {
-        render({ false }, state = ICloudAccountState.SignedIn("alex@example.com", SessionStatus.EXPIRED), demoStorage = true)
-        compose.onNodeWithText("200 GB").assertDoesNotExist()
-        compose.onNodeWithText("Storage usage is not available yet.").assertExists()
+    @Test fun expiredAccountCanReconnect() {
+        render({ false }, state = ICloudAccountState.SignedIn("alex@example.com", SessionStatus.EXPIRED))
         compose.onNodeWithTag("profile-sign-in").performScrollTo().performClick()
         compose.onNodeWithText("alex@example.com").assertIsDisplayed()
         compose.onNodeWithText("Password").assertIsDisplayed()
     }
 
     private fun render(dark: () -> Boolean, locale: String = "en", scale: Float = 1f,
-        state: ICloudAccountState = account, demoStorage: Boolean = false, uriHandler: UriHandler? = null,
+        state: ICloudAccountState = account, uriHandler: UriHandler? = null,
         storage: CloudStorageUsage = usage, photo: ByteArray? = avatar) {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val config = Configuration(base.resources.configuration).apply { setLocales(LocaleList.forLanguageTags(locale)); fontScale = scale }
@@ -140,8 +138,8 @@ class ProfileScreenTest {
                     ICloudAccountScreen(
                         session = SessionState(accountState = state, network = NetworkStatus(true, false),
                             lastRefreshedAt = java.time.Instant.ofEpochMilli(1_790_000_000_000),
-                            accountInfo = AccountInfo(storage = storage.copy(isDemo = demoStorage), photosAvailable = true,
-                                profile = if (demoStorage) null else CloudAccountProfile("Alex Example", photo,
+                            accountInfo = AccountInfo(storage = storage, photosAvailable = true,
+                                profile = CloudAccountProfile("Alex Example", photo,
                                     CloudStoragePlan(setOf(CloudPlanSource.ICLOUD_PLUS), 200L shl 30)))),
                         transfers = TransferState(backup = BackupView(false)),
                         phoneStorage = PhoneStorageState(usage = me.lvca.alba.engine.model.LocalMediaStorage(120_000_000, 480_000_000, 2_400_000_000, 42_000_000_000)),

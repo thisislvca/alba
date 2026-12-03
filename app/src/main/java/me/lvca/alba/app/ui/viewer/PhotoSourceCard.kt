@@ -13,11 +13,10 @@ import me.lvca.alba.app.ui.designsystem.AlbaCard
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
 import me.lvca.alba.app.ui.label
 import me.lvca.alba.engine.model.*
-import me.lvca.alba.protocol.account.ICloudAccountState
 
 /** Where the photo is kept and whether its original is on the phone. Only claims the local catalog establishes. */
 @Composable
-internal fun PhotoSourceCard(media: GalleryMedia, account: ICloudAccountState, transfer: TransferView?) {
+internal fun PhotoSourceCard(media: GalleryMedia, transfer: TransferView?) {
     val colors = viewerColors()
     val verified = transfer?.state == TransferViewState.VERIFIED
     val source = when {
@@ -26,7 +25,6 @@ internal fun PhotoSourceCard(media: GalleryMedia, account: ICloudAccountState, t
         verified && transfer?.alreadyInICloud == true -> stringResource(R.string.already_in_icloud)
         verified -> stringResource(R.string.verified_in_icloud)
         media.origin == MediaOrigin.DEVICE -> stringResource(R.string.this_phone)
-        account == ICloudAccountState.Demo -> stringResource(R.string.library)
         else -> stringResource(R.string.personal_icloud_library)
     }
     AlbaCard(Modifier.testTag("photo-source"), color = colors.card, contentColor = colors.foreground) {

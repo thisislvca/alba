@@ -33,7 +33,6 @@ import me.lvca.alba.engine.model.MediaDetails
 import me.lvca.alba.engine.model.MediaKind
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.mediaFormatLabel
-import me.lvca.alba.protocol.account.ICloudAccountState
 import java.io.File
 import java.text.NumberFormat
 import java.time.Duration
@@ -67,7 +66,7 @@ internal fun PhotoInfoHeader(media: GalleryMedia, onClose: (() -> Unit)?, modifi
  * the viewer's sheet and any other surface that shows Info, so they never drift apart.
  */
 @Composable
-internal fun PhotoInfoContent(media: GalleryMedia, account: ICloudAccountState, transfer: TransferView?, modifier: Modifier = Modifier) {
+internal fun PhotoInfoContent(media: GalleryMedia, transfer: TransferView?, modifier: Modifier = Modifier) {
     val labelColor = LocalContentColor.current
     val factModifier = Modifier.fillMaxWidth().padding(top = 16.dp)
     val reading = rememberFileReading(media)
@@ -88,7 +87,7 @@ internal fun PhotoInfoContent(media: GalleryMedia, account: ICloudAccountState, 
             AlbaFact(stringResource(R.string.photo_added), timestampLabel(added), factModifier.testTag("photo-added"), labelColor = labelColor)
         }
         Spacer(Modifier.height(16.dp))
-        PhotoSourceCard(media, account, transfer)
+        PhotoSourceCard(media, transfer)
     }
 }
 

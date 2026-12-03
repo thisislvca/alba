@@ -7,13 +7,10 @@ import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -21,14 +18,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import me.lvca.alba.app.AlbaDependencies
 import me.lvca.alba.app.AlbaEffect
 import me.lvca.alba.app.EffectQueue
 import me.lvca.alba.app.R
 import me.lvca.alba.app.actions.MediaAction
 import me.lvca.alba.app.actions.MediaActionKey
 import me.lvca.alba.app.actions.MediaActionRunner
-import me.lvca.alba.app.demo.DemoTransferMode
-import me.lvca.alba.app.diagnostics.AlbaDiagnostics
 import me.lvca.alba.app.diagnostics.DiagnosticOperation
 import me.lvca.alba.app.diagnostics.measure
 import me.lvca.alba.app.gallery.GalleryBrowser
@@ -43,7 +39,6 @@ import me.lvca.alba.app.platform.PHONE_TRASH_LIMIT
 import me.lvca.alba.app.work.BackgroundSessionDecision
 import me.lvca.alba.app.work.backgroundSessionDecision
 import me.lvca.alba.engine.companion.BatchAction
-import me.lvca.alba.engine.companion.GalleryBatchActions
 import me.lvca.alba.engine.model.BackupDraftId
 import me.lvca.alba.engine.model.BackupLibrarySummary
 import me.lvca.alba.engine.model.BackupProgress
@@ -53,15 +48,11 @@ import me.lvca.alba.engine.model.BackupView
 import me.lvca.alba.engine.model.BatchItem
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.FreeUpSpaceCandidates
-import me.lvca.alba.engine.model.GalleryRepository
 import me.lvca.alba.engine.model.MediaOrigin
-import me.lvca.alba.engine.model.PhotoCompanion
 import me.lvca.alba.engine.model.SystemConsentCallback
 import me.lvca.alba.engine.model.TransferId
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.TrashAttemptId
-import me.lvca.alba.protocol.account.ICloudAccountManager
-import me.lvca.alba.protocol.account.ICloudAccountState
 
 /** Batches, uploads and automatic backup, as the UI shows them. */
 data class TransferState(
@@ -109,44 +100,38 @@ data class BackupSetup(
     val includeExisting: Boolean = true,
     /** What "Back up all" would upload; null until counted, or when it cannot be. */
     val library: BackupLibrarySummary? = null,
-) {
-    val demo: Boolean get() = DemoTransferMode.owns(draftId)
-}
+)
 
 /**
  * Moves media in and out of the library: batch downloads and removals, uploads, automatic backup and the verified
- * trash handoff. Upload and backup behaviour comes from a [TransferMode], so the demo is a mode rather than a branch.
+ * trash handoff. Uploads and backup themselves go through [Uploads].
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 internal class TransferController(
     private val scope: CoroutineScope,
     private val savedState: SavedStateHandle,
-    private val accountManager: ICloudAccountManager,
-    private val photos: PhotoCompanion,
-    private val repository: GalleryRepository,
-    private val batches: GalleryBatchActions,
-    private val scheduler: TransferScheduler,
-    private val diagnostics: AlbaDiagnostics,
+    dependencies: AlbaDependencies,
     private val messages: UserMessages,
     private val runner: MediaActionRunner,
     private val effects: EffectQueue,
     private val gallery: GalleryBrowser,
-    private val live: LiveTransferMode,
-    private val demo: DemoTransferMode,
 ) {
-    private val isDemo = accountManager.state.map { it == ICloudAccountState.Demo }.distinctUntilChanged()
-    private val mode: TransferMode get() = if (accountManager.state.value == ICloudAccountState.Demo) demo else live
-    private fun modeFor(draftId: BackupDraftId): TransferMode = if (DemoTransferMode.owns(draftId)) demo else live
+    private val accountManager = dependencies.accountManager
+    private val photos = dependencies.photos
+    private val repository = dependencies.repository
+    private val batches = dependencies.batches
+    private val scheduler = dependencies.transferScheduler
+    private val diagnostics = dependencies.diagnostics
+    private val uploads = Uploads(photos, batches, scheduler, messages, dependencies.backupPreferences)
 
     private val backupSetup = BackupSetupStore(savedState)
 
     /** Backup status, settings, prompts and "Free up space". */
-    val backup = BackupController(scope, savedState, photos, live.preferences, scheduler, messages, effects, isDemo = { mode === demo })
+    val backup = BackupController(scope, savedState, photos, uploads.preferences, scheduler, messages, effects)
 
     val state: StateFlow<TransferState> = combine(
         combine(batches.observe(), accountManager.state) { rows, _ -> rows },
-        isDemo.flatMapLatest { if (it) demo.transfers else live.transfers }.map(::projectTransfers).flowOn(Dispatchers.Default),
-        isDemo.flatMapLatest { if (it) demo.backup else live.backup },
+        uploads.transfers.map(::projectTransfers).flowOn(Dispatchers.Default),
+        uploads.backup,
         backupSetup.setup,
         backup.extras,
     ) { batchRows, transfers, backup, setup, extra ->
@@ -166,9 +151,6 @@ internal class TransferController(
     init {
         // The process died after the user accepted the disclosure but before the UI asked Android for permissions.
         backupSetup.unlaunchedPermissions?.let { effects.send(AlbaEffect.RequestBackupPermissions(it)) }
-        scope.launch {
-            accountManager.state.collect { if (it != ICloudAccountState.Demo) demo.reset() }
-        }
     }
 
     fun runBatch(action: BatchAction) {
@@ -183,8 +165,7 @@ internal class TransferController(
         if (ids.isEmpty()) return
         gallery.clearSelection()
         if (action == BatchAction.UPLOAD) {
-            val mode = mode
-            launchBatchWork { mode.uploadGalleryMedia(ids) }
+            launchBatchWork { uploads.uploadGalleryMedia(ids) }
             return
         }
         launchBatchWork {
@@ -223,27 +204,19 @@ internal class TransferController(
     }
 
     fun requestUpload(mediaId: String) {
-        val mode = mode
-        launchBatchWork { mode.uploadGalleryMedia(listOf(mediaId)) }
+        launchBatchWork { uploads.uploadGalleryMedia(listOf(mediaId)) }
     }
 
     fun uploadPicked(uris: List<Uri>) {
-        val mode = mode
-        launchBatchWork { mode.uploadPicked(uris) }
-    }
-
-    /** Imports the bundled sample photo into the demo library. */
-    fun uploadDemoSample() {
-        if (mode === demo) launchBatchWork { demo.importSample() }
+        launchBatchWork { uploads.uploadPicked(uris) }
     }
 
     fun beginAutomaticBackup() {
-        val mode = mode
         scope.launch {
             try {
-                val draft = mode.beginBackup()
-                backupSetup.save(BackupSetup(draft.id, draft.destinationLabel, includeExisting = mode.includesExistingByDefault()))
-                countLibrary(mode, draft.id)
+                val draft = uploads.beginBackup()
+                backupSetup.save(BackupSetup(draft.id, draft.destinationLabel, includeExisting = uploads.includesExistingByDefault()))
+                countLibrary(draft.id)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 messages.show(error.toUserMessage(R.string.message_could_not_start_backup_setup))
@@ -252,9 +225,9 @@ internal class TransferController(
     }
 
     /** Counts what "Back up all" covers while the disclosure shows; without a count it names no number. */
-    private fun countLibrary(mode: TransferMode, draftId: BackupDraftId) = scope.launch {
+    private fun countLibrary(draftId: BackupDraftId) = scope.launch {
         val library = try {
-            mode.libraryToBackUp()
+            uploads.libraryToBackUp()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             null
@@ -273,7 +246,7 @@ internal class TransferController(
         val current = shown.copy(includeExisting = includeExisting).also(backupSetup::save)
         scope.launch {
             val effect = try {
-                modeFor(current.draftId).acceptBackup(current.draftId)
+                uploads.acceptBackup(current.draftId)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 clearSetup()
@@ -311,9 +284,8 @@ internal class TransferController(
     fun dismissBackupSetup() = clearSetup()
 
     fun disableAutomaticBackup() {
-        val mode = mode
         scope.launch {
-            try { mode.disableBackup() } catch (error: Exception) {
+            try { uploads.disableBackup() } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 messages.show(error.toUserMessage(R.string.message_could_not_disable_backup))
             }
@@ -322,26 +294,23 @@ internal class TransferController(
 
     /** Stages again an item that sent nothing to Apple. Uncertain uploads go through verification instead. */
     fun retryTransfer(transferId: TransferId) {
-        val mode = mode
         launchBatchWork {
-            mode.retry(transferId)
-            if (mode === live) scheduler.schedule()
+            uploads.retry(transferId)
+            scheduler.schedule()
         }
     }
 
     fun retryAllTransfers() {
-        val mode = mode
         launchBatchWork {
-            val retried = mode.retryAll()
-            if (retried > 0 && mode === live) scheduler.schedule()
+            val retried = uploads.retryAll()
+            if (retried > 0) scheduler.schedule()
             messages.show(UiMessage.quantity(R.plurals.retried_items, retried))
         }
     }
 
     fun continuePastUnresolved(transferId: TransferId) {
-        val mode = mode
         scope.launch {
-            try { mode.continuePastUnresolved(transferId) } catch (error: Throwable) {
+            try { uploads.continuePastUnresolved(transferId) } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 messages.show(error.toUserMessage(R.string.message_could_not_continue_the_upload_queue))
             }
@@ -418,9 +387,8 @@ internal class TransferController(
     }
 
     private fun finishBackup(draftId: BackupDraftId, includeExisting: Boolean) {
-        val mode = modeFor(draftId)
         scope.launch {
-            try { mode.finishBackup(draftId, includeExisting) } catch (error: Exception) {
+            try { uploads.finishBackup(draftId, includeExisting) } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 messages.show(error.toUserMessage(R.string.message_could_not_enable_backup))
             }

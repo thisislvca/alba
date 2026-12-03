@@ -16,6 +16,7 @@ import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.viewer.PlaybackSpeedSheet
 import me.lvca.alba.app.ui.viewer.VideoPlayer
 import me.lvca.alba.engine.model.*
+import me.lvca.alba.fixture.FixtureMedia
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -49,7 +50,7 @@ class VideoPlayerTest {
 
     @Test fun failedVideoCanRetryInPlace() {
         val broken = java.util.concurrent.atomic.AtomicBoolean(true)
-        val bytes = app.assets.open("fixture_video.mp4").use { it.readBytes() }
+        val bytes = FixtureMedia.video().use { it.readBytes() }
         compose.setContent { AlbaTheme(darkTheme = true) {
             VideoPlayer("retry-clip", reader = { _, position, count ->
                 if (broken.get()) throw java.io.IOException("Connection interrupted")

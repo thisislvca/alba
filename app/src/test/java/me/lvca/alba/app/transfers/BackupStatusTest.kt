@@ -54,7 +54,7 @@ class BackupStatusTest {
     }
 
     @Test
-    fun aRemotePauseSaysBackupWaitsForAnICloudChangeExceptInTheDemo() {
+    fun aRemotePauseSaysBackupWaitsForAnICloudChange() {
         val pause = ProtocolPause("upload-change", setOf(ProtocolArea.UPLOADS))
         val paused = TransferState(backup = BackupView(enabled = true, storageFullSinceEpochMillis = 1, protocolPause = pause),
             queue = listOf(transfer("a", TransferViewState.WAITING)))
@@ -67,8 +67,6 @@ class BackupStatusTest {
         assertEquals(BackupStatus.SignInNeeded,
             backupStatus(paused, ICloudAccountState.SignedIn("alex@example.com", SessionStatus.EXPIRED), wifi))
         assertEquals(BackupStatus.Off, backupStatus(paused.copy(backup = BackupView(enabled = false, protocolPause = pause)), signedIn, wifi))
-        assertEquals(BackupStatus.BackingUp(1),
-            backupStatus(paused.copy(backup = BackupView(enabled = true, protocolPause = pause)), ICloudAccountState.Demo, wifi))
     }
 
     @Test

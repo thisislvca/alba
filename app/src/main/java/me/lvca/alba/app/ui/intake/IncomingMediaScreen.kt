@@ -53,7 +53,6 @@ internal fun IncomingMediaScreen(request: IncomingRequest.Media, accountState: I
     close: () -> Unit, connect: () -> Unit, upload: (List<Uri>) -> Unit,
     sharedAlbums: List<GalleryCollection> = emptyList(), addToShared: AddToSharedAlbum = { _, _, _, _ -> }) {
     val context = LocalContext.current
-    val demo = accountState == ICloudAccountState.Demo
     val items by produceState<List<IncomingItem>?>(null, request) {
         value = request.uris.map { inspectIncoming(context, it) }
     }
@@ -86,7 +85,7 @@ internal fun IncomingMediaScreen(request: IncomingRequest.Media, accountState: I
             }
             if (confirm) {
                 val eligible = items.orEmpty().filter { UploadMediaFormat.isCandidate(it.mime) }
-                IncomingUploadConfirmation(demo, eligible.size, dismiss = { confirm = false }) {
+                IncomingUploadConfirmation(eligible.size, dismiss = { confirm = false }) {
                     confirm = false; sent = true
                     upload(eligible.map { it.uri })
                 }
@@ -144,7 +143,6 @@ private fun IncomingPages(items: List<IncomingItem>?, pager: PagerState, request
 private fun IncomingPanel(request: IncomingRequest.Media, loaded: List<IncomingItem>, page: Int, accountState: ICloudAccountState,
     message: UiMessage?, sent: Boolean, sharedAlbums: List<GalleryCollection>, close: () -> Unit, upload: (Boolean) -> Unit,
     addToShared: AddToSharedAlbum) {
-    val demo = accountState == ICloudAccountState.Demo
     var toShared by rememberSaveable(request) { mutableStateOf(false) }
     var sharedResult by rememberSaveable(request) { mutableStateOf<IncomingSharedResult?>(null) }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow,
@@ -153,8 +151,8 @@ private fun IncomingPanel(request: IncomingRequest.Media, loaded: List<IncomingI
         if (loaded.size > 1) Text(stringResource(R.string.incoming_position, page + 1, loaded.size))
         val eligible = loaded.filter { UploadMediaFormat.isCandidate(it.mime) }
         if (request.savedCopy || loaded.none { it.failure == null && it.mime != null }) return@Column
-        Text(stringResource(if (demo) R.string.demo_upload_disclosure else R.string.incoming_upload_explanation), style = MaterialTheme.typography.bodySmall)
-        val canUpload = (accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED || demo
+        Text(stringResource(R.string.incoming_upload_explanation), style = MaterialTheme.typography.bodySmall)
+        val canUpload = (accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED
         // Shared albums are offered only before anything was sent, and only when there is one to add to.
         val readable = loaded.filter { it.failure == null && it.mime != null }
         val canChoose = canUpload && sharedAlbums.isNotEmpty() && !sent && sharedResult == null
@@ -167,7 +165,7 @@ private fun IncomingPanel(request: IncomingRequest.Media, loaded: List<IncomingI
         }
         if (toShared && (canChoose || sharedResult != null)) {
             IncomingSharedDestination(request, readable, sharedAlbums, sharedResult, { sharedResult = it }, close, addToShared)
-        } else IncomingLibraryUpload(eligible.isNotEmpty(), sent, demo, canUpload, close, upload)
+        } else IncomingLibraryUpload(eligible.isNotEmpty(), sent, canUpload, close, upload)
         if (canChoose) Text(stringResource(R.string.incoming_album_note), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         message?.let { Text(it.localized(), style = MaterialTheme.typography.bodySmall) }
@@ -176,21 +174,17 @@ private fun IncomingPanel(request: IncomingRequest.Media, loaded: List<IncomingI
 
 /** Sending the items to the iCloud library, the default destination, and where that stands once sent. */
 @Composable
-private fun IncomingLibraryUpload(any: Boolean, sent: Boolean, demo: Boolean, canUpload: Boolean, close: () -> Unit, upload: (Boolean) -> Unit) {
+private fun IncomingLibraryUpload(any: Boolean, sent: Boolean, canUpload: Boolean, close: () -> Unit, upload: (Boolean) -> Unit) {
     if (any) Button(modifier = Modifier.testTag("queue-incoming-upload"), enabled = !sent, onClick = { upload(canUpload) }) {
-        Text(stringResource(libraryButtonLabel(sent, demo, canUpload)))
+        Text(stringResource(libraryButtonLabel(sent, canUpload)))
     }
     if (!sent) return
-    if (!demo) {
-        Text(stringResource(R.string.incoming_sent_library), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("incoming-library-status"))
-    }
+    Text(stringResource(R.string.incoming_sent_library), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("incoming-library-status"))
     TextButton(onClick = close) { Text(stringResource(R.string.incoming_view_library)) }
 }
 
-private fun libraryButtonLabel(sent: Boolean, demo: Boolean, canUpload: Boolean): Int = when {
-    sent && demo -> R.string.demo_import_requested
+private fun libraryButtonLabel(sent: Boolean, canUpload: Boolean): Int = when {
     sent -> R.string.incoming_upload_queued
-    demo -> R.string.demo_upload_title
     canUpload -> R.string.upload_phone_jpegs
     else -> R.string.incoming_connect
 }
@@ -230,11 +224,11 @@ private fun IncomingSharedDestination(request: IncomingRequest.Media, readable: 
 }
 
 @Composable
-private fun IncomingUploadConfirmation(demo: Boolean, count: Int, dismiss: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(if (demo) R.string.demo_upload_title else R.string.upload_phone_jpegs)) },
-        text = { Text(if (demo) stringResource(R.string.demo_upload_disclosure) else pluralStringResource(R.plurals.incoming_upload_confirm, count, count)) },
+private fun IncomingUploadConfirmation(count: Int, dismiss: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.upload_phone_jpegs)) },
+        text = { Text(pluralStringResource(R.plurals.incoming_upload_confirm, count, count)) },
         confirmButton = { TextButton(modifier = Modifier.testTag("confirm-incoming-upload"), onClick = confirm) {
-            Text(stringResource(if (demo) R.string.demo_upload_title else R.string.upload_phone_jpegs))
+            Text(stringResource(R.string.upload_phone_jpegs))
         } },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } })
 }

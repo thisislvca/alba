@@ -25,7 +25,8 @@ class PhoneAccessTest {
     @Test
     fun optionalPhoneSuggestionCanBeDismissedWithoutLosingPermissionEntry() {
         var requests = 0
-        compose.setAlbaContent(GalleryState(), SessionState(accountState = ICloudAccountState.Demo, isRefreshing = false), onPhotos = { requests++ })
+        compose.setAlbaContent(GalleryState(), SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), isRefreshing = false),
+            onPhotos = { requests++ })
         compose.onNodeWithText("Not now").performClick()
         compose.onNodeWithText("Include photos from this phone").assertDoesNotExist()
         compose.onNodeWithTag("gallery-menu-button").performClick()
@@ -37,7 +38,7 @@ class PhoneAccessTest {
     fun limitedAccessNoteCountsSelectedPhotosOffersChangeAndCanBeDismissed() {
         var requests = 0
         compose.setAlbaContent(GalleryState(deviceMediaAccess = true, limitedPhotoAccess = true, deviceCount = 3),
-            SessionState(accountState = ICloudAccountState.Demo, isRefreshing = false), onPhotos = { requests++ })
+            SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), isRefreshing = false), onPhotos = { requests++ })
         compose.onNodeWithText("Alba can see 3 selected photos").assertIsDisplayed()
         compose.onNodeWithTag("limited-access-change").performClick()
         compose.runOnIdle { assertEquals(1, requests) }
@@ -48,7 +49,7 @@ class PhoneAccessTest {
     @Test
     fun fullAccessShowsNoLimitedNote() {
         compose.setAlbaContent(GalleryState(deviceMediaAccess = true, deviceCount = 3),
-            SessionState(accountState = ICloudAccountState.Demo, isRefreshing = false))
+            SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), isRefreshing = false))
         compose.onNodeWithTag("limited-access-note").assertDoesNotExist()
     }
 

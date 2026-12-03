@@ -1,4 +1,4 @@
-package me.lvca.alba.protocol.fixture
+package me.lvca.alba.fixture
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -15,10 +15,15 @@ import java.time.Instant
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/**
+ * The fixture account's iCloud library: bundled photos and a video ([FixtureMedia]), albums, shared albums with sample
+ * people and invitations, Recently Deleted and Hidden. Edits change it for the life of the instance; nothing reaches
+ * Apple. Shared uploads and copies are real bytes kept in [uploadDirectory].
+ */
 class FixtureICloudCatalogSource(
     private val includeSharedAlbums: Boolean = false,
-    private val openPhoto: (Int) -> java.io.InputStream,
-    private val openVideo: (() -> java.io.InputStream)? = null,
+    private val openPhoto: (Int) -> java.io.InputStream = FixtureMedia::photo,
+    private val openVideo: () -> java.io.InputStream = FixtureMedia::video,
     private val uploadDirectory: File? = null,
 ) : CloudCatalogSource {
     override val accountLabel: String = "demo-library"
@@ -26,7 +31,7 @@ class FixtureICloudCatalogSource(
     private val fixtures = fixtureRecords()
     private val recordsById = fixtures.associateBy(FixtureRecord::recordId).toMutableMap()
     private val extraRecords = java.util.concurrent.ConcurrentHashMap<String, RemoteMediaRecord>()
-    private val imported = java.util.concurrent.ConcurrentHashMap<String, DemoImportedMedia>()
+    private val imported = java.util.concurrent.ConcurrentHashMap<String, FixtureImportedMedia>()
     private val importLock = Mutex()
     private val hidden = mutableSetOf(HIDDEN_SAMPLE)
     private fun personalRecords() = fixtures.map { it.toRemoteRecord().let { record -> if (record.id in hidden) record.copy(isHidden = true) else record } } +
@@ -141,7 +146,7 @@ class FixtureICloudCatalogSource(
                         require(command.subject in sharedIds(id))
                         sharedAlbums[sharedAlbums.indexOfFirst { it.id == id }] = state.album.copy(coverMediaId = command.subject)
                     }
-                    else -> error("Unsupported demo action")
+                    else -> error("Unsupported fixture action")
                 }
             }
         }
@@ -161,7 +166,7 @@ class FixtureICloudCatalogSource(
     override suspend fun pendingSharedInvitations() = if (includeSharedAlbums) invitations.toList() else emptyList()
     override suspend fun resolveSharedInvitation(url: String): SharedInvitation = invitations.firstOrNull {
         url == "https://example.invalid/alba-demo/invitation/${it.id}"
-    } ?: error("Use one of the sample invitations in Demo mode")
+    } ?: error("Use one of the fixture library's sample invitations")
     override suspend fun respondSharedInvitation(id: String, accept: Boolean, operationId: String) {
         if (operationId in sharedDone) return
         val invitation = invitations.first { it.id == id }
@@ -183,7 +188,7 @@ class FixtureICloudCatalogSource(
     suspend fun importMedia(fileName: String, input: InputStream, id: String = "fixture:upload:${java.util.UUID.randomUUID()}",
         expectedBytes: Long? = null, expectedHash: String? = null): String = input.use { stream ->
         importLock.withLock {
-            val media = DemoImportedMedia.copy(requireNotNull(uploadDirectory), fileName, stream, expectedBytes, expectedHash)
+            val media = FixtureImportedMedia.copy(requireNotNull(uploadDirectory), fileName, stream, expectedBytes, expectedHash)
             imported[id] = media
             extraRecords[id] = media.record(id)
             id
@@ -209,16 +214,16 @@ class FixtureICloudCatalogSource(
         return true
     }
 
-    /** The demo's Recently Deleted: each item and when it is deleted for good, 30 days after it was deleted, as in iCloud. */
+    /** Recently Deleted: each item and when it is deleted for good, 30 days after it was deleted, as in iCloud. */
     private val expunges = mutableMapOf<String, Long>()
     private val trashed: Set<String> get() = expunges.keys
 
-    /** Every library item the demo has listed, so a change page can report the ones that left. */
+    /** Every library item the fixture has listed, so a change page can report the ones that left. */
     private val listed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     override suspend fun captureSyncToken() = CHANGE_TOKEN
     override suspend fun changes(token: String, known: me.lvca.alba.engine.source.KnownCloudRecords): me.lvca.alba.engine.source.CloudChanges {
         if (token != CHANGE_TOKEN) throw me.lvca.alba.engine.source.CatalogResetRequired()
-        // The demo lists every item on each change page, and reports as deleted what it listed before and no longer has.
+        // The fixture lists every item on each change page, and reports as deleted what it listed before and no longer has.
         val current = personalRecords().filterNot { it.id in trashed }
         val left = listed - current.map { it.id }.toSet()
         listed += current.map { it.id }
@@ -235,7 +240,7 @@ class FixtureICloudCatalogSource(
         me.lvca.alba.engine.model.GalleryQuery.FAVORITES to fixtures.filter { it.index % 3 == 1 }.map { it.recordId }.toSet())
     override suspend fun collections(): me.lvca.alba.engine.source.CollectionSnapshot {
         val smart = me.lvca.alba.engine.model.SmartCollection.entries
-        val demoMembers = smart.associate { collection -> collection.id to fixtures.filter {
+        val smartMembers = smart.associate { collection -> collection.id to fixtures.filter {
             when (collection) {
                 me.lvca.alba.engine.model.SmartCollection.VIDEOS -> it.index == 19
                 me.lvca.alba.engine.model.SmartCollection.LIVE_PHOTOS -> it.index == 20
@@ -252,7 +257,8 @@ class FixtureICloudCatalogSource(
                 else -> false
             }
         }.map { it.id } }
-        return me.lvca.alba.engine.source.CollectionSnapshot(albums.toList() + smart.map { me.lvca.alba.engine.model.GalleryCollection(it.id, it.title) }, members.toMap() + demoMembers)
+        return me.lvca.alba.engine.source.CollectionSnapshot(albums.toList() + smart.map { me.lvca.alba.engine.model.GalleryCollection(it.id, it.title) },
+            members.toMap() + smartMembers)
     }
     override suspend fun setFavorite(mediaId: String, favorite: Boolean) {
         record(mediaId)
@@ -297,15 +303,15 @@ class FixtureICloudCatalogSource(
         if (hidden) this.hidden.addAll(mediaIds) else this.hidden.removeAll(mediaIds.toSet())
     }
     override suspend fun storageUsage() = me.lvca.alba.engine.model.CloudStorageUsage(3_277L shl 20, 5L shl 30, listOf(me.lvca.alba.engine.model.StorageCategory("Photos", 2_867L shl 20),
-            me.lvca.alba.engine.model.StorageCategory("Other", 410L shl 20)), System.currentTimeMillis(), isDemo = true)
+            me.lvca.alba.engine.model.StorageCategory("Other", 410L shl 20)), System.currentTimeMillis())
     override suspend fun writeMotion(mediaId: String, output: OutputStream) {
         require(requireFixture(mediaId).index == 20)
-        requireNotNull(openVideo).invoke().use { it.copyTo(output) }
+        openVideo().use { it.copyTo(output) }
     }
     override suspend fun openPlayback(mediaId: String, position: Long, length: Long): me.lvca.alba.engine.source.MediaRead {
         imported[mediaId]?.let { return it.openPlayback(position, length) }
         require(requireFixture(mediaId).index in setOf(19, 20))
-        val bytes = requireNotNull(openVideo).invoke().use { it.readBytes() }
+        val bytes = openVideo().use { it.readBytes() }
         require(position in 0..bytes.size.toLong())
         val count = if (length < 0) bytes.size - position.toInt() else minOf(length, bytes.size - position).toInt()
         return object : me.lvca.alba.engine.source.MediaRead {
@@ -343,7 +349,7 @@ class FixtureICloudCatalogSource(
 
     override suspend fun writeOriginal(mediaId: String, output: OutputStream) {
         imported[mediaId]?.let { it.file.inputStream().use { input -> input.copyTo(output) }; return }
-        if (requireFixture(mediaId).index == 19) { requireNotNull(openVideo).invoke().use { it.copyTo(output) }; return }
+        if (requireFixture(mediaId).index == 19) { openVideo().use { it.copyTo(output) }; return }
         render(
             fixture = requireFixture(mediaId),
             output = output,
@@ -365,14 +371,14 @@ class FixtureICloudCatalogSource(
         // Keep bundled photos compact as WebP; encode the requested JPEG preview/original
         // so the catalog MIME type, export filename and actual bytes continue to agree.
         val decoded = openPhoto(fixture.imageIndex).use { input ->
-            requireNotNull(BitmapFactory.decodeStream(input)) { "Could not decode demo photo ${fixture.index}" }
+            requireNotNull(BitmapFactory.decodeStream(input)) { "Could not decode fixture photo ${fixture.index}" }
         }
         val ratio = (maxLongEdge.toFloat() / max(decoded.width, decoded.height)).coerceAtMost(1f)
         val scaled = if (ratio < 1f) Bitmap.createScaledBitmap(decoded,
             (decoded.width * ratio).roundToInt().coerceAtLeast(1),
             (decoded.height * ratio).roundToInt().coerceAtLeast(1), true) else decoded
         try {
-            check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)) { "Could not encode demo photo ${fixture.index}" }
+            check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)) { "Could not encode fixture photo ${fixture.index}" }
         } finally {
             if (scaled !== decoded) scaled.recycle()
             decoded.recycle()
@@ -426,7 +432,7 @@ class FixtureICloudCatalogSource(
         const val HIDDEN_SAMPLE = "fixture:icloud:0023"
         private const val BURST = "demo-burst-coast"
 
-        // Sample places for the demo's location details. They are public landmarks, not anyone's home.
+        // Sample places for the fixture's location details. They are public landmarks, not anyone's home.
         private fun place(latitude: Double, longitude: Double, altitude: Double? = null) =
             MediaDetails(latitude = latitude, longitude = longitude, altitude = altitude)
 

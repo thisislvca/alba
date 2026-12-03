@@ -89,11 +89,4 @@ class LargeTitleHeaderTest {
         indicator.assertDoesNotExist()
         compose.onNodeWithTag("catalog-scan-bar").assertDoesNotExist()
     }
-
-    @Test fun theDemoHasNoMark() {
-        compose.setAlbaContent(ScreenshotFixtures.gallery(), ScreenshotFixtures.signedIn.copy(accountState = ICloudAccountState.Demo))
-
-        indicator.assertDoesNotExist()
-        compose.onNodeWithTag("screen-title-LIBRARY").assertIsDisplayed()
-    }
 }

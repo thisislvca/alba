@@ -49,12 +49,11 @@ class AccountTest {
         compose.onNodeWithTag("sign-in-submit").assertIsDisplayed()
     }
 
-    /** Sign-in opened from the profile has no back button and no demo link; the system's back returns. */
+    /** Sign-in opened from the profile has no back button; the system's back returns. */
     @Test fun signInFromTheProfileLeavesByTheBackGesture() {
         openSignIn()
         compose.onNodeWithTag("sign-in-page").assertIsDisplayed()
         compose.onNodeWithContentDescription(app.string(R.string.back_action)).assertDoesNotExist()
-        compose.onNodeWithTag("sign-in-demo").assertDoesNotExist()
         compose.pressBack()
         compose.onNodeWithTag("sign-in-page").assertDoesNotExist()
         compose.onNodeWithTag("profile-sign-in").assertIsDisplayed()
@@ -78,21 +77,5 @@ class AccountTest {
         compose.onNodeWithText("local-restoration@example.invalid").assertIsDisplayed()
         assertEquals("never-persist-this".length, passwordLength())
         compose.onNodeWithTag("sign-in-submit").assertIsEnabled()
-    }
-}
-
-@RunWith(AndroidJUnit4::class)
-class DemoProfileTest {
-    @get:Rule val app = AlbaAppRule(demo = true)
-    private val compose get() = app.compose
-
-    @Test fun demoProfileShowsTheDemoBadgeAndStorageAcrossRecreation() {
-        compose.onNodeWithTag("account-button").performClick()
-        compose.onNodeWithText(app.string(R.string.demo_badge)).assertIsDisplayed()
-        compose.onNodeWithText(app.string(R.string.icloud_storage)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(app.string(R.string.check_connection_and_storage)).performScrollTo().assertIsDisplayed()
-        app.recreate()
-        compose.onNodeWithText(app.string(R.string.icloud_storage)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(app.string(R.string.no_apple_account_connected)).performScrollTo().assertIsDisplayed()
     }
 }

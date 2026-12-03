@@ -28,6 +28,7 @@ import me.lvca.alba.engine.model.SharedAction
 import me.lvca.alba.engine.model.SharedAlbumGeneration
 import me.lvca.alba.engine.model.SharedCommand
 import me.lvca.alba.engine.model.isShared
+import me.lvca.alba.fixture.FixtureMedia
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,7 +142,7 @@ class SharedAlbumsFlowTest {
             val photo = selected.single { it.kind == MediaKind.PHOTO }
             assertEquals("Sea breeze.mp4", video.fileName)
             val original = ByteArrayOutputStream().also { repository.exportOriginal(video.id, it) }.toByteArray()
-            assertArrayEquals(app.activity.assets.open("fixture_video.mp4").use { it.readBytes() }, original)
+            assertArrayEquals(FixtureMedia.video().use { it.readBytes() }, original)
             repository.openPlayback(video.id, 8, 32).use { assertArrayEquals(original.copyOfRange(8, 40), it.input.readBytes()) }
 
             // Saving from a legacy shared album makes a real copy in the library.

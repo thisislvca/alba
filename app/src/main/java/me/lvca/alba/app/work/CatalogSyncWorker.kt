@@ -48,7 +48,7 @@ interface CatalogSyncScheduler {
     fun recheckPreparing(check: Int, refresh: Boolean) = Unit
 
     companion object {
-        /** Schedules nothing, for tests and the demo. */
+        /** Schedules nothing, for tests. */
         val NONE = object : CatalogSyncScheduler {
             override fun schedule(expedited: Boolean) = Unit
             override fun cancel() = Unit

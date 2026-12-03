@@ -8,7 +8,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import me.lvca.alba.app.MainActivity
+import me.lvca.alba.app.testing.DeviceAlbaApplication
 import me.lvca.alba.app.testing.OnboardingRule
 import me.lvca.alba.app.testing.Screenshots
 import me.lvca.alba.app.testing.UI_WAIT
@@ -73,7 +75,9 @@ class LocalizationTest {
                 waitFor("Sign in to iCloud")
                 language("it")
                 waitFor("Accedi a iCloud")
-                click("Prova la demo")
+                // Signing in leaves sign-in for the library.
+                val app = instrumentation.targetContext.applicationContext as DeviceAlbaApplication
+                runBlocking { app.fixtureAccount.signIn(app.graph.accountManager) }
                 // The Photos tab opens with its name as the large title.
                 waitFor("Foto")
                 click("Filtra e ordina")
@@ -86,9 +90,9 @@ class LocalizationTest {
                 waitFor("Nuovo album")
                 click("Indietro")
                 click("Apri account iCloud")
-                waitFor("Accedi a iCloud")
+                waitFor("Il mio profilo")
                 language("en")
-                waitFor("Sign in to iCloud")
+                waitFor("My profile")
                 assertNull(label("Your iCloud photos.\nOn Android."))
             }
         } finally { language(previous) }

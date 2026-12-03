@@ -11,7 +11,7 @@ enum class LibraryIndexState {
     /** Never fully read for that account yet. */
     NOT_SYNCED,
 
-    /** There is no catalog for that account, as in the demo or under another account: backup uploads as it always did. */
+    /** There is no catalog for that account, as under another account: backup uploads as it always did. */
     UNAVAILABLE,
 }
 
