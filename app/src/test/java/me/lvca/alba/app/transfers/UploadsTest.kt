@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 
 /** Turning backup on: what it covers from the start, and what agreeing again keeps. */
 @RunWith(AndroidJUnit4::class)
-class LiveTransferModeTest {
+class UploadsTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val preferences = BackupPreferences(context)
     private val photos = FakePhotos()
@@ -71,7 +71,7 @@ class LiveTransferModeTest {
         assertTrue(mode().includesExistingByDefault())
     }
 
-    private fun mode() = LiveTransferMode(
+    private fun mode() = Uploads(
         photos,
         GalleryBatchActions(unexpected<LibraryDao>(), unexpected<OfflineMediaStore>(), photos, account = { "account" }),
         TransferScheduler {},

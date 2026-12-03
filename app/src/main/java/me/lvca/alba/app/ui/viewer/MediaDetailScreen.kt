@@ -144,7 +144,7 @@ internal fun MediaDetailScreen(
     if (sharedControls && media.isShared) SharedPhotoControls(media, actions) { sharedControls = false }
     var choosingAlbum by rememberSaveable(media.id) { mutableStateOf(false) }
     val activeScreen = LocalPhotoTransition.current?.active != false
-    val canEdit = !isWorking && (media.origin == MediaOrigin.DEVICE || accountState == ICloudAccountState.Demo ||
+    val canEdit = !isWorking && (media.origin == MediaOrigin.DEVICE ||
         (accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED)
     val scope = rememberCoroutineScope()
     if (choosingAlbum) AlbumChooser(collections, dismiss = { choosingAlbum = false }, create = { name ->
@@ -386,7 +386,7 @@ internal fun MediaDetailScreen(
         // Everything under Info's pinned title: facts, then the actions.
         val infoBody: @Composable ColumnScope.() -> Unit = {
                         Spacer(Modifier.height(8.dp))
-                        PhotoInfoContent(media, accountState, uploadTransfer)
+                        PhotoInfoContent(media, uploadTransfer)
                         if (media.origin == MediaOrigin.DEVICE || media.linkedDeviceReference != null) {
                             Spacer(Modifier.height(16.dp))
                             DetailAction(stringResource(if (media.isTrashed) R.string.restore_photo else R.string.trash_phone_copy), !isWorking,
@@ -454,7 +454,6 @@ internal fun MediaDetailScreen(
                         } else if (!media.isTrashed && media.kind == MediaKind.PHOTO) {
                             DeviceUploadControls(
                                 uploadTransfer = uploadTransfer,
-                                demo = accountState == ICloudAccountState.Demo,
                                 isSignedIn = (accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED,
                                 isWorking = isWorking,
                                 onRequestUpload = { actions.requestUpload(media.id) },

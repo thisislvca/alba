@@ -3,8 +3,6 @@ package me.lvca.alba.protocol.account
 sealed interface ICloudAccountState {
     data object SignedOut : ICloudAccountState
 
-    data object Demo : ICloudAccountState
-
     data object Restoring : ICloudAccountState
 
     data class SigningIn(

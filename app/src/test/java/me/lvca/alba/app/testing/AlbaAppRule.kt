@@ -18,15 +18,14 @@ import org.junit.runners.model.Statement
  *
  * [onboarded] starts past sign-in with the account signed in, and its library in the repository and on screen before
  * the test's first Compose call ([FixtureCatalogRule]). `false` starts at sign-in as a fresh install does. [onboarded]
- * without [signedIn] is a first run an earlier version finished with no account. [demo] runs the demo instead.
+ * without [signedIn] is a first run an earlier version finished with no account.
  * A test that passed fails if the app asked Apple for anything the fixture account does not answer.
  */
 class AlbaAppRule(
     private val onboarded: Boolean = true,
     private val signedIn: Boolean = onboarded,
-    private val demo: Boolean = false,
 ) : TestRule {
-    private val onboarding = OnboardingRule(onboarded, signedIn, demo)
+    private val onboarding = OnboardingRule(onboarded, signedIn)
 
     val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> = createAndroidComposeRule<MainActivity>()
 
@@ -43,7 +42,7 @@ class AlbaAppRule(
 
     override fun apply(base: Statement, description: Description): Statement {
         val chain = RuleChain.outerRule(onboarding)
-        val test = (if (signedIn || demo) chain.around(FixtureCatalogRule(compose)) else chain).around(compose).apply(base, description)
+        val test = (if (signedIn) chain.around(FixtureCatalogRule(compose)) else chain).around(compose).apply(base, description)
         return object : Statement() {
             override fun evaluate() {
                 try {

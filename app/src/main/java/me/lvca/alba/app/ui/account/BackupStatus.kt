@@ -46,9 +46,8 @@ internal val FailedTransferStates = setOf(TransferViewState.NEEDS_ATTENTION, Tra
 /** States that mean an item is still on its way to iCloud. */
 internal val PendingTransferStates = setOf(TransferViewState.WAITING, TransferViewState.UPLOADING, TransferViewState.CHECKING_ICLOUD)
 
-/** The backup items, automatic ones only; the demo's sample rows all count. */
-internal fun backupItems(transfers: TransferState, demo: Boolean): List<TransferView> =
-    transfers.queue.filter { demo || it.automatic }
+/** The backup items: automatic ones only. */
+internal fun backupItems(transfers: TransferState): List<TransferView> = transfers.queue.filter { it.automatic }
 
 /** Derives the status from the journal, the account, the network, the charger and the user's settings. */
 internal fun backupStatus(
@@ -58,37 +57,35 @@ internal fun backupStatus(
     charging: Boolean? = null,
 ): BackupStatus {
     val backup = transfers.backup
-    val demo = accountState == ICloudAccountState.Demo
     val session = (accountState as? ICloudAccountState.SignedIn)?.status
-    val remotePause = backup.protocolPause?.takeIf { !demo }
+    val remotePause = backup.protocolPause
     return when {
         !backup.enabled -> BackupStatus.Off
         session == SessionStatus.EXPIRED || session == SessionStatus.PHOTOS_NOT_ENABLED -> BackupStatus.SignInNeeded
         remotePause != null -> BackupStatus.PausedForICloudChange(remotePause)
         backup.storageFullSinceEpochMillis != null -> BackupStatus.StorageFull
-        !backup.disclosureCurrent && !demo -> BackupStatus.NeedsConsent
+        !backup.disclosureCurrent -> BackupStatus.NeedsConsent
         backup.message == StoredMessage.BACKUP_PAUSED_ALLOW_FULL_PHOTO_AND_MEDIA_LOCATION_ACCESS.code -> BackupStatus.NeedsPermission
         transfers.backupSettings.paused -> BackupStatus.Paused
-        else -> progressStatus(transfers, demo, network, charging)
+        else -> progressStatus(transfers, network, charging)
     }
 }
 
 /** Once nothing pauses backup: what is left, whether the network and the charger let it run, and what failed. */
-private fun progressStatus(transfers: TransferState, demo: Boolean, network: NetworkStatus?, charging: Boolean?): BackupStatus {
-    val items = backupItems(transfers, demo)
+private fun progressStatus(transfers: TransferState, network: NetworkStatus?, charging: Boolean?): BackupStatus {
+    val items = backupItems(transfers)
     val pending = items.count { it.state in PendingTransferStates }
     val failed = items.count { it.state in FailedTransferStates }
     // Items on the phone that discovery has not reached yet still wait, even with an empty queue.
     val undiscovered = transfers.backupProgress?.let { (it.eligible - it.backedUp - pending - failed).coerceAtLeast(0) } ?: 0
     val remaining = pending + undiscovered
     // The network matters only while something waits; an unknown network says nothing.
-    val waitsOn = network?.takeIf { remaining > 0 && !demo }?.backupNetwork
+    val waitsOn = network?.takeIf { remaining > 0 }?.backupNetwork
     // The charger is named only when it alone holds backup back; an unknown charging state says nothing.
-    val waitsToCharge = remaining > 0 && !demo && transfers.backupSettings.onlyWhileCharging && charging == false
+    val waitsToCharge = remaining > 0 && transfers.backupSettings.onlyWhileCharging && charging == false
     return when {
         waitsOn == BackupNetwork.OFFLINE -> BackupStatus.Offline
         waitsOn != null && !transfers.backupSettings.allowsAny(waitsOn) -> BackupStatus.WaitingForWifi(remaining)
-        demo && items.any { it.message == "demo-wifi" } -> BackupStatus.WaitingForWifi(remaining)
         waitsToCharge -> BackupStatus.WaitingToCharge(remaining)
         remaining > 0 -> BackupStatus.BackingUp(remaining)
         failed > 0 -> BackupStatus.Failed(failed)

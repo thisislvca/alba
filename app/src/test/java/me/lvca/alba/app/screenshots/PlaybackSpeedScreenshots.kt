@@ -17,6 +17,7 @@ import me.lvca.alba.app.testing.LONG_WAIT
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.viewer.VideoPlayer
 import me.lvca.alba.engine.source.MediaRead
+import me.lvca.alba.fixture.FixtureMedia
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +41,7 @@ abstract class PlaybackSpeedScreenshots(private val variant: String, private val
 
     // One capture per test: CI's golden update counts one Roborazzi result per screenshot test.
     @Test fun speedSheet() {
-        val bytes = context.assets.open("fixture_video.mp4").use { it.readBytes() }
+        val bytes = FixtureMedia.video().use { it.readBytes() }
         val options = mutableStateOf(false)
         compose.setContent {
             AlbaTheme(darkTheme = darkTheme) {

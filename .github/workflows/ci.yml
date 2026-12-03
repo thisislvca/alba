@@ -179,7 +179,7 @@ jobs:
           node --test 'scripts/**/*.test.mjs'
           for script in scripts/*.sh scripts/*/*.sh; do bash -n "$script"; done
       - name: Lint and static analysis
-        run: ./gradlew lintDebug detekt ktlintCheck --no-daemon --console=plain
+        run: ./gradlew lintDebug detekt ktlintCheck :app:checkReleaseExcludesFixtures --no-daemon --console=plain
 
   update-screenshots:
     # The usual way goldens change. When a pull request from a branch of this repository fails only because screenshots

@@ -103,7 +103,7 @@ internal class SharedAlbumsController(
 
     /** Rereads pending invitations for the badge, after a refresh. */
     fun checkInvitations() {
-        if (accountManager.state.value !is ICloudAccountState.SignedIn && accountManager.state.value != ICloudAccountState.Demo) return
+        if (accountManager.state.value !is ICloudAccountState.SignedIn) return
         // The badge keeps its last known count on failure; the invitations sheet shows errors.
         scope.launch { runCatching { pendingSharedInvitations() } }
     }

@@ -10,27 +10,6 @@ import org.junit.Test
 import java.io.IOException
 
 class ICloudAccountManagerTest {
-    @Test fun demoRequiresExplicitSelectionAndSignOutClearsIt() = runBlocking {
-        val store = MemoryStore().apply { clear() }
-        val demo = MemoryDemoModeStore()
-        fun manager() = ICloudAccountManager(AppleAuthenticationService(ValidationTransport(200)), store, demoMode = demo)
-        val first = manager()
-        first.restore()
-        assertEquals(ICloudAccountState.SignedOut, first.state.value)
-        first.selectDemo(true)
-        val restarted = manager()
-        restarted.restore()
-        assertEquals(ICloudAccountState.Demo, restarted.state.value)
-        restarted.selectDemo(false)
-        assertEquals(ICloudAccountState.SignedOut, restarted.state.value)
-        restarted.selectDemo(true)
-        restarted.signOut()
-        val afterSignOut = manager()
-        afterSignOut.restore()
-        assertEquals(ICloudAccountState.SignedOut, afterSignOut.state.value)
-        assertFalse(demo.enabled)
-    }
-
     @Test fun localCleanupCanDrainRequestsWithoutResurrectingTheSession() = runBlocking {
         val store = MemoryStore()
         lateinit var manager: ICloudAccountManager
@@ -249,7 +228,7 @@ class ICloudAccountManagerTest {
         assertEquals(SNAPSHOT, manager.authorizedSession)
     }
 
-    @Test fun `unreadable session storage does not clear saved account or select demo`() = runBlocking {
+    @Test fun `unreadable session storage does not clear saved account`() = runBlocking {
         var cleared = false
         val store = object : AppleSessionStore {
             override suspend fun load(): AppleSessionSnapshot? = throw IOException("Storage unavailable")

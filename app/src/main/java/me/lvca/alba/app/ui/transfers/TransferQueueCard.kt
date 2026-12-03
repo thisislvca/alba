@@ -33,25 +33,24 @@ import me.lvca.alba.engine.model.TransferViewState
 /**
  * What is moving, one row per item: its thumbnail and name, its status in a few words (or a coloured reason chip when
  * something holds it back), and Retry as an icon where nothing was sent. An item that may already be in iCloud offers
- * Skip, with why behind the info icon. The demo's sample rows keep their own words and Resume.
+ * Skip, with why behind the info icon.
  */
 @Composable
 internal fun TransferQueueCard(
     transfers: List<TransferView>,
     onContinuePastUnresolved: (TransferId) -> Unit,
-    demo: Boolean = false,
     onRetry: (TransferId) -> Unit = {},
     title: String? = null,
 ) {
     AlbaListGroup(Modifier.padding(bottom = AlbaSpacing.md).testTag("transfer-queue"),
-        title = title ?: stringResource(if (demo) R.string.demo_backup_title else R.string.uploads)) {
-        transfers.forEach { transfer -> QueueRow(transfer, demo, onContinuePastUnresolved, onRetry) }
+        title = title ?: stringResource(R.string.uploads)) {
+        transfers.forEach { transfer -> QueueRow(transfer, onContinuePastUnresolved, onRetry) }
     }
 }
 
 @Composable
-private fun QueueRow(transfer: TransferView, demo: Boolean, onContinuePastUnresolved: (TransferId) -> Unit, onRetry: (TransferId) -> Unit) {
-    val unresolved = transfer.state == TransferViewState.UNRESOLVED && !demo
+private fun QueueRow(transfer: TransferView, onContinuePastUnresolved: (TransferId) -> Unit, onRetry: (TransferId) -> Unit) {
+    val unresolved = transfer.state == TransferViewState.UNRESOLVED
     var why by rememberSaveable(transfer.id.value) { mutableStateOf(false) }
     AlbaListItem(Modifier.testTag("transfer-row-${transfer.id.value}"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
@@ -59,18 +58,15 @@ private fun QueueRow(transfer: TransferView, demo: Boolean, onContinuePastUnreso
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {
                 Text(transfer.displayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
-                val reason = transfer.failureReason.takeUnless { demo }
+                val reason = transfer.failureReason
                 if (reason != null) ReasonChip(reason, labelTag = "transfer-reason-${transfer.id.value}")
-                else Text(if (demo) demoLabel(transfer) else transfer.message?.let { localizedStoredMessage(it).localized() } ?: transfer.state.label(),
+                else Text(transfer.message?.let { localizedStoredMessage(it).localized() } ?: transfer.state.label(),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                     overflow = TextOverflow.Ellipsis)
             }
             when {
                 unresolved -> AlbaInfoToggle(why, { why = it }, stringResource(R.string.details), Modifier.testTag("unresolved-info-${transfer.id.value}"))
-                demo && transfer.message in setOf("demo-interrupted", "demo-wifi") ->
-                    RetryIconButton({ onContinuePastUnresolved(transfer.id) }, Modifier.testTag("demo-backup-retry-${transfer.id.value}"),
-                        label = stringResource(R.string.demo_backup_retry))
-                transfer.retryable && !demo -> RetryIconButton({ onRetry(transfer.id) }, Modifier.testTag("retry-transfer-${transfer.id.value}"))
+                transfer.retryable -> RetryIconButton({ onRetry(transfer.id) }, Modifier.testTag("retry-transfer-${transfer.id.value}"))
             }
         }
         if (unresolved) {
@@ -85,18 +81,3 @@ private fun QueueRow(transfer: TransferView, demo: Boolean, onContinuePastUnreso
         }
     }
 }
-
-/** The demo's sample rows say what the simulation is doing, in its own words. */
-@Composable
-private fun demoLabel(transfer: TransferView): String = stringResource(when {
-    transfer.message == "demo-wifi" -> R.string.demo_backup_wifi
-    transfer.message == "demo-cleaned" -> R.string.demo_cleanup_complete
-    transfer.state == TransferViewState.NEEDS_ATTENTION -> R.string.demo_backup_interrupted
-    else -> when (transfer.state) {
-        TransferViewState.WAITING -> R.string.demo_backup_waiting
-        TransferViewState.UPLOADING -> R.string.demo_backup_copying
-        TransferViewState.CHECKING_ICLOUD -> R.string.demo_backup_checking
-        TransferViewState.VERIFIED -> R.string.demo_backup_complete
-        else -> R.string.demo_backup_off
-    }
-})

@@ -19,7 +19,7 @@ for (const photo of manifest.photos.filter(p => selected.has(p.index))) {
     .resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true })
     .webp({ quality: 72, effort: 6 }).toBuffer();
   if (bytes.length > 160000) throw new Error(`Demo photo ${photo.index} exceeds its 160KB budget`);
-  await writeFile(resolve(root, 'protocol-icloud-web/src/main/assets', photo.asset), bytes);
+  await writeFile(resolve(root, 'fixture-library/src/main/resources/fixture', photo.asset), bytes);
   const metadata = await sharp(bytes).metadata();
   Object.assign(photo, { width: metadata.width, height: metadata.height, bytes: bytes.length,
     sha256: createHash('sha256').update(bytes).digest('hex'),

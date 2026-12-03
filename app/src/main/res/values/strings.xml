@@ -18,7 +18,6 @@
     <string name="apply">Apply</string>
     <string name="available_offline">Available offline</string>
     <string name="back_to_gallery">Back to gallery</string>
-    <string name="back_up_new_photos">Back up your photos?</string>
     <string name="backups">Backups</string>
     <string name="batch_done">%1$s · %2$,d of %3$,d done</string>
     <string name="batch_item_progress">%1$s · %2$s</string>
@@ -61,7 +60,6 @@
     <string name="delete_album">Delete album</string>
     <string name="delete_album_title">Delete album?</string>
     <string name="delete_album_body">Delete %1$s? Its photos will stay in your iCloud library.</string>
-    <string name="no_apple_account_connected">No Apple account connected</string>
     <string name="details">Details</string>
     <string name="documents">Documents</string>
     <string name="downloading_original">Downloading original</string>
@@ -240,7 +238,7 @@
     <string name="no_internet_connection">No internet connection</string>
     <string name="no_photos_in_this_view">No photos in this view</string>
     <string name="empty_connect_title">Connect iCloud to see your photos</string>
-    <string name="empty_connect_body">Browse your iCloud Photos library on this phone, or try Alba with sample photos first.</string>
+    <string name="empty_connect_body">Browse your iCloud Photos library on this phone.</string>
     <string name="no_transfers_yet">No transfers yet</string>
     <string name="not_now">Not now</string>
     <string name="off_you_can_still_upload_one_photo_at_a_time_from_the_system_photo_picker">Off. You can still upload photos and videos yourself from the photo picker.</string>
@@ -273,7 +271,7 @@
     <string name="refresh_library">Refresh library</string>
     <string name="remove_offline_copies">Remove offline copies</string>
     <string name="remove_offline_copy">Remove offline copy</string>
-    <string name="remove_saved_account_and_use_demo">Remove saved account</string>
+    <string name="remove_saved_account">Remove saved account</string>
     <string name="rename_album">Rename album</string>
     <string name="reset_filters">Reset filters</string>
     <string name="restoring_icloud">Restoring iCloud…</string>
@@ -304,7 +302,7 @@
     <string name="sign_in_expired_saved_copies_available">Sign-in expired · saved copies available</string>
     <string name="sign_in_to_icloud">Sign in to iCloud</string>
     <string name="sign_in_to_upload">Sign in to upload</string>
-    <string name="sign_out_and_use_demo_library">Sign out</string>
+    <string name="sign_out">Sign out</string>
     <string name="signing_in">Signing in…</string>
     <string name="six_digit_code">Six-digit code</string>
     <string name="slo_mo">Slo-mo</string>
@@ -368,7 +366,6 @@
     <string name="waiting_to_upload">Waiting to upload</string>
     <string name="welcome_connect">Connect iCloud</string>
     <string name="welcome_continue">Continue</string>
-    <string name="welcome_demo">Try the demo</string>
     <string name="your_personal_albums_will_appear_here">Your personal albums will appear here.</string>
     <string name="your_saved_library_is_available_sign_in_again_to_reconnect">Your saved library is available. Sign in again to reconnect.</string>
     <plurals name="added_to_album_count">
@@ -708,7 +705,6 @@
     <string name="album_options">Album options</string>
     <string name="shared_details">Album details</string>
     <plurals name="album_count"><item quantity="one">%,d album</item><item quantity="other">%,d albums</item></plurals>
-    <string name="demo_badge">Demo</string>
     <string name="phone_photo_prompt_body">See photos and videos from this phone alongside your iCloud library. You choose what Alba can access.</string>
     <string name="phone_photo_prompt_action">Choose photos</string>
     <string name="profile_title">My profile</string>
@@ -722,7 +718,6 @@
     <string name="profile_backup_off">Off</string>
     <string name="profile_device_detail">Downloads and cache</string>
     <string name="profile_about_detail">Privacy, diagnostics and app information</string>
-    <string name="profile_demo_storage">Connect your Apple Account to see your storage allowance and usage.</string>
     <string name="profile_manage_plan">View plan on iCloud.com</string>
     <string name="profile_browser_unavailable">Open icloud.com/plan in a browser to view your plan.</string>
     <string name="close_surface">Close</string>
@@ -760,31 +755,6 @@
     <string name="transfer_notification_title">Transferring photos</string>
     <string name="transfer_notification_body">Open Alba to see progress.</string>
     <string name="transfer_cancel">Cancel transfers</string>
-    <string name="demo_backup_preview">Try backup with sample photos</string>
-    <string name="demo_backup_title">Sample backup</string>
-    <string name="demo_backup_disclosure">This demo simulates backup using three sample photos. Nothing is sent to Apple, no phone photos are read, and no photo permission is needed. Sample progress resets when you leave the demo or restart Alba. Real backup requires your Apple Account.</string>
-    <string name="demo_backup_off">Try the waiting, upload and verification steps with sample data.</string>
-    <string name="demo_backup_start">Try sample backup</string>
-    <string name="demo_backup_waiting">Sample queued</string>
-    <string name="demo_backup_copying">Simulating upload · no data sent</string>
-    <string name="demo_backup_checking">Simulating verification</string>
-    <string name="demo_backup_complete">Demo complete · not backed up to iCloud</string>
-    <string name="demo_sync_description">In the demo, refreshing reloads the sample library. Pull to refresh in Photos, or refresh here. Nothing connects to Apple.</string>
-    <string name="demo_sync_refresh">Refresh sample library</string>
-    <string name="demo_upload_title">Try a sample upload</string>
-    <string name="demo_upload_disclosure">Add a bundled sample or choose a photo or video. Demo keeps a temporary copy on this phone, until the app restarts. Nothing is sent to iCloud.</string>
-    <string name="demo_upload_sample">Use sample photo</string>
-    <string name="demo_import_complete">Added to the demo library only. Nothing uploaded to iCloud.</string>
-    <string name="demo_backup_interrupt">Simulate an interrupted backup</string>
-    <string name="demo_backup_interrupted">Sample interruption — retry to continue</string>
-    <string name="demo_backup_pause_wifi">Simulate waiting for Wi-Fi</string>
-    <string name="demo_backup_wifi">Sample waiting for Wi-Fi — resume when ready</string>
-    <string name="demo_backup_retry">Resume sample backup</string>
-    <string name="demo_cleanup_preview">Preview freeing up space</string>
-    <string name="demo_cleanup_disclosure">These three imaginary photos have completed the sample check. Continue to simulate moving their phone copies to trash. No real photos will be deleted and no device space will be freed.</string>
-    <string name="demo_cleanup_complete">Sample copy removed — no real photo deleted</string>
-    <string name="demo_shared_notice">Demo: sample invitations, people and links. Nothing is sent or published. Changes reset when the app restarts.</string>
-    <string name="demo_import_requested">Sample import requested</string>
     <!-- Joins a label with a qualifier, such as a role and its invitation state. -->
     <string name="label_with_detail">%1$s · %2$s</string>
     <!-- The first and last month of a scrollable timeline. -->
