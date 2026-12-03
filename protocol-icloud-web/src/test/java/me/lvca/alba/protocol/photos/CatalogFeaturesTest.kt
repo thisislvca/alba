@@ -7,13 +7,14 @@ import me.lvca.alba.engine.source.CatalogResetRequired
 import me.lvca.alba.engine.source.KnownCloudRecords
 import me.lvca.alba.protocol.account.*
 import me.lvca.alba.protocol.network.*
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.*
 
 class CatalogFeaturesTest {
-    private val session = AppleSessionSnapshot("test@example.com", "client", "IT", "session", "token", null,
-        "123", mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"), emptyList())
+    private val session = testSession()
     private fun source(t: Transport) = LiveICloudCatalogSource(t, { session })
 
     @Test fun mapsVideoAndHydratesResourcesAfterRestartWithOneExpiryRefresh() = runBlocking {
@@ -103,7 +104,7 @@ class CatalogFeaturesTest {
         assertTrue(withoutMaster.gone.isEmpty())
     }
 
-    private class Transport : AppleHttpTransport {
+    private class Transport : FakeAppleTransport() {
         var extraAssets = ""
         var masterError = false
         var hidden = false
@@ -135,7 +136,7 @@ class CatalogFeaturesTest {
                 body.contains("CPLContainerRelation") -> """{"records":[{"recordType":"CPLContainerRelation","fields":{"itemId":{"value":"asset"}}}]}"""
                 else -> """{"records":[$master,$asset]}"""
             }
-            return AppleHttpResponse(200, emptyMap(), result)
+            return ok(result)
         }
         override suspend fun openRange(url: String, position: Long, length: Long): me.lvca.alba.engine.source.MediaRead {
             opens++; lastUrl = url
@@ -146,8 +147,5 @@ class CatalogFeaturesTest {
             }
         }
         override suspend fun stream(url: String, output: OutputStream) = Unit
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
 }

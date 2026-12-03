@@ -22,6 +22,9 @@ import me.lvca.alba.app.AlbaApplication
  *   layout (any text field does) would stay "busy" and never let a Compose test go idle.
  */
 class JvmAlbaApplication : AlbaApplication() {
+    /** A flat window: the window library's layout tracker stalls Robolectric. Tests give a fold with LocalFoldPosture. */
+    override val readsFoldPosture: Boolean get() = false
+
     override fun attachBaseContext(base: Context) {
         loadNativeGraphics()
         super.attachBaseContext(base)

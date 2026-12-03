@@ -31,7 +31,7 @@ class DemoFeatureCoverageTest {
         val live = java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
             throw AssertionError("Demo reached live backend: ${method.name}")
         } as me.lvca.alba.engine.source.CloudCatalogSource
-        val sample = FixtureICloudCatalogSource(includeSharedAlbums = true, openVideo = { byteArrayOf(1, 2, 3).inputStream() })
+        val sample = demoSource(includeSharedAlbums = true, openVideo = { byteArrayOf(1, 2, 3).inputStream() })
         val source = me.lvca.alba.protocol.photos.AccountAwareICloudCatalogSource(sample, live, { true }) { null }
         assertEquals("demo-library", source.accountLabel)
         assertEquals(22, source.fetchPage(null, 100).records.size)
@@ -45,7 +45,7 @@ class DemoFeatureCoverageTest {
     }
 
     @Test fun personalLibraryMutationsSurviveRefreshWithinTheDemoSession() = runBlocking {
-        val source = FixtureICloudCatalogSource()
+        val source = demoSource()
         val album = source.createAlbum("Sample trip")
         source.renameAlbum(album.id, "Weekend")
         source.addToAlbum(album.id, listOf(photo))
@@ -73,7 +73,7 @@ class DemoFeatureCoverageTest {
     }
 
     @Test fun bothSharedAlbumGenerationsSupportCreateContributeRemoveAndDelete() = runBlocking {
-        val source = FixtureICloudCatalogSource(includeSharedAlbums = true)
+        val source = demoSource(includeSharedAlbums = true)
         for (generation in SharedAlbumGeneration.entries) {
             val album = source.createSharedAlbum("Sample", generation.name, generation)
             assertEquals(album, source.createSharedAlbum("Sample", generation.name, generation))
@@ -94,7 +94,7 @@ class DemoFeatureCoverageTest {
     }
 
     @Test fun participantAndSettingsMocksChangeObservableStateWithoutSendingInvitations() = runBlocking {
-        val source = FixtureICloudCatalogSource(includeSharedAlbums = true)
+        val source = demoSource(includeSharedAlbums = true)
         source.changeSharedAlbum(owner, SharedCommand(SharedAction.INVITE, value = "guest@example.invalid"), "invite")
         val guest = source.sharedManagement(owner).participants.single { it.id == "invite" }
         assertTrue(guest.pending)
@@ -115,7 +115,7 @@ class DemoFeatureCoverageTest {
     }
 
     @Test fun photoAndPostDiscussionsSupportCommentsReactionsAndDeletion() = runBlocking {
-        val source = FixtureICloudCatalogSource(includeSharedAlbums = true)
+        val source = demoSource(includeSharedAlbums = true)
         val media = source.sharedAlbums().collections.members.getValue(owner).first()
         val post = source.sharedActivity(owner, 0).posts.single().id
         assertTrue(source.sharedPostPhotos(post).isNotEmpty())
@@ -140,7 +140,7 @@ class DemoFeatureCoverageTest {
     }
 
     @Test fun viewerAlbumCannotBeRenamedButCanBeLeft() = runBlocking {
-        val source = FixtureICloudCatalogSource(includeSharedAlbums = true)
+        val source = demoSource(includeSharedAlbums = true)
         val id = "shared:demo-library:legacy:owner:one"
         assertFalse(source.sharedManagement(id).album.shared!!.canManage)
         val error = runCatching { source.changeSharedAlbum(id, SharedCommand(SharedAction.RENAME, value = "Invalid"), "rename") }.exceptionOrNull()
@@ -151,7 +151,7 @@ class DemoFeatureCoverageTest {
     }
 
     @Test fun invitationsAndApprovalRequestsHaveWorkingOutcomes() = runBlocking {
-        val source = FixtureICloudCatalogSource(includeSharedAlbums = true)
+        val source = demoSource(includeSharedAlbums = true)
         val invitations = source.pendingSharedInvitations()
         assertEquals(2, invitations.size)
         val first = invitations.first()
@@ -173,7 +173,7 @@ class DemoFeatureCoverageTest {
     }
 
     @Test fun selectedCoverAndSavedPersonalCopySurviveCatalogRefresh() = runBlocking {
-        val source = FixtureICloudCatalogSource(includeSharedAlbums = true)
+        val source = demoSource(includeSharedAlbums = true)
         val selected = source.sharedAlbums().collections.members.getValue(owner).last()
         source.changeSharedAlbum(owner, SharedCommand(SharedAction.COVER, selected), "cover")
         assertEquals(selected, source.sharedAlbums().collections.collections.first { it.id == owner }.coverMediaId)
@@ -193,7 +193,7 @@ class DemoFeatureCoverageTest {
 
     @Test fun mediaReadsUseBundledVideoAndStorageIsExplicitlySampleData() = runBlocking {
         val bytes = ByteArray(64) { it.toByte() }
-        val source = FixtureICloudCatalogSource(openVideo = { bytes.inputStream() })
+        val source = demoSource(openVideo = { bytes.inputStream() })
         source.openPlayback("fixture:icloud:0019", 8, 12).use {
             assertEquals(12L, it.length)
             assertArrayEquals(bytes.copyOfRange(8, 20), it.input.readBytes())

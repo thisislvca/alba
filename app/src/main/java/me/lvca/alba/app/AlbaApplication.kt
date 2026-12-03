@@ -27,4 +27,10 @@ open class AlbaApplication : Application(), Configuration.Provider {
     }
 
     val graph: AlbaGraph by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AlbaGraph(this, diagnostics) }
+
+    /**
+     * Whether the activity reads the window's fold posture, so list-detail panes keep off a foldable's hinge. The JVM
+     * tests' application turns it off: the window library's layout tracker stalls Robolectric (see LocalFoldPosture).
+     */
+    open val readsFoldPosture: Boolean get() = true
 }

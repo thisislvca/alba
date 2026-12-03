@@ -17,7 +17,7 @@ class DemoIdsTest {
     }
 
     @Test fun everyIdTheDemoCatalogPublishesIsADemoId() = runBlocking {
-        val catalog = FixtureICloudCatalogSource(includeSharedAlbums = true)
+        val catalog = demoSource(includeSharedAlbums = true)
         val page = catalog.fetchPage(null, 100)
         assertTrue(page.records.isNotEmpty())
         page.records.forEach { assertTrue(it.id, isDemoId(it.id)) }

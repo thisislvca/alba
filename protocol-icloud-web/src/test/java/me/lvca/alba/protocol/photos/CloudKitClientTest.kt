@@ -2,12 +2,11 @@ package me.lvca.alba.protocol.photos
 
 import kotlinx.coroutines.runBlocking
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
-import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.network.AppleHttpResponse
-import me.lvca.alba.protocol.network.AppleHttpTransport
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.io.OutputStream
 
 class CloudKitClientTest {
     @Test fun persistingAnOlderCallKeepsTheSessionTokenAnOverlappingCallSaved() = runBlocking {
@@ -33,25 +32,9 @@ class CloudKitClientTest {
         assertEquals("token-1", saved.sessionToken)
     }
 
-    private object NoTransport : AppleHttpTransport {
-        override suspend fun execute(request: AppleHttpRequest) = error("Not used")
-        override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-        override fun snapshotCookies() = SESSION.cookies
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
-    }
+    private object NoTransport : FakeAppleTransport()
 
     private companion object {
-        val SESSION = AppleSessionSnapshot(
-            accountName = "person@example.com",
-            clientId = "client-id",
-            accountCountryCode = "IT",
-            sessionId = "session-id",
-            sessionToken = "session-token",
-            trustToken = "trust-token",
-            dsid = "123456789",
-            webservices = mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"),
-            cookies = emptyList(),
-        )
+        val SESSION = testSession(dsid = "123456789")
     }
 }
