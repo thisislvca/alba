@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.material3.adaptive.Posture
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +15,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import me.lvca.alba.app.intake.IncomingSession
 import me.lvca.alba.app.platform.OnboardingPreferences
 import me.lvca.alba.app.ui.account.ProfilePage
+import me.lvca.alba.app.ui.adaptive.FoldPosture
+import me.lvca.alba.app.ui.adaptive.LocalFoldPosture
 import me.lvca.alba.app.work.EXTRA_OPEN_BACKUP
 
 /** Reads what the launching or new intent asks for, keeps it across recreation, and shows [AlbaRoot]. */
@@ -48,10 +52,14 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) openBackupFrom(intent)
         enableEdgeToEdge()
         val onboarding = OnboardingPreferences(this)
-        val appearance = (application as AlbaApplication).graph.appearance
+        val app = application as AlbaApplication
+        val appearance = app.graph.appearance
+        val fold = if (app.readsFoldPosture) FoldPosture.Window else FoldPosture.Fixed(Posture())
         if (BuildConfig.BENCHMARK_MODE) { onboarding.complete(); onboarding.enabled = true }
         setContent {
-            AlbaRoot(viewModel, onboarding, appearance, incoming, onIncomingChange = { incoming = it })
+            CompositionLocalProvider(LocalFoldPosture provides fold) {
+                AlbaRoot(viewModel, onboarding, appearance, incoming, onIncomingChange = { incoming = it })
+            }
         }
     }
 }
