@@ -22,6 +22,12 @@ internal object AlbaListDefaults {
     /** The space Material's list item leaves between its leading content and its text. */
     val LeadingGap = 12.dp
 
+    /** The box [AlbaListRow] centres its leading content in by default, so titles align across rows. */
+    val LeadingSize = 40.dp
+
+    /** The space Material's list item leaves between its text and its trailing content. */
+    val TrailingGap = 16.dp
+
     /**
      * The inner corners of a segment: Material's segmented list item shape. The group's outer corners come from
      * [MaterialTheme.shapes.large], Material's segmented-list container shape.

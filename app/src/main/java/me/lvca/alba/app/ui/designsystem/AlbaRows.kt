@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,19 +16,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 
@@ -39,6 +52,10 @@ import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
  *
  * The title and leading icon take LocalContentColor, so a caller can dim a disabled row or recolour it
  * for the viewer by providing a different content colour. See [AlbaListDefaults.colors].
+ *
+ * A wide [trailing] control, such as a button at a large text size, moves under the title and supporting text when it
+ * would leave the text narrower than the title's longest word or about a dozen characters, or make the title wrap in
+ * under half the row, so words never break mid-word.
  */
 @Composable
 internal fun AlbaListRow(
@@ -54,7 +71,7 @@ internal fun AlbaListRow(
     selected: Boolean? = null,
     leading: (@Composable () -> Unit)? = null,
     /** The box the leading content is centred in, so titles align across rows; null lets it size itself. */
-    leadingSize: Dp? = 40.dp,
+    leadingSize: Dp? = AlbaListDefaults.LeadingSize,
     trailing: (@Composable () -> Unit)? = null,
     /** The row's shape outside a group. Rows inside an [AlbaCard] keep the card's shape and stay rectangular. */
     shape: Shape = RectangleShape,
@@ -76,22 +93,84 @@ internal fun AlbaListRow(
                 contentAlignment = Alignment.Center) { it() }
         }
     }
-    val supportingContent: (@Composable () -> Unit)? = if (subtitle == null && supporting == null) null else {
+    val placement = rememberTrailingPlacement(title, contentPadding,
+        leadingWidth = if (leading != null) (leadingSize ?: AlbaListDefaults.LeadingSize) + gap else 0.dp)
+    val stacked = trailing != null && placement.stacked
+    val measuredTrailing: (@Composable () -> Unit)? = trailing?.let { content ->
+        { Box(Modifier.onSizeChanged { placement.trailingWidth = it.width }) { content() } }
+    }
+    val supportingContent: (@Composable () -> Unit)? = if (subtitle == null && supporting == null && !stacked) null else {
         {
             Column(verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xxs)) {
                 subtitle?.let { Text(it, subtitleModifier) }
                 supporting?.invoke()
+                if (stacked) Box(Modifier.padding(top = AlbaSpacing.xs)) { measuredTrailing?.invoke() }
             }
         }
     }
+    val end = if (stacked) null else measuredTrailing
+    val measuredRow = rowModifier.onSizeChanged { placement.rowWidth = it.width }
     val headline: @Composable () -> Unit = { Text(title) }
     when {
-        onClick == null -> SegmentedListItem(shapes, rowModifier, enabled, leadingContent, trailing, null, supportingContent,
+        onClick == null -> SegmentedListItem(shapes, measuredRow, enabled, leadingContent, end, null, supportingContent,
             colors = colors, contentPadding = contentPadding, content = headline)
-        selected != null -> SegmentedListItem(selected, onClick, shapes, rowModifier, enabled, leadingContent, trailing, null,
+        selected != null -> SegmentedListItem(selected, onClick, shapes, measuredRow, enabled, leadingContent, end, null,
             supportingContent, colors = colors, contentPadding = contentPadding, content = headline)
-        else -> SegmentedListItem(onClick, shapes, rowModifier.semantics { role = Role.Button }, enabled, leadingContent, trailing,
+        else -> SegmentedListItem(onClick, shapes, measuredRow.semantics { role = Role.Button }, enabled, leadingContent, end,
             null, supportingContent, colors = colors, contentPadding = contentPadding, content = headline)
+    }
+}
+
+/** A title that has to wrap needs at least this share of the row, or its status line breaks words too. */
+private const val WRAPPED_TITLE_SHARE = 0.5f
+
+/**
+ * About a dozen characters of body text, in ems of [BodyTextSize]. Measured from body text size rather than as one large
+ * sp length, because Android 14 scales large sp values less than body text (non-linear font scaling).
+ */
+private const val MIN_TEXT_EMS = 7.25f
+private val BodyTextSize = 16.sp
+
+/**
+ * Whether [AlbaListRow]'s trailing control goes under its text. Both widths are measured after layout, and neither
+ * depends on where the control sits, so the choice settles after one frame and stays.
+ */
+@Stable
+private class TrailingPlacement(private val reserved: Int, private val title: TitleWidths, private val minText: Int) {
+    var rowWidth by mutableIntStateOf(0)
+    var trailingWidth by mutableIntStateOf(0)
+    val stacked: Boolean
+        get() {
+            if (rowWidth <= 0 || trailingWidth <= 0) return false
+            val room = rowWidth - reserved - trailingWidth
+            return room < maxOf(title.longestWord, minText) || (room < title.line && room < rowWidth * WRAPPED_TITLE_SHARE)
+        }
+}
+
+/** A title's width on one line, and the width of its longest word. */
+private data class TitleWidths(val line: Int, val longestWord: Int)
+
+@Composable
+private fun rememberTrailingPlacement(title: String, contentPadding: PaddingValues, leadingWidth: Dp): TrailingPlacement {
+    val titleWidths = titleWidths(title, MaterialTheme.typography.bodyLarge)
+    val direction = LocalLayoutDirection.current
+    val density = LocalDensity.current
+    val reserved = with(density) {
+        (contentPadding.calculateStartPadding(direction) + contentPadding.calculateEndPadding(direction) + leadingWidth +
+            AlbaListDefaults.TrailingGap).roundToPx()
+    }
+    // Room for a short status line ("Not allowed", "Non consentito") at the current text size.
+    val minText = with(density) { (BodyTextSize.toPx() * MIN_TEXT_EMS).toInt() }
+    return remember(reserved, titleWidths, minText) { TrailingPlacement(reserved, titleWidths, minText) }
+}
+
+/** [text]'s widths in [style], at the current font size. */
+@Composable
+private fun titleWidths(text: String, style: TextStyle): TitleWidths {
+    val measurer = rememberTextMeasurer()
+    return remember(text, style, measurer) {
+        fun width(part: String) = measurer.measure(part, style, maxLines = 1, softWrap = false).size.width
+        TitleWidths(line = width(text), longestWord = text.split(' ', '\n').filter { it.isNotEmpty() }.maxOfOrNull(::width) ?: 0)
     }
 }
 
