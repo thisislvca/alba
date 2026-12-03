@@ -72,6 +72,9 @@ internal class LibrarySync(
     val state: StateFlow<SyncState> = mutableState.asStateFlow()
     private var refreshJob: Job? = null
 
+    /** The time now, which tests set. */
+    internal var now: () -> Instant = Instant::now
+
     /** Opens the saved account, resumes pending photo work and loads the library. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
@@ -118,9 +121,11 @@ internal class LibrarySync(
     /**
      * Refreshes the library, or joins the refresh already running. Joining one still reads the phone's photos again at
      * once: the running refresh read them when it started, and a photo deleted since must not wait for it to finish.
-     * [fromPull] shows the pull indicator, only while a refresh this pull started runs.
+     * [fromPull] shows the pull indicator, only while a refresh this pull started runs. [unlessRecent], as when Alba
+     * comes back on screen, reads only the phone when the library finished a refresh in the last
+     * [RECENT_REFRESH_MILLIS] and has nothing unfinished.
      */
-    fun refresh(fromPull: Boolean = false) {
+    fun refresh(fromPull: Boolean = false, unlessRecent: Boolean = false) {
         previews.storageBlocked = false
         val pulled = fromPull && refreshJob?.isActive != true
         if (pulled) mutableState.update { it.copy(pullRefreshing = true) }
@@ -132,7 +137,7 @@ internal class LibrarySync(
                 if (accountManager.state.value == ICloudAccountState.Restoring ||
                     (account != null && account.status != SessionStatus.VERIFIED)) restoreAccount()
                 if ((accountManager.state.value as? ICloudAccountState.SignedIn)?.status == SessionStatus.PHOTOS_NOT_ENABLED) return@launch
-                started = launchRefresh(replaceActive = false, fromPull = pulled)
+                started = !(unlessRecent && refreshedRecently()) && launchRefresh(replaceActive = false, fromPull = pulled)
                 if (!started) deviceLibraryChanged()
                 transfers.schedulePendingInBackground()
             } catch (error: Exception) {
@@ -206,6 +211,18 @@ internal class LibrarySync(
         }
     }
 
+    /**
+     * The verified library finished a refresh moments ago and has no first read or indexing to continue, so another
+     * would find nothing new. A refresh time ahead of the clock does not count: the clock may have changed.
+     */
+    private fun refreshedRecently(): Boolean {
+        val state = state.value
+        val account = accountManager.state.value as? ICloudAccountState.SignedIn
+        val age = state.lastRefreshedAt?.let { java.time.Duration.between(it, now()).toMillis() } ?: return false
+        return account?.status == SessionStatus.VERIFIED && state.catalogScan == null && state.libraryPreparing == null &&
+            age in 0 until RECENT_REFRESH_MILLIS
+    }
+
     /** Picks up photos added, edited or removed on the phone. */
     suspend fun deviceLibraryChanged() {
         if (!hasDeviceAccess()) return
@@ -251,6 +268,9 @@ internal class LibrarySync(
 
 /** Owns the messages a library refresh shows. */
 private object RefreshMessages
+
+/** Coming back to Alba this soon after a refresh finished reads only the phone: iCloud would have nothing new. */
+internal const val RECENT_REFRESH_MILLIS = 5 * 60_000L
 
 /** How often Alba, on screen, checks whether Apple finished indexing the library. */
 internal const val PREPARING_RECHECK_MILLIS = 60_000L

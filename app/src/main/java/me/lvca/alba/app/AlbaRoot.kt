@@ -304,7 +304,8 @@ private fun AlbaMain(
         recheckDevicePhotoAccess()
         recheckBackupAccess()
         viewModel.setDeviceMediaAccess(hasDevicePhotoAccess, hasLimitedPhotoAccess(Build.VERSION.SDK_INT, context::granted))
-        viewModel.sync.refresh()
+        // Quiet, as every refresh of a library already shown is; back within minutes of one, only the phone is read again.
+        viewModel.sync.refresh(unlessRecent = true)
     }
     // While Apple is still indexing the library, Alba checks again every minute it is on screen, and the library loads
     // by itself once it is ready. Off screen, background work checks less often.

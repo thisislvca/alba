@@ -8,14 +8,17 @@ import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.R
 import me.lvca.alba.app.diagnostics.DiagnosticAttribute
@@ -26,7 +29,7 @@ import me.lvca.alba.engine.source.CatalogScanAbandoned
 import me.lvca.alba.protocol.auth.AppleProtocolError
 import java.util.concurrent.TimeUnit
 
-/** Keeps an unfinished first read of the iCloud library going when Alba is not on screen. */
+/** Keeps an unfinished first read of the iCloud library going when Alba is not on screen, and the library fresh. */
 interface CatalogSyncScheduler {
     /** Continues the read in the background; [expedited] asks Android to start it now, when its quota allows. */
     fun schedule(expedited: Boolean)
@@ -46,6 +49,12 @@ interface CatalogSyncScheduler {
      * real failures get.
      */
     fun recheckPreparing(check: Int, refresh: Boolean) = Unit
+
+    /**
+     * Keeps the signed-in library fresh while Alba is not open, every few hours, or stops doing so when [enabled] is false.
+     * [cancel] stops it too.
+     */
+    fun keepFresh(enabled: Boolean) = Unit
 
     companion object {
         /** Schedules nothing, for tests. */
@@ -90,12 +99,33 @@ internal class WorkManagerCatalogSyncScheduler(context: Context) : CatalogSyncSc
         workManager.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
+    /**
+     * A refresh every [CatalogSyncWorker.PERIODIC_REFRESH_HOURS] hours on any connection, with the battery not low. It
+     * reads only library metadata and no setting limits that to Wi-Fi: backup's Wi-Fi-only choice covers backup's own
+     * refresh ([scheduleRefresh]) and uploads, not the library on screen.
+     */
+    override fun keepFresh(enabled: Boolean) {
+        if (!enabled) {
+            workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
+            return
+        }
+        val request = PeriodicWorkRequestBuilder<CatalogSyncWorker>(CatalogSyncWorker.PERIODIC_REFRESH_HOURS, TimeUnit.HOURS)
+            .setInputData(androidx.work.workDataOf(CatalogSyncWorker.KEY_REFRESH to true, CatalogSyncWorker.KEY_PERIODIC to true))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+            .build()
+        // KEEP: scheduling again, as every time the account is verified, keeps the existing cadence instead of restarting it.
+        workManager.enqueueUniquePeriodicWork(PERIODIC_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
     override fun cancel() {
         workManager.cancelUniqueWork(WORK_NAME)
+        workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
     }
 
     private companion object {
         const val WORK_NAME = "alba-catalog-sync"
+        const val PERIODIC_WORK_NAME = "alba-library-refresh"
         const val BACKOFF_SECONDS = 30L
     }
 }
@@ -145,14 +175,19 @@ class CatalogSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
             BackgroundSessionDecision.PAUSE -> Result.success()
             BackgroundSessionDecision.RUN -> {
                 val repository = app.graph.galleryRepository
-                // With no first read to continue, a refresh asked for by backup reads what changed since the last one.
-                if (repository.resumeCatalogScan() == null && inputData.getBoolean(KEY_REFRESH, false)) {
+                // With no first read to continue, a refresh asked for by backup, or the periodic one, reads what changed
+                // since the last. The periodic one skips a library refreshed a moment ago, on screen or by backup.
+                if (repository.resumeCatalogScan() == null && inputData.getBoolean(KEY_REFRESH, false) && !skipsAsRecent(repository)) {
                     repository.refresh(includeDeviceMedia = false)
                 }
                 Result.success()
             }
         }
     }
+
+    /** This is the periodic refresh, and the library finished one in the last [RECENT_REFRESH_MINUTES]. */
+    private suspend fun skipsAsRecent(repository: me.lvca.alba.engine.model.GalleryRepository): Boolean =
+        inputData.getBoolean(KEY_PERIODIC, false) && refreshedRecently(repository.observeLastRefresh().first())
 
     /** Before Android 12 an expedited job runs as a foreground service, which needs a notification. */
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -171,6 +206,19 @@ class CatalogSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
     companion object {
         /** Input: refresh the library when there is no first read to continue. */
         const val KEY_REFRESH = "refresh"
+
+        /** Input: this is the periodic refresh, which skips a library refreshed in the last [RECENT_REFRESH_MINUTES]. */
+        const val KEY_PERIODIC = "periodic"
+
+        /** How often the library refreshes in the background while Alba is closed. */
+        internal const val PERIODIC_REFRESH_HOURS = 6L
+
+        /** A periodic refresh this soon after the last one would find nothing new. */
+        internal const val RECENT_REFRESH_MINUTES = 60L
+
+        /** Whether a refresh that finished at [lastRefresh] (epoch millis) was in the last [RECENT_REFRESH_MINUTES]. */
+        internal fun refreshedRecently(lastRefresh: Long?, now: Long = System.currentTimeMillis()): Boolean =
+            lastRefresh != null && now - lastRefresh in 0 until TimeUnit.MINUTES.toMillis(RECENT_REFRESH_MINUTES)
 
         /** Input: how many times this work has checked a library Apple is still indexing. */
         const val KEY_PREPARING_CHECK = "preparingCheck"
