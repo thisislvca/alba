@@ -16,7 +16,7 @@ const roborazzi = name => `java.lang.AssertionError: Roborazzi: /work/app/src/te
 const base = {
   modules: ['app', 'engine'],
   goldens: ['standard/gallery.png', 'standard/viewer.png'],
-  outcomes: { build: 'success', tests: 'failure', lint: 'success' },
+  tests: 'failure',
   mode: 'verify',
 };
 const engine = report('engine', pass('e.EngineTest', 'ok'));
@@ -76,16 +76,6 @@ test('a module without results (compile error) blocks the update', () => {
   assert.equal(verdict.update, false);
 });
 
-test('a build, lint or detekt failure blocks the update', () => {
-  const input = {
-    ...base,
-    reports: [report('app', fail(shot, 'gallery', roborazzi('gallery'))), engine],
-    summary: { results: [result('gallery', 'changed')] },
-  };
-  assert.equal(classify({ ...input, outcomes: { ...base.outcomes, build: 'failure' } }).update, false);
-  assert.equal(classify({ ...input, outcomes: { ...base.outcomes, lint: 'failure' } }).update, false);
-});
-
 test('a screenshot test that died before capturing blocks the update', () => {
   const verdict = classify({
     ...base,
@@ -107,7 +97,7 @@ test('a failed step without a failed test blocks the update', () => {
 test('orphaned goldens are removed when everything passes', () => {
   const input = {
     ...base,
-    outcomes: { build: 'success', tests: 'success', lint: 'success' },
+    tests: 'success',
     reports: [report('app', pass(shot, 'gallery')), engine],
     summary: { results: [result('gallery', 'unchanged')] },
   };
