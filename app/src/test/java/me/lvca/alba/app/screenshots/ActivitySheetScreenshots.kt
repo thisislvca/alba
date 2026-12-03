@@ -1,9 +1,10 @@
 package me.lvca.alba.app.screenshots
 
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -47,7 +48,7 @@ abstract class ActivitySheetScreenshots(private val variant: String, private val
 
     @Test fun queue() {
         show()
-        compose.onNodeWithTag("transfer-row-picked").performScrollTo()
+        compose.onNodeWithTag("activity-scroll").performScrollToNode(hasTestTag("transfer-row-picked"))
         capture("activity-sheet-held-back-queue")
     }
 

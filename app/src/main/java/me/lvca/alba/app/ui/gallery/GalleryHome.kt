@@ -82,6 +82,7 @@ import me.lvca.alba.app.ui.designsystem.AlbaBottomSheet
 import me.lvca.alba.app.ui.designsystem.AlbaCard
 import me.lvca.alba.app.ui.designsystem.AlbaFloatingDefaults
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
+import me.lvca.alba.app.ui.designsystem.AlbaLazySheetBody
 import me.lvca.alba.app.ui.designsystem.AlbaMenu
 import me.lvca.alba.app.ui.designsystem.AlbaMenuDivider
 import me.lvca.alba.app.ui.designsystem.AlbaMenuItem
@@ -105,12 +106,13 @@ import me.lvca.alba.app.ui.shared.SharedAlbumNotice
 import me.lvca.alba.app.ui.shared.SharedContributionPicker
 import me.lvca.alba.app.ui.shared.SharedInvitations
 import me.lvca.alba.app.ui.shared.sharedContributionCandidates
+import me.lvca.alba.app.ui.transfers.ActivityFastScroll
 import me.lvca.alba.app.ui.transfers.BackupHero
 import me.lvca.alba.app.ui.transfers.BackupHeroAction
 import me.lvca.alba.app.ui.transfers.BatchProgress
 import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
-import me.lvca.alba.app.ui.transfers.TransferQueueCard
 import me.lvca.alba.app.ui.transfers.failureGroups
+import me.lvca.alba.app.ui.transfers.transferQueueCard
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 import me.lvca.alba.engine.model.*
@@ -725,41 +727,69 @@ internal fun GalleryHome(
             dismissButton = { TextButton(onClick = { sheet = null }) { Text(stringResource(R.string.cancel)) } })
     }
     if (sheet == GallerySheet.Activity) AlbaBottomSheet(onDismissRequest = { sheet = null }) {
-        AlbaSheetBody(stringResource(R.string.activity), dismiss = { sheet = null }, subtitle = stringResource(R.string.uploads_downloads_and_backup)) {
+        ProvideMediaLookup(gallery.catalogItems) {
+            AlbaLazySheetBody(stringResource(R.string.activity), dismiss = { sheet = null },
+                subtitle = stringResource(R.string.uploads_downloads_and_backup),
+                overlay = { state ->
+                    ActivityFastScroll(
+                        state,
+                        Modifier.align(Alignment.CenterEnd).padding(top = 96.dp, end = AlbaSpacing.xl),
+                    )
+                }) {
             // Backup first, as in Google Photos: its status and the one action that helps, then what moved recently.
-            BackupHero(backupStatus(transfers, session.accountState, session.network, session.charging), transfers, canTurnOn = canUpload,
-                failures = failureGroups(transfers, session.network).takeIf { transfers.backup.enabled }.orEmpty(),
-                queueActions = actions,
-                onAction = { action ->
-                    if (action != BackupHeroAction.RETRY_STORAGE) sheet = null
-                    when (action) {
-                        BackupHeroAction.TURN_ON, BackupHeroAction.REVIEW -> actions.enableAutomaticBackup()
-                        BackupHeroAction.ALLOW_ACCESS -> actions.openPermissions()
-                        BackupHeroAction.SIGN_IN -> actions.openAccount()
-                        BackupHeroAction.RETRY_STORAGE -> actions.retryAfterStorageFull()
-                    }
-                })
+            item(key = "activity-backup") {
+                BackupHero(backupStatus(transfers, session.accountState, session.network, session.charging), transfers,
+                    canTurnOn = canUpload, modifier = Modifier.padding(bottom = AlbaSpacing.md),
+                    failures = failureGroups(transfers, session.network).takeIf { transfers.backup.enabled }.orEmpty(),
+                    queueActions = actions,
+                    onAction = { action ->
+                        if (action != BackupHeroAction.RETRY_STORAGE) sheet = null
+                        when (action) {
+                            BackupHeroAction.TURN_ON, BackupHeroAction.REVIEW -> actions.enableAutomaticBackup()
+                            BackupHeroAction.ALLOW_ACCESS -> actions.openPermissions()
+                            BackupHeroAction.SIGN_IN -> actions.openAccount()
+                            BackupHeroAction.RETRY_STORAGE -> actions.retryAfterStorageFull()
+                        }
+                    })
+            }
             if (transfers.queue.isEmpty() && transfers.batches.isEmpty()) {
-                Text(stringResource(R.string.no_transfers_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = AlbaSpacing.lg).testTag("activity-empty"))
-            }
-            if (transfers.queue.isNotEmpty()) ProvideMediaLookup(gallery.catalogItems) {
-                TransferQueueCard(transfers.queue, actions::continuePastUnresolved, onRetry = actions::retryTransfer)
-            }
-            BatchProgress(transfers.batches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch)
-            if (transfers.queue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) }) {
-                OutlinedButton(onClick = actions::cancelUploads, modifier = Modifier.fillMaxWidth().testTag("cancel-uploads")) {
-                    Text(stringResource(R.string.cancel_uploads))
+                item(key = "activity-empty") {
+                    Text(stringResource(R.string.no_transfers_yet), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = AlbaSpacing.lg, vertical = AlbaSpacing.md).testTag("activity-empty"))
                 }
             }
-            FilledTonalButton(onClick = if (canUpload) actions::pickUpload else { { sheet = null; actions.openAccount() } },
-                modifier = Modifier.fillMaxWidth().testTag("upload-picker-button")) {
-                Icon(AlbaIcons.CloudUpload, null, Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.upload_photos))
+            if (transfers.queue.isNotEmpty()) {
+                transferQueueCard(transfers.queue, actions::continuePastUnresolved, onRetry = actions::retryTransfer)
             }
-            TextButton(onClick = { sheet = null; actions.openBackup() }, modifier = Modifier.testTag("activity-open-backup")) {
-                Text(stringResource(R.string.account_storage_and_backup))
+            if (transfers.batches.isNotEmpty()) {
+                item(key = "activity-batches") {
+                    BatchProgress(transfers.batches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch,
+                        modifier = Modifier.padding(bottom = AlbaSpacing.md))
+                }
+            }
+            if (transfers.queue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) }) {
+                item(key = "activity-cancel-uploads") {
+                    OutlinedButton(onClick = actions::cancelUploads,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = AlbaSpacing.md).testTag("cancel-uploads")) {
+                        Text(stringResource(R.string.cancel_uploads))
+                    }
+                }
+            }
+            item(key = "activity-upload-picker") {
+                FilledTonalButton(onClick = if (canUpload) actions::pickUpload else { { sheet = null; actions.openAccount() } },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = AlbaSpacing.md).testTag("upload-picker-button")) {
+                    Icon(AlbaIcons.CloudUpload, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.upload_photos))
+                }
+            }
+            item(key = "activity-open-backup") {
+                TextButton(onClick = { sheet = null; actions.openBackup() },
+                    modifier = Modifier.fillMaxWidth().testTag("activity-open-backup")) {
+                    Text(stringResource(R.string.account_storage_and_backup))
+                }
+            }
             }
         }
     }
