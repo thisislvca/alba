@@ -207,7 +207,8 @@ jobs:
     # Sharding: AndroidJUnitRunner's numShards and shardIndex put each app test in exactly one shard, by the hash of its
     # name, and the orchestrator applies the same filter when it lists the tests and when it runs each one. Every shard
     # pays the build and the emulator start, so more shards give less. Engine and protocol tests (about 35 tests, under a
-    # minute together) run unsharded on one shard, the one with the fewest app tests today.
+    # minute of tests, about 1.5 min with their own device setups) run unsharded on the last shard, which has the
+    # least app test time today (about 45 s of 430 s).
     name: ${{ matrix.title }}
     if: github.repository != 'thisislvca/mela-archive'
     runs-on: ubuntu-24.04
@@ -221,16 +222,16 @@ jobs:
             {"device":"compactApi36","suite":"smoke","shard":0,"shards":1,"libraries":true,"title":"Compact phone smoke device tests"}]'
           || github.event_name == 'workflow_dispatch' && '[
             {"device":"pixel9Api36","suite":"all","shard":0,"shards":4,"libraries":false,"title":"Android 36 device tests (1/4)"},
-            {"device":"pixel9Api36","suite":"all","shard":1,"shards":4,"libraries":true,"title":"Android 36 device tests (2/4)"},
+            {"device":"pixel9Api36","suite":"all","shard":1,"shards":4,"libraries":false,"title":"Android 36 device tests (2/4)"},
             {"device":"pixel9Api36","suite":"all","shard":2,"shards":4,"libraries":false,"title":"Android 36 device tests (3/4)"},
-            {"device":"pixel9Api36","suite":"all","shard":3,"shards":4,"libraries":false,"title":"Android 36 device tests (4/4)"},
+            {"device":"pixel9Api36","suite":"all","shard":3,"shards":4,"libraries":true,"title":"Android 36 device tests (4/4)"},
             {"device":"pixel9Api30","suite":"smoke","shard":0,"shards":1,"libraries":true,"title":"Android 30 smoke device tests"},
             {"device":"compactApi36","suite":"smoke","shard":0,"shards":1,"libraries":true,"title":"Compact phone smoke device tests"}]'
           || '[
             {"device":"pixel9Api36","suite":"all","shard":0,"shards":4,"libraries":false,"title":"Android 36 device tests (1/4)"},
-            {"device":"pixel9Api36","suite":"all","shard":1,"shards":4,"libraries":true,"title":"Android 36 device tests (2/4)"},
+            {"device":"pixel9Api36","suite":"all","shard":1,"shards":4,"libraries":false,"title":"Android 36 device tests (2/4)"},
             {"device":"pixel9Api36","suite":"all","shard":2,"shards":4,"libraries":false,"title":"Android 36 device tests (3/4)"},
-            {"device":"pixel9Api36","suite":"all","shard":3,"shards":4,"libraries":false,"title":"Android 36 device tests (4/4)"}]') }}
+            {"device":"pixel9Api36","suite":"all","shard":3,"shards":4,"libraries":true,"title":"Android 36 device tests (4/4)"}]') }}
     env:
       ALBA_SENTRY_DSN: ''
       ALBA_SENTRY_PROPERTIES: /tmp/alba-ci-no-sentry.properties
