@@ -79,7 +79,7 @@ Tests run at the lowest layer that can show the behaviour:
 | --- | --- | --- |
 | Plain JVM | `*/src/test` | Logic, state machines, gesture and layout maths, protocol and catalog code, and the fixture library (`fixture-library`). |
 | Robolectric UI | `app/src/test` | A screen or component rendered from fixed state with `setAlbaContent` / `testAlbaActions`: what it shows, what each control calls, dialogs, sheets and restoration. Whole-app journeys (navigation, the viewer's gestures, albums, shared albums) run the real app through `AlbaAppRule`, signed in to the fixture account with its library loaded before the test starts. |
-| Screenshot goldens | `app/src/test/.../screenshots`, images in `app/src/test/screenshots` | How each distinct screen looks on a standard phone, plus the few whose layout changes on a compact phone, in a wide window or at font scales 1.3 and 2, and one of each kind of surface in dark theme (Roborazzi). |
+| Screenshots | `app/src/test/.../screenshots`, images in `app/build/screenshots` | How each distinct screen looks on a standard phone, plus the few whose layout changes on a compact phone, in a wide window or at font scales 1.3 and 2, and one of each kind of surface in dark theme (Roborazzi). A review aid, not a check: whether a screen is broken is checked by the UI checks in `app/src/test/.../uichecks`. |
 | Device | `*/src/androidTest` | What only a device shows: video decoding, MediaStore and the system trash dialog, intents and link routing, WorkManager and jobs, the Keystore, locale changes, real system bars and rendering. |
 
 Before you push, run the JVM layers and the checks. They take a few minutes with a warm Gradle daemon:
@@ -99,26 +99,20 @@ Add `#methodName` to a class to run one test, or pass `-Pandroid.testInstrumenta
 
 ### What CI runs
 
-- **Every pull request and push to `main`:** four jobs run side by side. "Build" builds every app, test and benchmark APK; "JVM tests" runs every JVM test and verifies the screenshot goldens; "Lint and static analysis" runs lint, detekt and ktlint; and "Android 36 device tests" runs every app, engine and protocol device test on a Pixel 9 emulator (API 36). Gradle's build cache is on: pushes to `main` save it, and every run restores it, so tasks whose inputs did not change are not run again. Failed device tests are retried once; a test that passes only on the retry is listed as flaky in the job summary. Fix it at the root.
+- **Every pull request and push to `main`:** four jobs run side by side. "Build" builds every app, test and benchmark APK; "JVM tests" runs every JVM test; "Lint and static analysis" runs lint, detekt and ktlint; and "Android 36 device tests" runs every app, engine and protocol device test on a Pixel 9 emulator (API 36). Gradle's build cache is on: pushes to `main` save it, and every run restores it, so tasks whose inputs did not change are not run again. Failed device tests are retried once; a test that passes only on the retry is listed as flaky in the job summary. Fix it at the root. Pull requests also get the "Screenshot report" (below), which never fails.
 - **Nightly:** the build, JVM test and lint jobs and the `@Smoke` device tests on API 30 (the minimum) and on a compact phone. Manual runs do both and the full Pixel 9 suite.
 
-"Android checks" passes only when every one of those jobs passes. The exception is a pull request whose goldens CI just updated: that commit is replaced by the pushed one, whose own run decides.
+"Android checks" passes only when every one of those jobs passes; the screenshot report is not one of them.
 
 A device test that does not need a device is in the wrong layer. Mark a new device test `@Smoke` when it is the quickest check of an area of device-only behaviour; CI runs every device test on pull requests either way.
 
-### Screenshot goldens
+### Screenshot report
 
-Text rendering differs between macOS and Linux, so goldens are recorded and verified on Linux, in CI. A local `testDebugUnitTest` renders every state but neither writes nor compares images.
+The screenshot tests render each screen to `app/build/screenshots/<variant>/<name>.png` on every run; nothing compares them. On a pull request, CI's "Screenshot report" job renders them on the pull request (merged into its base) and on the base, compares them by pixels and comments once on the pull request, updating that comment on every push, with a before and after table of the screens that changed and lists of the new and removed ones. It never fails because a screen changed, and "Android checks" does not wait for it.
 
-When a change alters how a screen looks, push it and let CI update the goldens:
+The comment's images live on the `ci-screenshots` branch, under `pr-<number>/<commit>/`: one commit that CI rewrites on each report, keeping only open pull requests' latest images. Forks and Dependabot get the report in the job summary instead, with the images in the run's `screenshot-report` artifact.
 
-1. CI's "JVM tests" job fails on the differing screens. When those are the only failed tests and the build and lint jobs passed, the "Update screenshot goldens" job records every golden on Linux, commits the changed images to the branch as the repository's GitHub App, and comments on the pull request with the changed, new and removed screens by variant. The push starts a new run that replaces the old one. Goldens of removed screenshot tests are deleted the same way.
-2. Review the images in the pull request's Files changed.
-3. Merge when the new run is green: merging accepts the images.
-
-Any other failure (another test, the build, lint, detekt, ktlint) fails its job as usual and nothing is committed. Branches from forks aren't updated automatically; run Actions > CI > Run workflow on the branch with "record-screenshots" ticked instead, which records and pushes the same way. If a bot update is already the head commit and the screenshots still differ, CI fails rather than committing again, because rendering isn't deterministic. The App's ID and private key are the repository secrets `ALBA_BOT_APP_ID` and `ALBA_BOT_PRIVATE_KEY`; without them the update fails and names the missing secret, and the push is never made with `GITHUB_TOKEN`, which would start no CI.
-
-To look at the images locally, `./gradlew :app:testDebugUnitTest --tests '*Screenshots' -Proborazzi.test.record=true` writes them to `app/src/test/screenshots`. Do not commit images recorded on a Mac.
+To look at the images locally, run `./gradlew :app:testDebugUnitTest --tests 'me.lvca.alba.app.screenshots.*'`. Text renders differently on macOS than on Linux, where CI renders.
 
 ### Store and README screenshots
 

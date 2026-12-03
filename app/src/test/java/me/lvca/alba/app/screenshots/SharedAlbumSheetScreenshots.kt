@@ -4,8 +4,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.testing.testAlbaActions
 import me.lvca.alba.app.ui.collections.CollectionPreview
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
@@ -24,9 +22,9 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * A golden of Manage shared album, from fixed state, as its owner: the link, people to manage and Android's
- * notifications off. A member's controls and the sheet's end are checked in `SharedAlbumControlsTest`. Recorded and
- * compared like [AppScreenshots]; the names are invented.
+ * A screenshot of Manage shared album, from fixed state, as its owner: the link, people to manage and Android's
+ * notifications off. A member's controls and the sheet's end are checked in `SharedAlbumControlsTest`. Rendered like
+ * [AppScreenshots]; the names are invented.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = STANDARD)
@@ -44,7 +42,7 @@ class SharedAlbumSheetScreenshots {
         }
         compose.waitUntil { compose.onAllNodesWithTag("shared-section-settings").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/standard/shared-album-sheet-owner.png", roborazziOptions = strict)
+        renderScreenshot("standard", "shared-album-sheet-owner")
     }
 
     private companion object {
@@ -58,8 +56,5 @@ class SharedAlbumSheetScreenshots {
         ), publicAccess = true, publicUrl = "https://www.icloud.com/sharedalbum/#fixture")
     }
 }
-
-/** Any changed pixel fails verification, as in [AppScreenshots]. */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 private const val STANDARD = "en-rUS-w411dp-h914dp-port-hdpi"

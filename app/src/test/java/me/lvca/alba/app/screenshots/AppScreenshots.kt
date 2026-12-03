@@ -6,8 +6,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.SessionState
@@ -28,16 +26,14 @@ import org.robolectric.annotation.Config
 import java.util.TimeZone
 
 /**
- * Screenshot goldens of the app's main states, rendered from fixed state through `AlbaApp` (no repository, clock or
- * network). Each subclass is one variant: a window size, a theme or a font scale. The goldens live in
- * `src/test/screenshots/<variant>/`; CI verifies them on Linux and re-records them on request (README "Testing").
+ * Screenshots of the app's main states, rendered from fixed state through `AlbaApp` (no repository, clock or network).
+ * Each subclass is one variant: a window size, a theme or a font scale. Every run writes them to
+ * `build/screenshots/<variant>/`, and CI's screenshot report shows a pull request's changes to them next to its base
+ * (README "Testing"). Nothing compares them: whether a screen is broken is for the UI checks in `uichecks`.
  *
- * Every golden costs a re-record whenever its screen changes, so keep one per distinct screen or surface: a state that
- * differs only in data or a row's text is a Robolectric assertion, not a golden. The other variants capture a state
- * only where their layout differs from [StandardScreenshots]; dark theme keeps one surface of each kind.
- *
- * Without a Roborazzi mode (`-Proborazzi.test.verify=true`, `...record=true`) the captures are skipped, so an ordinary
- * `testDebugUnitTest` run only checks that each state renders.
+ * Keep one per distinct screen or surface, so the report stays short: a state that differs only in data or a row's
+ * text is a Robolectric assertion, not a screenshot. The other variants capture a state only where their layout
+ * differs from [StandardScreenshots]; dark theme keeps one surface of each kind.
  */
 @RunWith(AndroidJUnit4::class)
 abstract class AppScreenshots(
@@ -63,7 +59,7 @@ abstract class AppScreenshots(
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/$variant/$name.png", roborazziOptions = strict)
+        renderScreenshot(variant, name)
     }
 
     @Test fun gallery() {
@@ -178,12 +174,6 @@ class DarkScreenshots : AppScreenshots("dark", darkTheme = true,
  */
 @Config(qualifiers = STANDARD)
 class LargeFontScreenshots : AppScreenshots("font-1.3", fontScale = 1.3f, states = setOf("gallery"))
-
-/**
- * Any changed pixel fails verification. Roborazzi's default tolerates 1% of the image, enough to miss a recoloured icon;
- * recording the goldens twice on CI's Linux runner gave identical images, so no tolerance is needed.
- */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 /** Apple asked for a code by text message, and can resend it. */
 private val CodeChallenge = ICloudAccountState.AwaitingTwoFactor("alex@example.com", TwoFactorDelivery.SMS, "+39 ••• ••• ••12")

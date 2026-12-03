@@ -10,8 +10,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.testing.UI_WAIT
 import me.lvca.alba.app.ui.editor.PhotoEditorScreen
 import me.lvca.alba.engine.model.GalleryMedia
@@ -26,9 +24,9 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * A golden of the photo editor from a fixed two-tone photo, on its Crop tab: the top bar's undo and redo after one crop
+ * A screenshot of the photo editor from a fixed two-tone photo, on its Crop tab: the top bar's undo and redo after one crop
  * step. The crop panel's nudge buttons are checked in `PhotoEditorScreenTest`. The editor is always dark, so there is
- * no light or dark variant. Recorded and compared like [AppScreenshots].
+ * no light or dark variant. Rendered like [AppScreenshots].
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = STANDARD)
@@ -51,7 +49,7 @@ class PhotoEditorScreenshots {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/standard/$name.png", roborazziOptions = strict)
+        renderScreenshot("standard", name)
     }
 
     private fun showCrop() {
@@ -73,8 +71,5 @@ class PhotoEditorScreenshots {
         capture("photo-editor")
     }
 }
-
-/** Any changed pixel fails verification, as in [AppScreenshots]. */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 private const val STANDARD = "en-rUS-w411dp-h914dp-port-hdpi"
