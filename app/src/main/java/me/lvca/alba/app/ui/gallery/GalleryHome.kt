@@ -1178,7 +1178,7 @@ private fun HeaderSelectionCircle(checked: Boolean, label: String, onCheckedChan
         .toggleable(checked, interactionSource = null, indication = ripple(bounded = false, radius = 20.dp), role = Role.Checkbox,
             onValueChange = onCheckedChange)
         .semantics { contentDescription = label }
-        .minimumInteractiveComponentSize())
+        .minimumInteractiveComponentSize().testTag("header-select"))
 }
 
 /**
