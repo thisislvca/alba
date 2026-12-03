@@ -11,12 +11,14 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -87,18 +89,22 @@ internal fun FloatingGalleryNavigation(tab: GalleryTab, navigate: (GalleryTab) -
                 contentPadding = PaddingValues(horizontal = AlbaFloatingDefaults.ToolbarPadding),
                 expandedShadowElevation = AlbaFloatingDefaults.ToolbarShadow,
                 collapsedShadowElevation = AlbaFloatingDefaults.ToolbarShadow) {
-                Row(Modifier.selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(AlbaFloatingDefaults.ToolbarItemSpacing),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    GalleryDestination(GalleryTab.LIBRARY, tab == GalleryTab.LIBRARY, navigate)
-                    GalleryDestination(GalleryTab.COLLECTIONS, tab == GalleryTab.COLLECTIONS, navigate)
+                // No ripple or state layer: the checked container answers the tap, and a second highlight left under the
+                // finger would read as another selection.
+                CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                    Row(Modifier.selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(AlbaFloatingDefaults.ToolbarItemSpacing),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        GalleryDestination(GalleryTab.LIBRARY, tab == GalleryTab.LIBRARY, navigate)
+                        GalleryDestination(GalleryTab.COLLECTIONS, tab == GalleryTab.COLLECTIONS, navigate)
+                    }
                 }
             }
         }
     }
 }
 
-/** A destination's toggle button: a stadium in the neutral active colour while [selected], with its name beside the icon. */
+/** A destination's toggle button: its icon and name, on a stadium in the neutral active colour while [selected]. */
 @Composable
 private fun GalleryDestination(destination: GalleryTab, selected: Boolean, navigate: (GalleryTab) -> Unit) {
     val floating = AlbaTheme.floating
@@ -114,14 +120,21 @@ private fun GalleryDestination(destination: GalleryTab, selected: Boolean, navig
         shapes = ToggleButtonShapes(shape = CircleShape, pressedShape = ToggleButtonDefaults.pressedShape, checkedShape = CircleShape),
         colors = ToggleButtonDefaults.colors(containerColor = Color.Transparent, contentColor = floating.content,
             checkedContainerColor = floating.active, checkedContentColor = floating.onActive),
-        contentPadding = if (selected) ButtonDefaults.ButtonWithIconContentPadding else PaddingValues(horizontal = 12.dp)) {
+        contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
         Icon(destination.icon(selected), null, Modifier.size(ToggleButtonDefaults.IconSize))
-        if (selected) {
-            Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
-            Text(title, maxLines = 1)
+        Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
+        // Past 1.5x the names stop growing, so both still fit beside Search on a 360dp phone at the largest text sizes.
+        val style = LocalTextStyle.current
+        val capped = with(LocalDensity.current) {
+            style.copy(fontSize = minOf(style.fontSize.toDp(), MaxLabelSize).toSp(), lineHeight = minOf(style.lineHeight.toDp(), MaxLabelLine).toSp())
         }
+        Text(title, maxLines = 1, style = capped)
     }
 }
+
+/** A label large's 14sp size and 20sp line at 1.5x, in dp so the text size setting cannot grow them further. */
+private val MaxLabelSize = 21.dp
+private val MaxLabelLine = 30.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
