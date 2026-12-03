@@ -2,13 +2,6 @@ package me.lvca.alba.protocol.fixture
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
-import android.graphics.Shader
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import me.lvca.alba.engine.model.*
@@ -21,11 +14,10 @@ import java.io.OutputStream
 import java.time.Instant
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 class FixtureICloudCatalogSource(
     private val includeSharedAlbums: Boolean = false,
-    private val openPhoto: ((Int) -> java.io.InputStream)? = null,
+    private val openPhoto: (Int) -> java.io.InputStream,
     private val openVideo: (() -> java.io.InputStream)? = null,
     private val uploadDirectory: File? = null,
 ) : CloudCatalogSource {
@@ -372,188 +364,18 @@ class FixtureICloudCatalogSource(
     ) {
         // Keep bundled photos compact as WebP; encode the requested JPEG preview/original
         // so the catalog MIME type, export filename and actual bytes continue to agree.
-        if (openPhoto != null) {
-            val decoded = openPhoto.invoke(fixture.imageIndex).use { input ->
-                requireNotNull(BitmapFactory.decodeStream(input)) { "Could not decode demo photo ${fixture.index}" }
-            }
-            val ratio = (maxLongEdge.toFloat() / max(decoded.width, decoded.height)).coerceAtMost(1f)
-            val scaled = if (ratio < 1f) Bitmap.createScaledBitmap(decoded,
-                (decoded.width * ratio).roundToInt().coerceAtLeast(1),
-                (decoded.height * ratio).roundToInt().coerceAtLeast(1), true) else decoded
-            try {
-                check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)) { "Could not encode demo photo ${fixture.index}" }
-            } finally {
-                if (scaled !== decoded) scaled.recycle()
-                decoded.recycle()
-            }
-            return
+        val decoded = openPhoto(fixture.imageIndex).use { input ->
+            requireNotNull(BitmapFactory.decodeStream(input)) { "Could not decode demo photo ${fixture.index}" }
         }
-        val scale = maxLongEdge.toFloat() / max(fixture.width, fixture.height)
-        val width = (fixture.width * scale).roundToInt().coerceAtLeast(1)
-        val height = (fixture.height * scale).roundToInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-
+        val ratio = (maxLongEdge.toFloat() / max(decoded.width, decoded.height)).coerceAtMost(1f)
+        val scaled = if (ratio < 1f) Bitmap.createScaledBitmap(decoded,
+            (decoded.width * ratio).roundToInt().coerceAtLeast(1),
+            (decoded.height * ratio).roundToInt().coerceAtLeast(1), true) else decoded
         try {
-            val canvas = Canvas(bitmap)
-            val start = fixture.accentStart.toInt()
-            val end = fixture.accentEnd.toInt()
-            val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f,
-                    0f,
-                    width.toFloat(),
-                    height.toFloat(),
-                    start,
-                    end,
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), background)
-
-            when (fixture.scene) {
-                Scene.COAST -> drawCoast(canvas, width, height, fixture.seed)
-                Scene.HILLS -> drawHills(canvas, width, height, fixture.seed)
-                Scene.CITY -> drawCity(canvas, width, height, fixture.seed)
-                Scene.GARDEN -> drawGarden(canvas, width, height, fixture.seed)
-                Scene.INTERIOR -> drawInterior(canvas, width, height, fixture.seed)
-                Scene.NIGHT -> drawNight(canvas, width, height, fixture.seed)
-            }
-            drawTexture(canvas, width, height, fixture.seed)
-
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
-                "Could not encode fixture ${fixture.recordId}"
-            }
+            check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)) { "Could not encode demo photo ${fixture.index}" }
         } finally {
-            bitmap.recycle()
-        }
-    }
-
-    private fun drawCoast(canvas: Canvas, width: Int, height: Int, seed: Int) {
-        val sun = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFE7A3.toInt() }
-        canvas.drawCircle(width * 0.72f, height * 0.22f, width * 0.09f, sun)
-        val water = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8849A7C5.toInt() }
-        canvas.drawRect(0f, height * 0.55f, width.toFloat(), height.toFloat(), water)
-        val shore = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99E7C998.toInt() }
-        val path = Path().apply {
-            moveTo(0f, height * 0.73f)
-            cubicTo(
-                width * 0.28f,
-                height * (0.62f + seed % 3 * 0.02f),
-                width * 0.58f,
-                height * 0.92f,
-                width.toFloat(),
-                height * 0.76f,
-            )
-            lineTo(width.toFloat(), height.toFloat())
-            lineTo(0f, height.toFloat())
-            close()
-        }
-        canvas.drawPath(path, shore)
-    }
-
-    private fun drawHills(canvas: Canvas, width: Int, height: Int, seed: Int) {
-        val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x88759B65.toInt() }
-        val front = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC345742.toInt() }
-        canvas.drawOval(
-            RectF(-width * 0.35f, height * 0.44f, width * 0.75f, height * 1.18f),
-            back,
-        )
-        canvas.drawOval(
-            RectF(width * (0.15f + seed % 2 * 0.08f), height * 0.5f, width * 1.32f, height * 1.2f),
-            front,
-        )
-    }
-
-    private fun drawCity(canvas: Canvas, width: Int, height: Int, seed: Int) {
-        val random = Random(seed)
-        val building = Paint(Paint.ANTI_ALIAS_FLAG)
-        var x = -width * 0.03f
-        while (x < width) {
-            val buildingWidth = width * random.nextDouble(0.12, 0.24).toFloat()
-            val top = height * random.nextDouble(0.32, 0.66).toFloat()
-            building.color = Color.argb(190, random.nextInt(35, 75), random.nextInt(38, 82), random.nextInt(52, 96))
-            canvas.drawRoundRect(
-                x,
-                top,
-                x + buildingWidth,
-                height * 1.06f,
-                width * 0.018f,
-                width * 0.018f,
-                building,
-            )
-            x += buildingWidth * 0.82f
-        }
-    }
-
-    private fun drawGarden(canvas: Canvas, width: Int, height: Int, seed: Int) {
-        val random = Random(seed)
-        val stem = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xAA31583F.toInt()
-            strokeWidth = max(2f, width * 0.008f)
-        }
-        val petal = Paint(Paint.ANTI_ALIAS_FLAG)
-        repeat(13) {
-            val x = width * random.nextDouble(0.04, 0.96).toFloat()
-            val y = height * random.nextDouble(0.25, 0.88).toFloat()
-            canvas.drawLine(x, height.toFloat(), x, y, stem)
-            petal.color = Color.argb(
-                215,
-                random.nextInt(180, 255),
-                random.nextInt(92, 205),
-                random.nextInt(110, 205),
-            )
-            canvas.drawCircle(x, y, width * random.nextDouble(0.035, 0.075).toFloat(), petal)
-        }
-    }
-
-    private fun drawInterior(canvas: Canvas, width: Int, height: Int, seed: Int) {
-        val window = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8EEF4F0.toInt() }
-        val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCC4B4038.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = width * 0.025f
-        }
-        val left = width * (0.18f + seed % 3 * 0.05f)
-        val rect = RectF(left, height * 0.16f, left + width * 0.48f, height * 0.68f)
-        canvas.drawRoundRect(rect, width * 0.02f, width * 0.02f, window)
-        canvas.drawRoundRect(rect, width * 0.02f, width * 0.02f, frame)
-        val table = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC6B4938.toInt() }
-        canvas.drawRoundRect(
-            width * 0.08f,
-            height * 0.73f,
-            width * 0.92f,
-            height * 0.82f,
-            width * 0.03f,
-            width * 0.03f,
-            table,
-        )
-    }
-
-    private fun drawNight(canvas: Canvas, width: Int, height: Int, seed: Int) {
-        val random = Random(seed)
-        val star = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDDF8E7A6.toInt() }
-        repeat(28) {
-            canvas.drawCircle(
-                width * random.nextFloat(),
-                height * random.nextFloat() * 0.72f,
-                width * random.nextDouble(0.002, 0.009).toFloat(),
-                star,
-            )
-        }
-        val moon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE9DFC2.toInt() }
-        canvas.drawCircle(width * 0.7f, height * 0.24f, width * 0.085f, moon)
-    }
-
-    private fun drawTexture(canvas: Canvas, width: Int, height: Int, seed: Int) {
-        val random = Random(seed * 31)
-        val texture = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x10FFFFFF }
-        repeat(120) {
-            canvas.drawCircle(
-                width * random.nextFloat(),
-                height * random.nextFloat(),
-                width * random.nextDouble(0.002, 0.012).toFloat(),
-                texture,
-            )
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
         }
     }
 
@@ -566,7 +388,6 @@ class FixtureICloudCatalogSource(
         val accentStart: Long,
         val accentEnd: Long,
         val scene: Scene,
-        val seed: Int,
         /** The bundled image to show; burst frames and the Hidden sample reuse another photo's image. */
         val imageIndex: Int = index,
         val details: MediaDetails = MediaDetails(),
@@ -610,36 +431,36 @@ class FixtureICloudCatalogSource(
             MediaDetails(latitude = latitude, longitude = longitude, altitude = altitude)
 
         fun fixtureRecords(): List<FixtureRecord> = listOf(
-            FixtureRecord(20, "Live sea breeze.JPG", "2026-08-23T18:00:00Z", 540, 960, 0xFF496F82, 0xFF879B72, Scene.COAST, 20),
-            FixtureRecord(19, "Sea breeze.mp4", "2026-08-22T18:00:00Z", 540, 960, 0xFF496F82, 0xFF879B72, Scene.COAST, 19),
-            FixtureRecord(1, "IMG_8421.JPG", "2026-08-21T18:42:00Z", 960, 640, 0xFFE89362, 0xFF4D7D8C, Scene.COAST, 21,
+            FixtureRecord(20, "Live sea breeze.JPG", "2026-08-23T18:00:00Z", 540, 960, 0xFF496F82, 0xFF879B72, Scene.COAST),
+            FixtureRecord(19, "Sea breeze.mp4", "2026-08-22T18:00:00Z", 540, 960, 0xFF496F82, 0xFF879B72, Scene.COAST),
+            FixtureRecord(1, "IMG_8421.JPG", "2026-08-21T18:42:00Z", 960, 640, 0xFFE89362, 0xFF4D7D8C, Scene.COAST,
                 details = place(44.3036, 9.2101, 4.0).copy(caption = "Sunset at the harbour",
                     description = "Last swim of the summer before the boats came in.", timeZoneOffsetSeconds = 7200)),
-            FixtureRecord(2, "IMG_8377.JPG", "2026-08-19T07:15:00Z", 960, 640, 0xFFF4C876, 0xFF607D68, Scene.HILLS, 33),
-            FixtureRecord(3, "IMG_8294.JPG", "2026-08-12T20:03:00Z", 960, 638, 0xFF6E7A9E, 0xFF18243B, Scene.INTERIOR, 87),
-            FixtureRecord(4, "IMG_8210.JPG", "2026-08-03T12:28:00Z", 720, 960, 0xFFC9D8D1, 0xFF687D75, Scene.INTERIOR, 54),
-            FixtureRecord(5, "IMG_8108.JPG", "2026-07-27T16:12:00Z", 960, 960, 0xFFF3B4A2, 0xFF6F8F70, Scene.CITY, 12,
+            FixtureRecord(2, "IMG_8377.JPG", "2026-08-19T07:15:00Z", 960, 640, 0xFFF4C876, 0xFF607D68, Scene.HILLS),
+            FixtureRecord(3, "IMG_8294.JPG", "2026-08-12T20:03:00Z", 960, 638, 0xFF6E7A9E, 0xFF18243B, Scene.INTERIOR),
+            FixtureRecord(4, "IMG_8210.JPG", "2026-08-03T12:28:00Z", 720, 960, 0xFFC9D8D1, 0xFF687D75, Scene.INTERIOR),
+            FixtureRecord(5, "IMG_8108.JPG", "2026-07-27T16:12:00Z", 960, 960, 0xFFF3B4A2, 0xFF6F8F70, Scene.CITY,
                 details = place(45.4642, 9.1900, 122.0).copy(caption = "Afternoon in the city", timeZoneOffsetSeconds = 7200)),
-            FixtureRecord(6, "IMG_8033.JPG", "2026-07-20T19:48:00Z", 640, 960, 0xFFF0A762, 0xFF4F8B9A, Scene.COAST, 99,
+            FixtureRecord(6, "IMG_8033.JPG", "2026-07-20T19:48:00Z", 640, 960, 0xFFF0A762, 0xFF4F8B9A, Scene.COAST,
                 details = MediaDetails(burstId = BURST, timeZoneOffsetSeconds = 7200)),
-            FixtureRecord(21, "IMG_8034.JPG", "2026-07-20T19:48:01Z", 640, 960, 0xFFF0A762, 0xFF4F8B9A, Scene.COAST, 99,
+            FixtureRecord(21, "IMG_8034.JPG", "2026-07-20T19:48:01Z", 640, 960, 0xFFF0A762, 0xFF4F8B9A, Scene.COAST,
                 imageIndex = 6, details = MediaDetails(burstId = BURST, timeZoneOffsetSeconds = 7200)),
-            FixtureRecord(22, "IMG_8035.JPG", "2026-07-20T19:48:02Z", 640, 960, 0xFFF0A762, 0xFF4F8B9A, Scene.COAST, 99,
+            FixtureRecord(22, "IMG_8035.JPG", "2026-07-20T19:48:02Z", 640, 960, 0xFFF0A762, 0xFF4F8B9A, Scene.COAST,
                 imageIndex = 6, details = MediaDetails(burstId = BURST, timeZoneOffsetSeconds = 7200)),
-            FixtureRecord(7, "IMG_7912.JPG", "2026-07-02T21:31:00Z", 641, 960, 0xFF8D93B4, 0xFF252B45, Scene.INTERIOR, 41),
-            FixtureRecord(8, "IMG_7824.JPG", "2026-07-16T10:04:00Z", 640, 960, 0xFFE7D49B, 0xFF4F7258, Scene.CITY, 72),
-            FixtureRecord(9, "IMG_7751.JPG", "2026-07-10T14:43:00Z", 640, 960, 0xFFDAB0A6, 0xFF795C79, Scene.INTERIOR, 15),
-            FixtureRecord(10, "IMG_7690.JPG", "2026-07-03T17:50:00Z", 720, 960, 0xFF88B8C5, 0xFF345D72, Scene.GARDEN, 28),
-            FixtureRecord(11, "IMG_7544.JPG", "2026-06-25T09:20:00Z", 720, 960, 0xFFEAD8C4, 0xFF7D695A, Scene.INTERIOR, 66),
-            FixtureRecord(12, "IMG_7411.JPG", "2026-06-21T18:02:00Z", 960, 640, 0xFFB4A6C9, 0xFF3D4868, Scene.GARDEN, 17,
+            FixtureRecord(7, "IMG_7912.JPG", "2026-07-02T21:31:00Z", 641, 960, 0xFF8D93B4, 0xFF252B45, Scene.INTERIOR),
+            FixtureRecord(8, "IMG_7824.JPG", "2026-07-16T10:04:00Z", 640, 960, 0xFFE7D49B, 0xFF4F7258, Scene.CITY),
+            FixtureRecord(9, "IMG_7751.JPG", "2026-07-10T14:43:00Z", 640, 960, 0xFFDAB0A6, 0xFF795C79, Scene.INTERIOR),
+            FixtureRecord(10, "IMG_7690.JPG", "2026-07-03T17:50:00Z", 720, 960, 0xFF88B8C5, 0xFF345D72, Scene.GARDEN),
+            FixtureRecord(11, "IMG_7544.JPG", "2026-06-25T09:20:00Z", 720, 960, 0xFFEAD8C4, 0xFF7D695A, Scene.INTERIOR),
+            FixtureRecord(12, "IMG_7411.JPG", "2026-06-21T18:02:00Z", 960, 640, 0xFFB4A6C9, 0xFF3D4868, Scene.GARDEN,
                 details = MediaDetails(caption = "Garden in bloom", description = "The roses finally opened.")),
-            FixtureRecord(13, "IMG_7304.JPG", "2026-06-16T13:36:00Z", 960, 640, 0xFFFFC986, 0xFF507F68, Scene.GARDEN, 93),
-            FixtureRecord(14, "IMG_7188.JPG", "2026-06-10T06:58:00Z", 960, 641, 0xFFF2B99D, 0xFF547B72, Scene.CITY, 36),
-            FixtureRecord(15, "IMG_7051.JPG", "2026-06-05T20:17:00Z", 960, 640, 0xFF66739A, 0xFF161D34, Scene.NIGHT, 82),
-            FixtureRecord(16, "IMG_6920.JPG", "2026-06-01T11:40:00Z", 960, 640, 0xFFD8C9B8, 0xFF776656, Scene.INTERIOR, 45),
-            FixtureRecord(17, "IMG_6812.JPG", "2026-05-29T15:09:00Z", 640, 960, 0xFF79B5C2, 0xFF31566A, Scene.COAST, 71),
-            FixtureRecord(18, "IMG_6704.JPG", "2026-05-15T08:24:00Z", 960, 640, 0xFFE8C47F, 0xFF476B50, Scene.HILLS, 22),
-            FixtureRecord(23, "IMG_6705.JPG", "2026-05-15T08:30:00Z", 960, 640, 0xFFE8C47F, 0xFF476B50, Scene.HILLS, 22,
+            FixtureRecord(13, "IMG_7304.JPG", "2026-06-16T13:36:00Z", 960, 640, 0xFFFFC986, 0xFF507F68, Scene.GARDEN),
+            FixtureRecord(14, "IMG_7188.JPG", "2026-06-10T06:58:00Z", 960, 641, 0xFFF2B99D, 0xFF547B72, Scene.CITY),
+            FixtureRecord(15, "IMG_7051.JPG", "2026-06-05T20:17:00Z", 960, 640, 0xFF66739A, 0xFF161D34, Scene.NIGHT),
+            FixtureRecord(16, "IMG_6920.JPG", "2026-06-01T11:40:00Z", 960, 640, 0xFFD8C9B8, 0xFF776656, Scene.INTERIOR),
+            FixtureRecord(17, "IMG_6812.JPG", "2026-05-29T15:09:00Z", 640, 960, 0xFF79B5C2, 0xFF31566A, Scene.COAST),
+            FixtureRecord(18, "IMG_6704.JPG", "2026-05-15T08:24:00Z", 960, 640, 0xFFE8C47F, 0xFF476B50, Scene.HILLS),
+            FixtureRecord(23, "IMG_6705.JPG", "2026-05-15T08:30:00Z", 960, 640, 0xFFE8C47F, 0xFF476B50, Scene.HILLS,
                 imageIndex = 18, details = MediaDetails(caption = "Sample hidden photo")),
         )
     }
