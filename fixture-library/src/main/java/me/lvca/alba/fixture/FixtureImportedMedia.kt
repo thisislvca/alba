@@ -1,4 +1,4 @@
-package me.lvca.alba.protocol.fixture
+package me.lvca.alba.fixture
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,14 +9,13 @@ import me.lvca.alba.engine.model.MediaKind
 import me.lvca.alba.engine.source.MediaRead
 import me.lvca.alba.engine.source.RemoteMediaRecord
 import me.lvca.alba.engine.source.UploadMediaFormat
-import me.lvca.alba.protocol.toHex
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 
 /** Actual selected bytes in private temporary storage. Never an iCloud upload or a backup receipt. */
-internal class DemoImportedMedia(val file: File, private val name: String, private val format: UploadMediaFormat,
+internal class FixtureImportedMedia(val file: File, private val name: String, private val format: UploadMediaFormat,
     private val width: Int, private val height: Int, private val duration: Long?, private val hash: String) {
     private val video get() = format.mimeType.startsWith("video/")
     fun record(id: String) = RemoteMediaRecord(id, name, file.lastModified(), width, height, hash,
@@ -35,7 +34,7 @@ internal class DemoImportedMedia(val file: File, private val name: String, priva
             }
             BitmapFactory.decodeFile(file.absolutePath, options)
         }
-        requireNotNull(bitmap) { "Could not preview selected demo media" }
+        requireNotNull(bitmap) { "Could not preview selected fixture media" }
         try { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)) } finally { bitmap.recycle() }
     }
 
@@ -64,12 +63,13 @@ internal class DemoImportedMedia(val file: File, private val name: String, priva
 
     companion object {
         private const val MAX_FILE = 250L * 1024 * 1024
-        suspend fun copy(directory: File, name: String, input: InputStream, expectedBytes: Long?, expectedHash: String?): DemoImportedMedia {
+        suspend fun copy(directory: File, name: String, input: InputStream, expectedBytes: Long?, expectedHash: String?): FixtureImportedMedia {
             require(expectedBytes == null || expectedBytes in 1..MAX_FILE)
             check(directory.isDirectory || directory.mkdirs())
             val available = 1024L * 1024 * 1024 - directory.listFiles().orEmpty().sumOf { it.length() }
-            require(available > 0) { "Demo storage is full. Restart the app to reset sample files." }
+            require(available > 0) { "Fixture storage is full. Restart the app to reset sample files." }
             val file = File.createTempFile("selected-", ".media", directory)
+            var kept = false
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
                 var total = 0L
@@ -80,12 +80,12 @@ internal class DemoImportedMedia(val file: File, private val name: String, priva
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        require(total <= minOf(MAX_FILE, available)) { "Select a demo file smaller than 250 MB" }
+                        require(total <= minOf(MAX_FILE, available)) { "Select a file smaller than 250 MB" }
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                     }
                 }
-                val hash = digest.digest().toHex()
+                val hash = digest.digest().joinToString("") { "%02x".format(it) }
                 require(expectedBytes == null || total == expectedBytes)
                 require(expectedHash == null || hash.equals(expectedHash, ignoreCase = true))
                 val format = java.io.RandomAccessFile(file, "r").use { input ->
@@ -103,8 +103,10 @@ internal class DemoImportedMedia(val file: File, private val name: String, priva
                     outWidth to outHeight
                 }
                 require(width > 0 && height > 0) { "Invalid selected media" }
-                return DemoImportedMedia(file, format.fileName(name), format, width, height, duration, hash)
-            } catch (error: Throwable) { file.delete(); throw error }
+                return FixtureImportedMedia(file, format.fileName(name), format, width, height, duration, hash).also { kept = true }
+            } finally {
+                if (!kept) file.delete()
+            }
         }
     }
 }

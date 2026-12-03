@@ -7,13 +7,14 @@ Notes for coding agents and contributors. Product direction is in [VISION.md](VI
 - `app`: the Compose UI (`ui/`), feature controllers and state holders.
 - `engine`: the library, sync, uploads and backup, on Room and WorkManager. The backup pipeline and what "Backed up" promises are in [docs/backup.md](docs/backup.md); read it before changing uploads or verification.
 - `protocol-icloud-web`: the iCloud web protocol (auth, CloudKit, Shared Albums).
+- `fixture-library`: the fixture account (a fake signed-in iCloud session that never reaches Apple) and its library, with bundled photos and a video as Java resources. Only tests, store screenshots and the benchmark and profile builds depend on it; `:app:checkReleaseExcludesFixtures` keeps it out of release builds.
 - `benchmark`: macrobenchmarks and the Baseline Profile.
 - `build-logic`: the Gradle conventions every module shares, including test JVM settings and managed devices.
 
 ## Build
 
 - Use JDK 21. Android Studio's bundled one works: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
-- Before a commit: `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug detekt ktlintCheck`. `./gradlew ktlintFormat` fixes most ktlint findings.
+- Before a commit: `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug detekt ktlintCheck :app:checkReleaseExcludesFixtures`. `./gradlew ktlintFormat` fixes most ktlint findings.
 - New detekt findings fail the build. Fix them; don't regenerate the baselines.
 
 ## Tests

@@ -1,4 +1,4 @@
-package me.lvca.alba.protocol.fixture
+package me.lvca.alba.fixture
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -9,7 +9,7 @@ import org.junit.Test
 class FixtureICloudCatalogSourceTest {
     @Test
     fun `catalog paging is stable and complete`() = runBlocking {
-        val source = demoSource()
+        val source = fixtureSource()
         val first = source.fetchPage(cursor = null, limit = 8)
         val second = source.fetchPage(cursor = first.nextCursor, limit = 8)
         val third = source.fetchPage(cursor = second.nextCursor, limit = 8)
@@ -23,8 +23,8 @@ class FixtureICloudCatalogSourceTest {
     }
 
     @Test
-    fun `demo has a hidden photo, a burst, captions and places, and hiding round trips`() = runBlocking {
-        val source = demoSource()
+    fun `the library has a hidden photo, a burst, captions and places, and hiding round trips`() = runBlocking {
+        val source = fixtureSource()
         val library = source.fetchPage(null, 100).records
         val hidden = source.hiddenMedia()
         assertEquals(listOf("fixture:icloud:0023"), hidden.map { it.id })
@@ -42,8 +42,8 @@ class FixtureICloudCatalogSourceTest {
     }
 
     @Test
-    fun `populated shared demo preserves media identities and album isolation`() = runBlocking {
-        val source = demoSource(includeSharedAlbums = true)
+    fun `populated shared albums preserve media identities and album isolation`() = runBlocking {
+        val source = fixtureSource(includeSharedAlbums = true)
         val snapshot = source.sharedAlbums()
         val records = snapshot.records.associateBy { it.id }
         assertEquals(8, snapshot.collections.collections.size)
@@ -55,6 +55,6 @@ class FixtureICloudCatalogSourceTest {
         assertTrue(records.containsKey("shared:demo-library:legacy:owner:one:photo"))
         assertTrue(records.containsKey("shared:demo-library:private:owner:two:video"))
         assertEquals(records.keys, snapshot.collections.members.values.flatten().toSet())
-        assertTrue(demoSource().sharedAlbums().records.isEmpty())
+        assertTrue(fixtureSource().sharedAlbums().records.isEmpty())
     }
 }
