@@ -173,10 +173,6 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
           cd "$RUNNER_TEMP/base"
           ./gradlew :app:testDebugUnitTest --tests 'me.lvca.alba.app.screenshots.*' --console=plain
-          # A base from before the screenshot report has its screenshots committed instead.
-          if [ ! -d app/build/screenshots ] && [ -d app/src/test/screenshots ]; then
-            cp -R app/src/test/screenshots app/build/screenshots
-          fi
       - name: Install ImageMagick for the pixel comparison
         run: command -v compare >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends imagemagick)
       - name: Compare the renders
