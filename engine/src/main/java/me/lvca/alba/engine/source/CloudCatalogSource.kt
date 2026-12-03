@@ -30,8 +30,55 @@ data class RemoteMediaRecord(
     val expiresAtEpochMillis: Long? = null,
 )
 
+/**
+ * A page of library changes. [touched] is what else they may have changed: a source that cannot tell says
+ * [ChangedParts.EVERYTHING], so Recently Deleted, Hidden and every album are read again.
+ */
 data class CloudChanges(val upserts: List<RemoteMediaRecord>, val deletedRecordNames: Set<String>,
-    val nextToken: String, val moreComing: Boolean)
+    val nextToken: String, val moreComing: Boolean, val touched: ChangedParts = ChangedParts.EVERYTHING)
+
+/**
+ * What library changes reached besides the library's own rows. [photos]: a photo changed, so Recently Deleted, Hidden,
+ * Favorites and the smart albums may have; Apple works those out from a photo's own fields. [albums]: an album, a
+ * folder or a photo's place in one changed.
+ */
+data class ChangedParts(val photos: Boolean, val albums: Boolean) {
+    operator fun plus(other: ChangedParts) = ChangedParts(photos || other.photos, albums || other.albums)
+
+    companion object {
+        val NOTHING = ChangedParts(photos = false, albums = false)
+        val PHOTOS = ChangedParts(photos = true, albums = false)
+        val ALBUMS = ChangedParts(photos = false, albums = true)
+        val EVERYTHING = ChangedParts(photos = true, albums = true)
+    }
+}
+
+/** The two halves of a library's collections, read apart: personal albums and folders, or Favorites and smart albums. */
+enum class CollectionPart {
+    /** Personal albums and folders, and the photos in each. */
+    ALBUMS,
+
+    /** Favorites and the smart albums (Videos, Screenshots and the rest), which iCloud fills from each photo's fields. */
+    SMART;
+
+    companion object {
+        private val SMART_IDS = me.lvca.alba.engine.model.SmartCollection.entries.map { it.id }.toSet() +
+            me.lvca.alba.engine.model.GalleryQuery.FAVORITES
+
+        /** The part a personal collection id belongs to. */
+        fun of(collectionId: String) = if (collectionId in SMART_IDS) SMART else ALBUMS
+    }
+}
+
+operator fun CollectionSnapshot.plus(other: CollectionSnapshot) =
+    CollectionSnapshot(collections + other.collections, members + other.members)
+
+/** Only the collections of this snapshot in [part], with their members. */
+fun CollectionSnapshot.only(part: CollectionPart) = CollectionSnapshot(
+    collections.filter { CollectionPart.of(it.id) == part },
+    members.filterKeys { CollectionPart.of(it) == part },
+)
+
 data class CollectionSnapshot(val collections: List<GalleryCollection>, val members: Map<String, Set<String>>)
 data class SharedCatalogSnapshot(val records: List<RemoteMediaRecord>, val collections: CollectionSnapshot)
 class CatalogResetRequired : Exception("The library needs a fresh snapshot")
@@ -112,7 +159,16 @@ interface DownloadPreparation {
     suspend fun prepareDownloads(mediaIds: List<String>) = Unit
 }
 
-interface CloudCatalogSource : me.lvca.alba.engine.model.SharedAlbumOperations, HiddenAlbumSource, LibraryScanSource, DownloadPreparation {
+/** A library's personal albums, Favorites and smart albums, whole or a [CollectionPart] at a time. */
+interface CollectionsSource {
+    suspend fun collections(): CollectionSnapshot = CollectionSnapshot(emptyList(), emptyMap())
+
+    /** One [part] of [collections], read without the other. */
+    suspend fun collections(part: CollectionPart): CollectionSnapshot = collections().only(part)
+}
+
+interface CloudCatalogSource : me.lvca.alba.engine.model.SharedAlbumOperations, HiddenAlbumSource, LibraryScanSource, DownloadPreparation,
+    CollectionsSource {
     suspend fun saveLegacySharedPhoto(mediaId: String, fileName: String, source: me.lvca.alba.engine.model.OneShotUploadSource): Unit = error("Shared save is unavailable")
 
     /**
@@ -145,7 +201,6 @@ interface CloudCatalogSource : me.lvca.alba.engine.model.SharedAlbumOperations, 
 
     suspend fun captureSyncToken(): String? = null
     suspend fun changes(token: String, known: KnownCloudRecords): CloudChanges = throw CatalogResetRequired()
-    suspend fun collections(): CollectionSnapshot = CollectionSnapshot(emptyList(), emptyMap())
     suspend fun openPlayback(mediaId: String, position: Long, length: Long): MediaRead =
         error("Playback is unavailable for this source")
 

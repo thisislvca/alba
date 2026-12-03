@@ -130,17 +130,19 @@ class LiveICloudCatalogSource(
         result.serverErrorCode()?.let { throw CloudKitErrors.zoneChangesFailure(it, CloudKitErrors.retryAfterMillis(result)) }
         val deleted = mutableSetOf<String>()
         val changedAssets = mutableSetOf<String>()
+        var touched = ChangedParts.NOTHING
         for (element in result["records"]!!.jsonArray) {
             val record = element.jsonObject
             val name = record.recordName() ?: throw CatalogResetRequired()
             val type = record.recordType()
+            touched += touchedBy(type)
             // A newly hidden asset is still in the library: hydrate it and flag it, rather than removing it.
             if (record.isRemovedFromLibrary() && !record.isHiddenAsset()) { deleted += name; continue }
             when (type) {
                 "CPLAsset" -> changedAssets += name
                 // A master change updates the library assets made from it. A master Alba has no asset for changes
                 // nothing it shows: a new photo's master comes with its asset (here or on a later page), and a photo
-                // in Recently Deleted or Hidden is read whole each refresh. It used to force a full read of the
+                // in Recently Deleted or Hidden is read whole whenever the feed touches a photo. It used to force a full read of the
                 // library, so adding one photo read every photo again.
                 "CPLMaster" -> changedAssets += known.assetRecordNames(name)
                 null -> throw CatalogResetRequired()
@@ -150,7 +152,19 @@ class LiveICloudCatalogSource(
         val present = hydrated.map { it.assetRecordName }.toSet()
         deleted += changedAssets - present
         return CloudChanges(hydrated.map(::mapped), deleted,
-            result["syncToken"]!!.jsonPrimitive.content, result["moreComing"]?.jsonPrimitive?.booleanOrNull == true)
+            result["syncToken"]!!.jsonPrimitive.content, result["moreComing"]?.jsonPrimitive?.booleanOrNull == true, touched)
+    }
+
+    /**
+     * What a changed record can reach beyond the library rows. Albums, folders and a photo's place in one are
+     * `CPLAlbum` and `CPLContainerRelation` records in the same zone as the photos, so they reach only albums. A photo
+     * is a `CPLAsset` (moved to Recently Deleted, hidden, a favorite) or the `CPLMaster` it is made from. A tombstone
+     * names no type, and any type Alba does not know may matter in ways it cannot tell: both are read as everything.
+     */
+    private fun touchedBy(type: String?): ChangedParts = when (type) {
+        "CPLAlbum", "CPLContainerRelation" -> ChangedParts.ALBUMS
+        "CPLAsset", "CPLMaster" -> ChangedParts.PHOTOS
+        else -> ChangedParts.EVERYTHING
     }
 
     /**
@@ -175,6 +189,49 @@ class LiveICloudCatalogSource(
     }
 
     override suspend fun collections(): CollectionSnapshot {
+        val albums = collections(CollectionPart.ALBUMS)
+        val smart = collections(CollectionPart.SMART)
+        return CollectionSnapshot(albums.collections + smart.collections, albums.members + smart.members)
+    }
+
+    /**
+     * Membership reads ask only for the fields they use and keep only record names, a page at a time: the full asset
+     * and master records of a large smart album (thousands of Live Photos) do not fit in the app's heap.
+     */
+    override suspend fun collections(part: CollectionPart): CollectionSnapshot = when (part) {
+        CollectionPart.ALBUMS -> personalAlbums()
+        CollectionPart.SMART -> smartAlbums()
+    }
+
+    private fun id(name: String) = "icloud:$accountLabel:$name"
+
+    private suspend fun names(type: String, field: String?, value: String?, keys: List<String>, pick: (JsonObject) -> String?): Set<String> {
+        val found = mutableSetOf<String>()
+        database.queryPages(type, field, value, ranked = true, desiredKeys = keys) { page -> page.mapNotNullTo(found, pick) }
+        return found
+    }
+
+    /** Favorites and the smart albums, a paged query each. */
+    private suspend fun smartAlbums(): CollectionSnapshot {
+        val smart = mutableListOf<GalleryCollection>()
+        val members = mutableMapOf<String, Set<String>>()
+        members[GalleryQuery.FAVORITES] = names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", "FAVORITE", MEMBERSHIP_KEYS) {
+            if (it.recordType() == "CPLAsset") it.recordName()?.let(::id) else null
+        }
+        val pick: (JsonObject) -> String? = { record ->
+            if (record.recordType() == "CPLAsset" && !record.isRemovedFromLibrary()) record.recordName()?.let(::id) else null
+        }
+        for (collection in SmartCollection.entries) {
+            smart += GalleryCollection(collection.id, collection.title, position = collection.ordinal.toLong())
+            members[collection.id] =
+                if (collection == SmartCollection.BURSTS) names("CPLBurstStackAssetAndMasterByAssetDate", null, null, MEMBERSHIP_KEYS, pick)
+                else names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", collection.appleFilter, MEMBERSHIP_KEYS, pick)
+        }
+        return CollectionSnapshot(smart, members)
+    }
+
+    /** Personal albums and folders: a query per folder level, then a paged query per album for what is in it. */
+    private suspend fun personalAlbums(): CollectionSnapshot {
         val albums = mutableListOf<GalleryCollection>()
         val pending = java.util.LinkedList<String?>().apply { add(null) }
         val visited = mutableSetOf<String?>()
@@ -195,31 +252,12 @@ class LiveICloudCatalogSource(
             check(albums.size < 10000)
         }
         val members = mutableMapOf<String, Set<String>>()
-        fun id(name: String) = "icloud:$accountLabel:$name"
-
-        // Membership reads ask only for the fields they use and keep only record names, a page at a time: the full
-        // asset and master records of a large smart album (thousands of Live Photos) do not fit in the app's heap.
-        suspend fun names(type: String, field: String?, value: String?, keys: List<String>, pick: (JsonObject) -> String?): Set<String> {
-            val found = mutableSetOf<String>()
-            database.queryPages(type, field, value, ranked = true, desiredKeys = keys) { page -> page.mapNotNullTo(found, pick) }
-            return found
-        }
         for (album in albums.filterNot { it.isFolder }) {
             members[album.id] = names("CPLContainerRelationLiveByAssetDate", "parentId", album.id, RELATION_KEYS) { it.fieldText("itemId")?.let(::id) }
         }
-        members[GalleryQuery.FAVORITES] = names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", "FAVORITE", MEMBERSHIP_KEYS) {
-            if (it.recordType() == "CPLAsset") it.recordName()?.let(::id) else null
-        }
-        for (smart in SmartCollection.entries) {
-            albums += GalleryCollection(smart.id, smart.title, position = smart.ordinal.toLong())
-            val pick: (JsonObject) -> String? = { record ->
-                if (record.recordType() == "CPLAsset" && !record.isRemovedFromLibrary()) record.recordName()?.let(::id) else null
-            }
-            members[smart.id] = if (smart == SmartCollection.BURSTS) names("CPLBurstStackAssetAndMasterByAssetDate", null, null, MEMBERSHIP_KEYS, pick)
-                else names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", smart.appleFilter, MEMBERSHIP_KEYS, pick)
-        }
         return CollectionSnapshot(albums, members)
     }
+
     override suspend fun accountProfile(): CloudAccountProfile {
         val session = requireSession()
         cloudKit.bind(session)
