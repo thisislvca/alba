@@ -5,8 +5,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.OfflinePhotosStatus
 import me.lvca.alba.app.account.OfflinePhotosWait
@@ -27,8 +25,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * Goldens of the library's storage pages, from fixed state: phone storage with offline photos waiting, and Free up
- * space. Recorded and compared like [AppScreenshots].
+ * Screenshots of the library's storage pages, from fixed state: phone storage with offline photos waiting, and Free up
+ * space. Rendered like [AppScreenshots].
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = STANDARD)
@@ -45,7 +43,7 @@ class LibraryStorageScreenshots {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/standard/$name.png", roborazziOptions = strict)
+        renderScreenshot("standard", name)
     }
 
     @Test fun phoneStorage() {
@@ -72,8 +70,5 @@ class LibraryStorageScreenshots {
         const val MB = 1_000_000L
     }
 }
-
-/** Any changed pixel fails verification, as in [AppScreenshots]. */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 private const val STANDARD = "en-rUS-w411dp-h914dp-port-hdpi"

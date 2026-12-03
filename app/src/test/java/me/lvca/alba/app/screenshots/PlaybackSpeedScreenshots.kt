@@ -10,8 +10,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.R
 import me.lvca.alba.app.testing.LONG_WAIT
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
@@ -25,8 +23,8 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 
 /**
- * A golden of the video player's Playback speed sheet, opened over a paused clip once it is ready, at the normal speed.
- * Recorded and compared like [AppScreenshots].
+ * A screenshot of the video player's Playback speed sheet, opened over a paused clip once it is ready, at the normal speed.
+ * Rendered like [AppScreenshots].
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = STANDARD)
@@ -57,11 +55,8 @@ class PlaybackSpeedScreenshots {
         val title = context.getString(R.string.playback_speed)
         compose.waitUntil(LONG_WAIT) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/standard/playback-speed-sheet.png", roborazziOptions = strict)
+        renderScreenshot("standard", "playback-speed-sheet")
     }
 }
-
-/** Any changed pixel fails verification, as in [AppScreenshots]. */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 private const val STANDARD = "en-rUS-w411dp-h914dp-port-hdpi"

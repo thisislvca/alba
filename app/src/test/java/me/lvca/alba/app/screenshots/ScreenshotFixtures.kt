@@ -21,7 +21,7 @@ import me.lvca.alba.protocol.account.ICloudAccountState
 import java.time.Instant
 
 /**
- * Fixed state for screenshot tests: no clock, network, files or repository, so a golden changes only when the UI does.
+ * Fixed state for screenshot tests: no clock, network, files or repository, so a screenshot changes only when the UI does.
  * Photos have no preview files, so every tile is the flat grey placeholder a waiting tile shows, with its badges;
  * that keeps the images small and stable.
  */
