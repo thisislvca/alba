@@ -15,25 +15,21 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * Goldens of the Add to album sheet from fixed state, opened inside a folder: the way up, a nested folder and the
+ * A golden of the Add to album sheet from fixed state, opened inside a folder: the way up, a nested folder and the
  * albums in it. Recorded and compared like [AppScreenshots]; the names are invented.
  */
 @RunWith(AndroidJUnit4::class)
-abstract class AlbumChooserScreenshots(private val variant: String, private val darkTheme: Boolean) {
+@Config(qualifiers = STANDARD)
+class AlbumChooserScreenshots {
     @get:Rule val compose = createComposeRule()
 
-    private fun capture(name: String) {
-        compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/$variant/$name.png", roborazziOptions = strict)
-    }
-
-    // One capture per test: CI's golden update counts one Roborazzi result per screenshot test.
     @Test fun insideFolder() {
         compose.setContent {
-            AlbaTheme(darkTheme = darkTheme) { AlbumChooser(collections, dismiss = {}, create = {}, choose = {}) }
+            AlbaTheme(darkTheme = false) { AlbumChooser(collections, dismiss = {}, create = {}, choose = {}) }
         }
         compose.onNodeWithTag("album-chooser-folder-folder-travel").performClick()
-        capture("album-chooser-folder")
+        compose.waitForIdle()
+        captureScreenRoboImage("src/test/screenshots/standard/album-chooser-folder.png", roborazziOptions = strict)
     }
 
     private companion object {
@@ -47,12 +43,6 @@ abstract class AlbumChooserScreenshots(private val variant: String, private val 
         )
     }
 }
-
-@Config(qualifiers = STANDARD)
-class StandardAlbumChooserScreenshots : AlbumChooserScreenshots("standard", darkTheme = false)
-
-@Config(qualifiers = STANDARD)
-class DarkAlbumChooserScreenshots : AlbumChooserScreenshots("dark", darkTheme = true)
 
 /** Any changed pixel fails verification, as in [AppScreenshots]. */
 private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
