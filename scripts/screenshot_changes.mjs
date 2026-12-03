@@ -4,8 +4,9 @@
 //   screenshot_changes.mjs classify
 //     Run from the repository root after the JVM tests ran in Roborazzi verify mode. Decides whether the golden images
 //     alone need updating. Reads the JUnit XML of every module's testDebugUnitTest and Roborazzi's
-//     results-summary.json; environment: BUILD_OUTCOME, TESTS_OUTCOME, LINT_OUTCOME (step outcomes) and MODE (verify or
-//     record). Appends `update-goldens=true|false` to $GITHUB_OUTPUT and prints the reason.
+//     results-summary.json; environment: TESTS_OUTCOME (the step outcome) and MODE (verify or record). Appends
+//     `update-goldens=true|false` to $GITHUB_OUTPUT and prints the reason. The build and the static checks run in jobs
+//     of their own, which "Update screenshot goldens" also requires to pass.
 //   screenshot_changes.mjs trailer      < `git diff --name-status --no-renames` of the goldens
 //   screenshot_changes.mjs comment      < same; environment: COMMIT_URL, FILES_URL, SKIPPED (re-encoded goldens not committed)
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -42,15 +43,13 @@ function goldenKey(path) {
  * - `reports`: the `{path, xml}` JUnit reports of every module; `modules`: the modules that have JVM tests.
  * - `summary`: Roborazzi's parsed results-summary.json, or null; `goldens`: the golden files that exist, relative to
  *   [GOLDENS].
- * - `outcomes`: the `build`, `tests` and `lint` step outcomes.
+ * - `tests`: the outcome of the JVM test step.
  * Returns `{update, reason}`. Anything unexpected is `update: false`, so the job fails exactly as it does without
  * this flow.
  */
-export function classify({ reports, modules, summary, goldens, outcomes, mode }) {
+export function classify({ reports, modules, summary, goldens, tests, mode }) {
   const no = reason => ({ update: false, reason });
   if (mode !== 'verify') return no('Not in verify mode.');
-  if (outcomes.build !== 'success') return no('The build failed.');
-  if (outcomes.lint !== 'success') return no('Lint, detekt or ktlint did not pass.');
   const reported = new Set(reports.map(it => moduleOfReport(it.path)));
   const silent = modules.filter(it => !reported.has(it));
   if (silent.length > 0) return no(`No JVM test results from ${silent.join(', ')}.`);
@@ -63,7 +62,7 @@ export function classify({ reports, modules, summary, goldens, outcomes, mode })
   if (results.length !== screenshotCases.length) {
     return no(`${screenshotCases.length} screenshot tests ran but Roborazzi reported ${results.length} results.`);
   }
-  if (outcomes.tests === 'success') {
+  if (tests === 'success') {
     if (failed.length > 0) return no('Tests failed although the step passed.');
     const known = new Set(results.map(it => goldenKey(it.golden_file_path)));
     const orphans = goldens.filter(it => !known.has(it));
@@ -136,8 +135,8 @@ function runClassify() {
   const summary = existsSync(SUMMARY) ? JSON.parse(readFileSync(SUMMARY, 'utf8')) : null;
   const goldens = existsSync(GOLDENS)
     ? walk(GOLDENS).filter(it => it.endsWith('.png')).map(it => relative(GOLDENS, it)) : [];
-  const { BUILD_OUTCOME: build, TESTS_OUTCOME: tests, LINT_OUTCOME: lint, MODE: mode } = process.env;
-  const result = classify({ reports, modules, summary, goldens, outcomes: { build, tests, lint }, mode });
+  const { TESTS_OUTCOME: tests, MODE: mode } = process.env;
+  const result = classify({ reports, modules, summary, goldens, tests, mode });
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `update-goldens=${result.update}\n`);
   const verdict = result.update ? 'Only the screenshot goldens need updating' : 'Not a golden-only change';
   process.stdout.write(`${verdict}: ${result.reason}\n`);

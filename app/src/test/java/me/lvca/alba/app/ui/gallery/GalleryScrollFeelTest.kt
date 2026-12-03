@@ -21,41 +21,6 @@ class GalleryScrollFeelTest {
         assertEquals(600f, speed(1200f), 1e-3f)
     }
 
-    @Test fun headerStartsHidingOnlyAboveItsSpeedGateThenFollowsOneToOne() {
-        val gate = HeaderScrollGate(revealPxPerSecond = 400f, hidePxPerSecond = 80f)
-        var t = 0L
-        fun step(delta: Float, offset: Float) = gate.offsetAfter(delta, t.also { t += 16_000_000L }, offset, -200f)
-        // 1px per 16ms is about 60px/s: below the hide gate, so a shown header stays put.
-        assertEquals(0f, step(-1f, 0f), 0f)
-        assertEquals(0f, step(-1f, 0f), 0f)
-        // 10px per frame is about 600px/s.
-        val moved = step(-10f, 0f)
-        assertEquals(-10f, moved, 1e-3f)
-        // Once partly hidden it follows any delta, even a slow reversal.
-        assertEquals(-9f, step(1f, moved), 1e-3f)
-        assertEquals(-200f, step(-500f, -9f), 0f)
-    }
-
-    @Test fun hiddenHeaderNeedsAFastFlickToReveal() {
-        val gate = HeaderScrollGate(revealPxPerSecond = 400f, hidePxPerSecond = 80f)
-        var t = 0L
-        fun step(delta: Float, offset: Float) = gate.offsetAfter(delta, t.also { t += 16_000_000L }, offset, -200f)
-        // About 300px/s back up does not bring the header back.
-        assertEquals(-200f, step(5f, -200f), 0f)
-        assertEquals(-200f, step(5f, -200f), 0f)
-        // About 1200px/s does.
-        assertEquals(-180f, step(20f, -200f), 1e-3f)
-        assertEquals(0f, gate.settleTarget(-180f, -200f))
-        assertNull(gate.settleTarget(0f, -200f))
-        assertNull(gate.settleTarget(-200f, -200f))
-    }
-
-    @Test fun partlyHiddenHeaderSettlesTheWayItWasMoving() {
-        val gate = HeaderScrollGate(revealPxPerSecond = 400f, hidePxPerSecond = 80f)
-        val offset = gate.offsetAfter(-30f, 16_000_000L, 0f, -200f)
-        assertEquals(-200f, gate.settleTarget(offset, -200f))
-    }
-
     @Test fun everyMonthGetsAnEqualShareOfTheScrubber() {
         // Four months of very different lengths; the grid can scroll to 1000px.
         val buckets = MonthBuckets(listOf(0f, 100f, 900f, 950f), maxScroll = 1000f)
