@@ -28,8 +28,8 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 
 /**
- * Switching destinations with the floating navigation is one motion: the pill travels once to the tapped destination,
- * while the page (header and screen) fades out and the new one fades in, sampled frame by frame on the paused clock.
+ * Switching destinations with the floating navigation is one motion: the tapped destination is selected at once, while
+ * the page (header and screen) fades out and the new one fades in, sampled frame by frame on the paused clock.
  * A frame's ink is how far the page above the navigation is from a blank page, so a fade through is one fall to blank
  * and one rise.
  */
@@ -37,9 +37,9 @@ import kotlin.math.abs
 class TabSwitchMotionTest {
     @get:Rule val compose = createComposeRule()
 
-    private data class Frame(val ink: Double, val pillStart: Int, val pillEnd: Int)
+    private data class Frame(val ink: Double, val selectionStart: Int, val selectionEnd: Int)
 
-    @Test fun switchingDestinationsFadesThroughOnceWhileThePillTravelsOnce() {
+    @Test fun switchingDestinationsSelectsAtOnceAndFadesThroughOnce() {
         compose.setAlbaContent(ScreenshotFixtures.gallery(), ScreenshotFixtures.signedIn)
         val start = current()
         val frames = listOf(start) + record(FRAMES) { tap("tab-COLLECTIONS") }
@@ -49,18 +49,11 @@ class TabSwitchMotionTest {
         assertTrue("Collections shows:\n$description", frames.last().ink > BLANK)
         assertEquals("the fade in has ended:\n$description", frames[frames.size - 2].ink, frames.last().ink, EPSILON)
 
-        // The pill sets off in the tap's first frames and travels one way, without a jump, to Collections.
-        // Frame 1 composes the tap and frame 2 starts the spring, as the fade starts: frame 3 is its first step.
-        assertTrue("the pill moves at once:\n$description", frames[3].pillStart > start.pillStart)
+        // The navigation answers in the tap's first frame: Collections is selected there and stays so while the page fades.
         val settled = current()
-        assertEquals("the pill is still travelling:\n$description", settled, frames.last())
-        assertTrue("the pill leaves Photos:\n$description", settled.pillStart > start.pillEnd - start.pillStart)
-        frames.indices.drop(1).forEach {
-            val (previous, frame) = frames[it - 1] to frames[it]
-            assertTrue("the pill turns back at frame $it:\n$description", frame.pillStart >= previous.pillStart - PILL_SLACK)
-            assertTrue("the pill turns back at frame $it:\n$description", frame.pillEnd >= previous.pillEnd - PILL_SLACK)
-            assertTrue("the pill jumps at frame $it:\n$description", frame.pillStart - previous.pillStart < MAX_PILL_STEP)
-        }
+        assertEquals("the page is still changing:\n$description", settled, frames.last())
+        assertTrue("the selection leaves Photos:\n$description", settled.selectionStart > start.selectionStart)
+        frames.drop(1).forEach { assertEquals("the selection moves:\n$description", settled.selectionStart, it.selectionStart) }
     }
 
     @Test fun tappingBackDuringTheFadeOutReturnsFromWhereItWas() {
@@ -78,14 +71,9 @@ class TabSwitchMotionTest {
         }
         assertEquals("Photos is back in full:\n$description", full.ink, frames.last().ink, EPSILON)
 
-        // The pill turns round from where it was, without snapping to either end.
-        assertTrue("the pill had left Photos:\n$description", before.pillStart > full.pillStart)
-        frames.indices.drop(1).forEach {
-            val (previous, frame) = frames[it - 1] to frames[it]
-            assertTrue("the pill turns again at frame $it:\n$description", frame.pillStart <= previous.pillStart + PILL_SLACK)
-            assertTrue("the pill jumps at frame $it:\n$description", previous.pillStart - frame.pillStart < MAX_PILL_STEP)
-        }
-        assertEquals("the pill is back on Photos:\n$description", full.pillStart.toFloat(), frames.last().pillStart.toFloat(), PILL_SLACK.toFloat())
+        // The selection had moved to Collections, and returns to Photos in the second tap's first frame.
+        assertTrue("the selection had left Photos:\n$description", before.selectionStart > full.selectionStart)
+        frames.drop(1).forEach { assertEquals("the selection is back on Photos:\n$description", full.selectionStart, it.selectionStart) }
     }
 
     @Test fun tappingBackDuringTheFadeInFadesThroughFromWhereItWas() {
@@ -124,10 +112,10 @@ class TabSwitchMotionTest {
         val final = frames.last()
         val description = (listOf(before) + frames).joinToString("\n")
 
-        // Animations are off, so Compose could run no fade or spring: the pill lands in the tap's first frame, and
+        // Animations are off, so Compose could run no fade: the selection moves in the tap's first frame, and
         // Collections is in full by the next one, never passing through a faded or blank page.
         assertTrue("Collections shows:\n$description", abs(final.ink - before.ink) > EPSILON)
-        frames.forEach { assertEquals("the pill travels:\n$description", final.pillStart, it.pillStart) }
+        frames.forEach { assertEquals("the selection moves:\n$description", final.selectionStart, it.selectionStart) }
         frames.drop(1).forEach { assertEquals("Collections fades in:\n$description", final.ink, it.ink, EPSILON) }
         assertTrue("the page fades:\n$description", frames.first().ink >= final.ink - EPSILON)
     }
@@ -189,9 +177,11 @@ class TabSwitchMotionTest {
                 count++
             }
         }
-        // The pill is the longest run of its colour along a row inside it, above the destinations' glyphs.
+        // The selected destination is the longest run of the active colour along a row inside its container, above the
+        // destinations' glyphs (a toggle button is 40dp tall, centred in its 48dp touch target).
         val active = AlbaLightColorScheme.floating.active
-        val row = (capsule.top + with(compose.density) { 12.dp.toPx() }).toInt()
+        val destination = compose.onNodeWithTag("tab-LIBRARY").fetchSemanticsNode().boundsInRoot
+        val row = (destination.center.y - with(compose.density) { 13.dp.toPx() }).toInt()
         var pill = -1 to -2
         var start = -1
         for (x in capsule.left.toInt()..capsule.right.toInt()) {
@@ -220,7 +210,5 @@ class TabSwitchMotionTest {
         const val FADE_START_FRAMES = 2
         const val FRAME_MILLIS = 16L
         const val PILL_COLOUR = .03
-        const val PILL_SLACK = 2
-        const val MAX_PILL_STEP = 120
     }
 }
