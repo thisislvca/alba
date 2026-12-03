@@ -38,7 +38,6 @@ android {
     namespace = "me.lvca.alba.app"
 
     defaultConfig {
-        buildConfigField("boolean", "BENCHMARK_MODE", "false")
         applicationId = "me.lvca.alba"
         // Prepares the emulator before each test; see AlbaTestRunner.
         testInstrumentationRunner = "me.lvca.alba.app.testing.AlbaTestRunner"
@@ -78,7 +77,6 @@ android {
                 isDebuggable = false
                 isMinifyEnabled = name == "benchmark"
                 matchingFallbacks += "release"
-                buildConfigField("boolean", "BENCHMARK_MODE", "true")
                 buildConfigField("String", "SENTRY_DSN", "\"\"")
             }
         }
@@ -101,6 +99,10 @@ android {
     sourceSets {
         getByName("test").kotlin.directories += "src/sharedTest/java"
         getByName("androidTest").kotlin.directories += "src/sharedTest/java"
+        // The fixture account that tests, store screenshots and the benchmark and profile builds run on.
+        for (name in listOf("test", "androidTest", "benchmark", "profile")) {
+            getByName(name).kotlin.directories += "src/fixtureAccount/java"
+        }
     }
 }
 

@@ -21,7 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class IncomingMediaActivityTest {
-    @get:Rule(order = 0) val onboarding = OnboardingRule()
+    @get:Rule(order = 0) val onboarding = OnboardingRule(demo = true)
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     @get:Rule(order = 2) val failureCapture = FailureCapture { compose }
     private val context get() = ApplicationProvider.getApplicationContext<android.content.Context>()

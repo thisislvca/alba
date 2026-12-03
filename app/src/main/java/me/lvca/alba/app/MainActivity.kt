@@ -55,7 +55,6 @@ class MainActivity : ComponentActivity() {
         val app = application as AlbaApplication
         val appearance = app.graph.appearance
         val fold = if (app.readsFoldPosture) FoldPosture.Window else FoldPosture.Fixed(Posture())
-        if (BuildConfig.BENCHMARK_MODE) { onboarding.complete(); onboarding.enabled = true }
         setContent {
             CompositionLocalProvider(LocalFoldPosture provides fold) {
                 AlbaRoot(viewModel, onboarding, appearance, incoming, onIncomingChange = { incoming = it })

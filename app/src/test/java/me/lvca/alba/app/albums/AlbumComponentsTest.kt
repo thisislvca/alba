@@ -145,7 +145,7 @@ class AlbumComponentsTest {
 
     @Test fun albumCreationIsNotRepeatedWhenAddingPhotosHasAnUncertainResult() = runBlockingWithMainLooper<Unit> {
         val graph = app.graph
-        check(graph.accountManager.session.value == null)
+        check(graph.accountManager.authorizedSession != null) { "Requires the signed-in fixture account" }
         val creates = AtomicInteger()
         val additions = AtomicInteger()
         val repository = object : GalleryRepository by graph.galleryRepository {

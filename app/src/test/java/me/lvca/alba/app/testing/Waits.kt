@@ -7,7 +7,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 
 /*
  * Compose work in JVM tests runs on the test clock, so these limits only bound work the app does on real background
- * threads: Room, the demo catalog, preview decoding. That normally takes milliseconds; a limit is reached only when a
+ * threads: Room, the fixture catalog, preview decoding. That normally takes milliseconds; a limit is reached only when a
  * test fails. The names match the device tests' helpers so a test reads the same on either side.
  */
 

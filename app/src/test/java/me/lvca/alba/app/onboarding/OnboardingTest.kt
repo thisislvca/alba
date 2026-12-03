@@ -74,7 +74,7 @@ class OnboardingTest {
 /** A first run an earlier version (0.2.0) finished without an account still starts at sign-in, not in a phone-only library. */
 @RunWith(AndroidJUnit4::class)
 class UpgradeWithoutAccountTest {
-    @get:Rule val app = AlbaAppRule(onboarded = true, demo = false)
+    @get:Rule val app = AlbaAppRule(onboarded = true, signedIn = false)
     private val compose get() = app.compose
 
     @Test fun startsAtSignInWithNothingBehindIt() {

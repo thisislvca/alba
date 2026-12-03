@@ -30,7 +30,7 @@ import me.lvca.alba.protocol.account.ICloudAccountState
 import org.junit.Rule
 import org.junit.Test
 
-/** Repeatable, real UI captures for the store artwork. Run alone on a disposable demo device. */
+/** Repeatable, real UI captures for the store artwork. Run alone on a disposable device; the app runs on the fixture account. */
 @ScreenshotCapture
 class StoreScreenshotTest {
     @get:Rule val app = AlbaAppRule()
@@ -58,7 +58,7 @@ class StoreScreenshotTest {
         if (compose.onAllNodesWithTag("phone-photo-prompt-dismiss").fetchSemanticsNodes().isNotEmpty()) {
             compose.onNodeWithTag("phone-photo-prompt-dismiss").performScrollTo().performClick()
         }
-        // Warm the real demo previews so every captured collection mosaic has its photos.
+        // Warm the fixture library's real previews so every captured collection mosaic has its photos.
         runBlocking {
             repository.observeGallery().first().forEach { repository.ensurePreview(it.id) }
         }

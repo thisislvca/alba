@@ -126,7 +126,7 @@ class PhotoTransitionTest {
     }
 
     @Test fun zoomedLandscapePhotoCanFillItsLetterbox() {
-        // The live-photo demo is portrait; use an actual landscape photo for letterboxing.
+        // The fixture Live Photo is portrait; use an actual landscape photo for letterboxing.
         val id = "fixture:icloud:0001"
         compose.scrollToGalleryMedia(id)
         compose.onNodeWithTag("media-$id").performClick()

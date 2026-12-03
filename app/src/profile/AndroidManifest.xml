@@ -1,3 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application><profileable android:shell="true" /></application>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Opens on the fixture account's library, never on Apple: see BenchmarkAlbaApplication. -->
+    <application
+        android:name="me.lvca.alba.app.fixture.BenchmarkAlbaApplication"
+        tools:replace="android:name">
+        <profileable android:shell="true" />
+    </application>
 </manifest>

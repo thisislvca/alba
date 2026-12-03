@@ -14,11 +14,11 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 
-/** The first demo photo the gallery shows. */
-internal const val FIRST_DEMO_PHOTO = "fixture:icloud:0020"
+/** The first photo the gallery shows from the fixture library. */
+internal const val FIRST_FIXTURE_PHOTO = "fixture:icloud:0020"
 
 /**
- * Waits for [id] to reach the gallery grid's data, even when phone photos put it offscreen. With [AlbaAppRule] the demo
+ * Waits for [id] to reach the gallery grid's data, even when phone photos put it offscreen. With [AlbaAppRule] the fixture
  * catalog is there from the start; this is for items that arrive later, such as uploads and contributions.
  */
 internal fun ComposeTestRule.waitForGalleryMedia(id: String) {
@@ -43,7 +43,7 @@ internal fun ComposeTestRule.scrollToGalleryMedia(id: String) {
     onNodeWithTag("media-$id").assertIsDisplayed()
 }
 
-/** The demo's newest July photo: July's header sits right above it, and June's header is the whole month below it. */
+/** The fixture library's newest July photo: July's header sits right above it, and June's header is the whole month below it. */
 private const val FIRST_JULY_PHOTO = "fixture:icloud:0005"
 
 /**

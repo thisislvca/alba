@@ -85,11 +85,10 @@ class AccountAwareICloudCatalogSource(
         else -> signedOutSource
     }
 
-    private fun sourceForMedia(mediaId: String): CloudCatalogSource {
-        if (isDemoId(mediaId)) {
-            check(demoEnabled() && sessionProvider() == null) { "Demo media is not available outside demo mode" }
-            return demoSource
-        }
-        return liveSource
+    /** The signed-in account's source checks the media is its own; the demo only serves demo media. */
+    private fun sourceForMedia(mediaId: String): CloudCatalogSource = when {
+        sessionProvider() != null -> liveSource
+        demoEnabled() && isDemoId(mediaId) -> demoSource
+        else -> signedOutSource
     }
 }
