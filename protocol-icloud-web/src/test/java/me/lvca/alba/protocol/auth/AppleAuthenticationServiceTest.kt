@@ -209,6 +209,34 @@ class AppleAuthenticationServiceTest {
         assertEquals("session-id", transport.requests[7].headers["X-Apple-ID-Session-Id"])
     }
 
+    /** Every request sign-in sends, exactly: method, URL, headers in order, and body. Only the SRP values vary per run. */
+    @Test
+    fun `sign in sends exactly these requests on both code routes`() = runBlocking {
+        val trustedDevice = ScriptedTransport()
+        AppleAuthenticationService(trustedDevice, clientIdProvider = { CLIENT_ID }).run {
+            signIn(APPLE_ID, PASSWORD)
+            resendTwoFactor()
+            submitTwoFactor("123456")
+        }
+        val sms = ScriptedTransport(
+            trustedDeviceCode = 404,
+            authJson = """{"trustedPhoneNumbers":[{"id":7,"numberWithDialCode":"+39 ••• ••• ••34"}]}""",
+        )
+        AppleAuthenticationService(sms, clientIdProvider = { CLIENT_ID }).run {
+            signIn(APPLE_ID, PASSWORD)
+            resendTwoFactor()
+            submitTwoFactor("654321")
+        }
+        // AUTH and SESSION stand for the headers every Apple ID request carries, before and after signin/complete.
+        fun wire(transport: ScriptedTransport) = transport.requests.joinToString("\n") { request ->
+            val headers = request.headers.toString().replace(AUTH_HEADERS, "AUTH").replace(SESSION_HEADERS, "SESSION")
+            val body = request.body?.replace(Regex("\"(a|m1|m2)\":\"[^\"]*\""), "\"$1\":\"…\"")
+            "${request.method} ${request.url}\n  $headers\n  $body"
+        }
+        assertEquals(TRUSTED_DEVICE_WIRE, wire(trustedDevice))
+        assertEquals(SMS_WIRE, wire(sms))
+    }
+
     @Test
     fun `modern trusted device route uses bridge and can reopen its prompt`() = runBlocking {
         val transport = ScriptedTransport(bootHtml = BRIDGE_BOOT_HTML, authTypeKey = "authenticationType")
@@ -784,6 +812,83 @@ class AppleAuthenticationServiceTest {
         const val APPLE_ID = "luca@example.com"
         const val PASSWORD = "correct horse battery staple"
         const val CLIENT_ID = "test-client-id"
+        const val AUTH_HEADERS = "Content-Type=application/json, " +
+            "X-Apple-OAuth-Client-Id=d39ba9916b7251055b22c7f910e2ea796ee65e98b2ddecea8f5dde8d9d1a815d, " +
+            "X-Apple-OAuth-Client-Type=firstPartyAuth, X-Apple-OAuth-Redirect-URI=https://www.icloud.com, " +
+            "X-Apple-OAuth-Require-Grant-Code=true, X-Apple-OAuth-Response-Mode=web_message, " +
+            "X-Apple-OAuth-Response-Type=code, " +
+            "X-Apple-Widget-Key=d39ba9916b7251055b22c7f910e2ea796ee65e98b2ddecea8f5dde8d9d1a815d, " +
+            "X-Apple-FD-Client-Info={\"U\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, " +
+            "like Gecko) Version/18.3.1 Safari/605.1.15\",\"L\":\"en-US\",\"Z\":\"GMT+00:00\",\"V\":\"1.1\",\"F\":\"\"}, " +
+            "Referer=https://idmsa.apple.com, X-Apple-OAuth-State=test-client-id, X-Apple-Frame-Id=test-client-id"
+        const val SESSION_HEADERS = "scnt=scnt-value, X-Apple-ID-Session-Id=session-id, X-Apple-Auth-Attributes=auth-attributes"
+        val TRUSTED_DEVICE_WIRE = """
+            GET https://idmsa.apple.com/appleauth/auth/authorize/signin?frame_id=test-client-id&skVersion=7&iframeid=test-client-id&client_id=d39ba9916b7251055b22c7f910e2ea796ee65e98b2ddecea8f5dde8d9d1a815d&response_type=code&redirect_uri=https%3A%2F%2Fwww.icloud.com&response_mode=web_message&state=test-client-id&authVersion=latest
+              {Accept=application/json, text/javascript, AUTH}
+              null
+            POST https://idmsa.apple.com/appleauth/auth/signin/init
+              {Accept=application/json, text/javascript, AUTH}
+              {"a":"…","accountName":"luca@example.com","protocols":["s2k","s2k_fo"]}
+            POST https://idmsa.apple.com/appleauth/auth/signin/complete?isRememberMeEnabled=true
+              {Accept=application/json, text/javascript, AUTH}
+              {"accountName":"luca@example.com","c":"challenge-id","m1":"…","m2":"…","rememberMe":true,"trustTokens":[]}
+            GET https://idmsa.apple.com/appleauth/auth
+              {Accept=text/html, AUTH, SESSION}
+              null
+            GET https://idmsa.apple.com/appleauth/auth
+              {Accept=application/json, AUTH, SESSION}
+              null
+            GET https://idmsa.apple.com/appleauth/auth/verify/trusteddevice
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              null
+            GET https://idmsa.apple.com/appleauth/auth/verify/trusteddevice
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              null
+            POST https://idmsa.apple.com/appleauth/auth/verify/trusteddevice/securitycode
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              {"securityCode":{"code":"123456"}}
+            GET https://idmsa.apple.com/appleauth/auth/2sv/trust
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              null
+            POST https://setup.icloud.com/setup/ws/1/accountLogin?clientBuildNumber=2534Project66&clientMasteringNumber=2534B22&clientId=test-client-id
+              {Content-Type=application/json}
+              {"accountCountryCode":"IT","dsWebAuthToken":"session-token","extended_login":true,"trustToken":"trust-token"}
+        """.trimIndent()
+        val SMS_WIRE = """
+            GET https://idmsa.apple.com/appleauth/auth/authorize/signin?frame_id=test-client-id&skVersion=7&iframeid=test-client-id&client_id=d39ba9916b7251055b22c7f910e2ea796ee65e98b2ddecea8f5dde8d9d1a815d&response_type=code&redirect_uri=https%3A%2F%2Fwww.icloud.com&response_mode=web_message&state=test-client-id&authVersion=latest
+              {Accept=application/json, text/javascript, AUTH}
+              null
+            POST https://idmsa.apple.com/appleauth/auth/signin/init
+              {Accept=application/json, text/javascript, AUTH}
+              {"a":"…","accountName":"luca@example.com","protocols":["s2k","s2k_fo"]}
+            POST https://idmsa.apple.com/appleauth/auth/signin/complete?isRememberMeEnabled=true
+              {Accept=application/json, text/javascript, AUTH}
+              {"accountName":"luca@example.com","c":"challenge-id","m1":"…","m2":"…","rememberMe":true,"trustTokens":[]}
+            GET https://idmsa.apple.com/appleauth/auth
+              {Accept=text/html, AUTH, SESSION}
+              null
+            GET https://idmsa.apple.com/appleauth/auth
+              {Accept=application/json, AUTH, SESSION}
+              null
+            GET https://idmsa.apple.com/appleauth/auth/verify/trusteddevice
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              null
+            PUT https://idmsa.apple.com/appleauth/auth/verify/phone
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              {"phoneNumber":{"id":"7"},"mode":"sms"}
+            PUT https://idmsa.apple.com/appleauth/auth/verify/phone
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              {"phoneNumber":{"id":"7"},"mode":"sms"}
+            POST https://idmsa.apple.com/appleauth/auth/verify/phone/securitycode
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              {"phoneNumber":{"id":"7"},"securityCode":{"code":"654321"},"mode":"sms"}
+            GET https://idmsa.apple.com/appleauth/auth/2sv/trust
+              {Accept=application/json, text/javascript, AUTH, SESSION}
+              null
+            POST https://setup.icloud.com/setup/ws/1/accountLogin?clientBuildNumber=2534Project66&clientMasteringNumber=2534B22&clientId=test-client-id
+              {Content-Type=application/json}
+              {"accountCountryCode":"IT","dsWebAuthToken":"session-token","extended_login":true,"trustToken":"trust-token"}
+        """.trimIndent()
         const val SECURITY_KEY_BODY = "{\"authType\":\"hsa2\",\"fsaChallenge\":{\"challenge\":\"abc\"},\"keyNames\":[\"YubiKey\"]}"
         const val SERVER_PUBLIC_B = "rGvbQTJKmpvxZt5eE4lYL69ytmUZh+4H/DGSlD21YFCjcynLtKCZ7YGT4HV3Z6E91SMSq0sDMQ3Nf0ip2gT9UOgIOWntt2ewz2CVF5oWOrNmGgX71fqq6CkYqZYvC5O4Vfl5k+yXXuqoDXQK2/T/dHNZ0EHVwz6nHSgeRGsUdzvKl7Q6I/uAFna9IHpDbGSB8dK5B4cXRhpbnTLmiPh3SFRFI7UksNV9Xqd6J3XS7PoDLPvb9S+zeGFgJ5AE5Xrmr4dOcwPOUymczAQce8MI2CpWmPOo0MOCca41+Onb+7aUtcgD2J965DXeI21SX1R1m2XjcvzWjvIPpxEflu8yXg=="
         val LEGACY_BOOT_HTML = """

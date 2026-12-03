@@ -4,13 +4,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import me.lvca.alba.protocol.account.*
 import me.lvca.alba.protocol.network.*
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.OutputStream
 
 class TrashAndMembershipTest {
-    private val session = AppleSessionSnapshot("test@example.invalid", "client", "IT", "session", "token", null,
-        "123", mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"), emptyList())
+    private val session = testSession()
     private fun source(transport: Transport) = LiveICloudCatalogSource(transport, { session }, isAuthorized = { true })
     private fun id(source: LiveICloudCatalogSource) = "icloud:${source.accountLabel}:photo"
 
@@ -67,7 +68,7 @@ class TrashAndMembershipTest {
         assertEquals(1, transport.writes.size)
     }
 
-    private class Transport : AppleHttpTransport {
+    private class Transport : FakeAppleTransport() {
         val writes = mutableListOf<AppleHttpRequest>()
         var trashed = false; var expunged = false; var version = 1
         var disconnect = false; var reject = false; var ignoreWrite = false
@@ -108,11 +109,7 @@ class TrashAndMembershipTest {
                 }
                 else -> emptyList()
             }
-            return AppleHttpResponse(200, emptyMap(), buildJsonObject { put("records", JsonArray(records)) }.toString())
+            return ok(buildJsonObject { put("records", JsonArray(records)) }.toString())
         }
-        override suspend fun stream(url: String, output: OutputStream) = Unit
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
     }
 }

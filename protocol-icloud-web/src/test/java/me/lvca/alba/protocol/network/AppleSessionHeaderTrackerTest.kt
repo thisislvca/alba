@@ -1,12 +1,11 @@
 package me.lvca.alba.protocol.network
 
 import kotlinx.coroutines.runBlocking
-import me.lvca.alba.protocol.account.AppleSessionSnapshot
-import me.lvca.alba.protocol.account.PersistedCookie
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.io.OutputStream
 
 class AppleSessionHeaderTrackerTest {
     @Test fun eachClientReadsOnlyItsOwnResponsesFromASharedTransport() = runBlocking {
@@ -37,7 +36,7 @@ class AppleSessionHeaderTrackerTest {
         assertEquals(AppleSessionHeaders(), tracker.headers)
     }
 
-    private class HeaderTransport : AppleHttpTransport {
+    private class HeaderTransport : FakeAppleTransport() {
         private var calls = 0
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
             calls += 1
@@ -48,14 +47,9 @@ class AppleSessionHeaderTrackerTest {
             }
             return AppleHttpResponse(200, headers, "{}")
         }
-        override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
 
     private companion object {
-        val SESSION = AppleSessionSnapshot("person@example.com", "client", "IT", "session", "token", "trust", "123",
-            emptyMap(), emptyList())
+        val SESSION = testSession(webservices = emptyMap(), trustToken = "trust")
     }
 }
