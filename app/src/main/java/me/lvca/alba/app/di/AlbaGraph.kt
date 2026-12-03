@@ -1,10 +1,8 @@
 package me.lvca.alba.app.di
 
 import android.content.Context
-import kotlinx.coroutines.flow.map
 import me.lvca.alba.app.BuildConfig
 import me.lvca.alba.app.account.AccountPhotoStore
-import me.lvca.alba.app.demo.DemoMediaImporter
 import me.lvca.alba.app.diagnostics.DiagnosticAttribute
 import me.lvca.alba.app.diagnostics.DiagnosticOperation
 import me.lvca.alba.app.diagnostics.DiagnosticOutcome
@@ -13,8 +11,6 @@ import me.lvca.alba.app.platform.AndroidAutomaticBackupPolicy
 import me.lvca.alba.app.platform.AppearancePreferences
 import me.lvca.alba.app.platform.BackupPreferences
 import me.lvca.alba.app.platform.GalleryExporter
-import me.lvca.alba.app.platform.LiveProtocolStatus
-import me.lvca.alba.app.platform.OnboardingPreferences
 import me.lvca.alba.app.platform.PhotoEditStore
 import me.lvca.alba.app.platform.StorageLimitPreferences
 import me.lvca.alba.app.platform.chargingStatus
@@ -49,9 +45,7 @@ import me.lvca.alba.engine.source.CloudCatalogSource
 import me.lvca.alba.protocol.account.AndroidEncryptedSessionStore
 import me.lvca.alba.protocol.account.AppleSessionStore
 import me.lvca.alba.protocol.account.ICloudAccountManager
-import me.lvca.alba.protocol.account.ICloudAccountState
 import me.lvca.alba.protocol.auth.AppleAuthenticationService
-import me.lvca.alba.protocol.fixture.FixtureICloudCatalogSource
 import me.lvca.alba.protocol.network.AppleHttpTransport
 import me.lvca.alba.protocol.network.OkHttpAppleTransport
 import me.lvca.alba.protocol.photos.AccountAwareICloudCatalogSource
@@ -87,7 +81,6 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics, overri
         authentication = authentication,
         sessionStore = overrides.sessionStore ?: AndroidEncryptedSessionStore(appContext),
         telemetry = diagnostics,
-        demoMode = OnboardingPreferences(appContext),
         onLocalSignOut = ::clearSignedOutData,
     )
     private val mediaStore = AndroidMediaStoreSource(appContext)
@@ -96,13 +89,10 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics, overri
      * Alba's remote protocol status (status/protocol-status.json on main), which can pause uploads and edits for some
      * app versions while an iCloud change is investigated. A build without a status URL never pauses.
      */
-    val protocolStatus: ProtocolStatusGate = LiveProtocolStatus(
-        remote = overrides.protocolStatus ?: BuildConfig.PROTOCOL_STATUS_URL.takeIf { it.isNotBlank() }?.let { url ->
+    val protocolStatus: ProtocolStatusGate = overrides.protocolStatus
+        ?: BuildConfig.PROTOCOL_STATUS_URL.takeIf { it.isNotBlank() }?.let { url ->
             RemoteProtocolStatus.create(url, File(appContext.noBackupFilesDir, "protocol-status"), BuildConfig.VERSION_NAME)
-        } ?: ProtocolStatusGate.Open,
-        demo = accountManager.state.map { it == ICloudAccountState.Demo },
-        isDemo = { accountManager.state.value == ICloudAccountState.Demo },
-    )
+        } ?: ProtocolStatusGate.Open
     val backupPreferences = BackupPreferences(appContext)
     val storageLimits = StorageLimitPreferences(appContext)
     internal val appearance = AppearancePreferences(appContext)
@@ -117,14 +107,7 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics, overri
         onIndexingAdvisory = ::recordIndexingAdvisory,
         hasStoredLibrary = { prefix -> database.catalogSyncDao().hasCloudItemsWithPrefix(prefix) },
     )
-    val demoCatalog = FixtureICloudCatalogSource(
-        includeSharedAlbums = true,
-        openPhoto = { index -> appContext.assets.open(if (index in setOf(19, 20)) "demo/ocean.webp" else "demo/${index.toString().padStart(2, '0')}.webp") },
-        openVideo = { appContext.assets.open("fixture_video.mp4") },
-        uploadDirectory = File(appContext.cacheDir, "demo-imports").apply { deleteRecursively(); mkdirs() },
-    )
-    private val cloudCatalog = AccountAwareICloudCatalogSource(demoCatalog, overrides.cloudCatalog ?: liveCatalog,
-        { accountManager.state.value == ICloudAccountState.Demo }) { accountManager.session.value }
+    private val cloudCatalog = AccountAwareICloudCatalogSource(overrides.cloudCatalog ?: liveCatalog) { accountManager.session.value }
     val galleryRepository = DefaultGalleryRepository(
         database = database,
         cloudSource = cloudCatalog,
@@ -175,7 +158,7 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics, overri
         scheduler = WorkManagerWakeupScheduler(appContext) { backupPreferences.settings.value },
         automaticBackupPolicy = AndroidAutomaticBackupPolicy(appContext, backupPreferences),
         protocolStatus = protocolStatus,
-        // Backup skips what the synced library already holds byte for byte; the demo library never stands in for iCloud.
+        // Backup skips what the synced library already holds byte for byte.
         cloudLibrary = CatalogLibraryIndex(
             database = database,
             namespace = { cloudCatalog.accountLabel },
@@ -191,7 +174,6 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics, overri
             exporter.saveToGallery(media)
         }) { cloudCatalog.accountLabel }
     val photoEdits = PhotoEditStore(appContext, galleryRepository)
-    val demoImporter = DemoMediaImporter(appContext, accountManager, demoCatalog)
     val transferScheduler = object : TransferScheduler {
         override fun schedule() = UserTransferScheduler(appContext).enqueue(wifiOnly = backupPreferences.manualTransfersWaitForWifi)
         override suspend fun cancel() = cancelUserTransfers(appContext)

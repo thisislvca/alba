@@ -60,7 +60,9 @@ case "${1:-}" in
     ;;
   record)
     rm -rf "$goldens"
-    ./gradlew :app:testDebugUnitTest --tests '*Screenshots' -Proborazzi.test.record=true --no-daemon --console=plain
+    # Without the build cache: recording must render every screen on this runner, never restore an earlier result.
+    ./gradlew :app:testDebugUnitTest --tests '*Screenshots' -Proborazzi.test.record=true --no-build-cache \
+      --no-daemon --console=plain
     git add -A "$goldens"
     if git diff --cached --quiet; then
       summary "The goldens are unchanged."

@@ -86,8 +86,6 @@ fun ICloudAccountScreen(
     mediaBusy: Boolean,
     diagnostics: DiagnosticsConsent,
     actions: AccountScreenActions,
-    /** Leaves sign-in for the sample library; null where it isn't offered (release builds, or with an account). */
-    tryDemo: (() -> Unit)? = null,
 ) {
     val state = session.accountState
     var page by rememberSaveable { mutableStateOf(ProfilePage.OVERVIEW) }
@@ -146,7 +144,7 @@ fun ICloudAccountScreen(
                 onAppleId = { appleId = it; actions.clearSignInProblem() },
                 onPassword = { draft.password = it; actions.clearSignInProblem() },
                 onVerificationCode = { verificationCode = it; actions.clearSignInProblem() },
-                onNavigate = { page = it }, onBack = back, tryDemo = tryDemo)
+                onNavigate = { page = it }, onBack = back)
         }
     }
 }
@@ -169,7 +167,6 @@ private fun AccountPage(
     onVerificationCode: (String) -> Unit,
     onNavigate: (ProfilePage) -> Unit,
     onBack: () -> Unit,
-    tryDemo: (() -> Unit)?,
 ) {
     val state = session.accountState
     val busy = session.accountBusy
@@ -197,7 +194,6 @@ private fun AccountPage(
                 onSubmitCode = actions::submitTwoFactor,
                 onResendCode = actions::resendTwoFactor, onSendCodeBySms = actions::sendCodeBySms,
                 onCancelCode = { onVerificationCode(""); actions.cancelTwoFactor() },
-                onTryDemo = tryDemo,
             ),
         )
         return
@@ -213,7 +209,7 @@ private fun AccountPage(
                 ConfirmSignOutButton(R.string.remove_saved_account_confirm_title, R.string.remove_saved_account_confirm_action,
                     onSignOut = actions::signOut) { onClick ->
                     OutlinedButton(onClick = onClick, modifier = Modifier.testTag("remove-saved-account")) {
-                        Text(stringResource(R.string.remove_saved_account_and_use_demo))
+                        Text(stringResource(R.string.remove_saved_account))
                     }
                 }
             } else ProgressState(
@@ -280,7 +276,7 @@ private fun PhotosNotEnabledAccount(
     }
     ConfirmSignOutButton(onSignOut = onSignOut) { onClick ->
         OutlinedButton(onClick = onClick, enabled = !checking, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.sign_out_and_use_demo_library))
+            Text(stringResource(R.string.sign_out))
         }
     }
 }

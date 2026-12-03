@@ -53,21 +53,17 @@ internal fun BackupDisclosure(
     var includeExisting by rememberSaveable(setup.draftId.value) { mutableStateOf(setup.includeExisting) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(if (setup.demo) R.string.back_up_new_photos else R.string.backup_disclosure_title)) },
+        title = { Text(stringResource(R.string.backup_disclosure_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xl)) {
-                if (setup.demo) {
-                    Text(stringResource(R.string.demo_backup_disclosure))
-                } else {
-                    Column(Modifier.testTag("backup-checklist"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
-                        AlbaIconLine(AlbaIcons.CloudUpload, stringResource(R.string.backup_check_destination, setup.destinationLabel))
-                        AlbaIconLine(AlbaIcons.Wifi, stringResource(R.string.backup_check_wifi))
-                        AlbaIconLine(AlbaIcons.Pause, stringResource(R.string.backup_check_pauses))
-                        AlbaIconLine(AlbaIcons.Notifications, stringResource(R.string.backup_check_notifications))
-                    }
-                    storage?.let { StorageMeter(it, setup.library?.bytes?.takeIf { includeExisting }) }
-                    ScopeChoice(setup.library, includeExisting) { includeExisting = it }
+                Column(Modifier.testTag("backup-checklist"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
+                    AlbaIconLine(AlbaIcons.CloudUpload, stringResource(R.string.backup_check_destination, setup.destinationLabel))
+                    AlbaIconLine(AlbaIcons.Wifi, stringResource(R.string.backup_check_wifi))
+                    AlbaIconLine(AlbaIcons.Pause, stringResource(R.string.backup_check_pauses))
+                    AlbaIconLine(AlbaIcons.Notifications, stringResource(R.string.backup_check_notifications))
                 }
+                storage?.let { StorageMeter(it, setup.library?.bytes?.takeIf { includeExisting }) }
+                ScopeChoice(setup.library, includeExisting) { includeExisting = it }
             }
         },
         confirmButton = {

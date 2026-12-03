@@ -39,9 +39,9 @@ import me.lvca.alba.engine.model.TransferViewState
  * How far backup has come, from 0 to 1: what is verified of everything backup covers once that is counted, or of the
  * queue until then. Null when there is nothing to measure.
  */
-internal fun backupFraction(transfers: TransferState, demo: Boolean): Float? {
-    transfers.backupProgress?.takeIf { it.eligible > 0 && !demo }?.let { return (it.backedUp.toFloat() / it.eligible).coerceIn(0f, 1f) }
-    val items = backupItems(transfers, demo)
+internal fun backupFraction(transfers: TransferState): Float? {
+    transfers.backupProgress?.takeIf { it.eligible > 0 }?.let { return (it.backedUp.toFloat() / it.eligible).coerceIn(0f, 1f) }
+    val items = backupItems(transfers)
     val done = items.count { it.state == TransferViewState.VERIFIED }
     val total = done + items.count { it.state in PendingTransferStates }
     return if (total == 0) null else done.toFloat() / total
@@ -57,7 +57,6 @@ internal fun backupFraction(transfers: TransferState, demo: Boolean): Float? {
 internal fun BackupHero(
     status: BackupStatus,
     transfers: TransferState,
-    demo: Boolean,
     canTurnOn: Boolean,
     onAction: (BackupHeroAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -66,7 +65,7 @@ internal fun BackupHero(
     queueActions: QueueActions? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AlbaSpacing.lg)) {
-        HeroCard(status, transfers, demo, canTurnOn, onAction, now)
+        HeroCard(status, transfers, canTurnOn, onAction, now)
         if (queueActions != null && failures.isNotEmpty()) {
             FailureGroups(failures, queueActions, { onAction(BackupHeroAction.ALLOW_ACCESS) }, showItems = false, now = now)
         }
@@ -77,7 +76,6 @@ internal fun BackupHero(
 private fun HeroCard(
     status: BackupStatus,
     transfers: TransferState,
-    demo: Boolean,
     canTurnOn: Boolean,
     onAction: (BackupHeroAction) -> Unit,
     now: Long,
@@ -93,13 +91,13 @@ private fun HeroCard(
                 })
                 Column(Modifier.weight(1f)) {
                     Text(status.heroTitle(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("backup-hero-title"))
-                    heroDetail(status, transfers, demo, now)?.let {
+                    heroDetail(status, transfers, now)?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("backup-hero-detail"))
                     }
                 }
             }
-            if (status is BackupStatus.BackingUp) backupFraction(transfers, demo)?.let { fraction ->
+            if (status is BackupStatus.BackingUp) backupFraction(transfers)?.let { fraction ->
                 LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().testTag("backup-progress"))
             }
             status.heroAction(canTurnOn)?.let { action ->
@@ -129,19 +127,19 @@ private fun BackupStatus.heroTitle(): String = when (this) {
 
 /** The line under the title: when backup last finished, what is left, or why it waits. */
 @Composable
-private fun heroDetail(status: BackupStatus, transfers: TransferState, demo: Boolean, now: Long): String? = when (status) {
-    BackupStatus.Off -> stringResource(if (demo) R.string.demo_backup_off else R.string.backup_hero_off_detail)
-    BackupStatus.UpToDate -> backupItems(transfers, demo).mapNotNull { it.verifiedAtEpochMillis }.maxOrNull()?.let { lastBackupLabel(it, now) }
-    is BackupStatus.BackingUp -> leftLabel(status.remaining, transfers, demo)
-    is BackupStatus.WaitingForWifi -> leftLabel(status.remaining, transfers, demo)
-    is BackupStatus.WaitingToCharge -> leftLabel(status.remaining, transfers, demo)
+private fun heroDetail(status: BackupStatus, transfers: TransferState, now: Long): String? = when (status) {
+    BackupStatus.Off -> stringResource(R.string.backup_hero_off_detail)
+    BackupStatus.UpToDate -> backupItems(transfers).mapNotNull { it.verifiedAtEpochMillis }.maxOrNull()?.let { lastBackupLabel(it, now) }
+    is BackupStatus.BackingUp -> leftLabel(status.remaining, transfers)
+    is BackupStatus.WaitingForWifi -> leftLabel(status.remaining, transfers)
+    is BackupStatus.WaitingToCharge -> leftLabel(status.remaining, transfers)
     else -> statusDetail(status)
 }
 
 /** "14 left · 230 MB": the size counts the items already queued, the only ones whose size backup knows yet. */
 @Composable
-private fun leftLabel(remaining: Int, transfers: TransferState, demo: Boolean): String {
-    val bytes = backupItems(transfers, demo).filter { it.state in PendingTransferStates }.sumOf { it.byteCount }
+private fun leftLabel(remaining: Int, transfers: TransferState): String {
+    val bytes = backupItems(transfers).filter { it.state in PendingTransferStates }.sumOf { it.byteCount }
     return if (bytes > 0) {
         pluralStringResource(R.plurals.backup_hero_left, remaining, remaining, Formatter.formatShortFileSize(LocalContext.current, bytes))
     } else pluralStringResource(R.plurals.backup_hero_left_count, remaining, remaining)

@@ -106,7 +106,6 @@ class BackupControllerTest {
         scheduler = TransferScheduler {},
         messages = messages,
         effects = EffectQueue(),
-        isDemo = { false },
         io = Dispatchers.Unconfined,
     )
 

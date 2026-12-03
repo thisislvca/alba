@@ -6,7 +6,6 @@ import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.MediaAvailability
 import me.lvca.alba.engine.model.MediaKind
 import me.lvca.alba.engine.model.MediaOrigin
-import me.lvca.alba.protocol.account.ICloudAccountState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -51,13 +50,6 @@ class PlatformRequestsTest {
         val live = media("x", MediaOrigin.ICLOUD).copy(fileName = "IMG_3.HEIC", motionMimeType = "video/mp4")
         assertEquals("IMG_3.mp4", exportName(live, motion = true))
         assertEquals("IMG_3.mov", exportName(live.copy(motionMimeType = "video/quicktime"), motion = true))
-    }
-
-    @Test fun uploadsAskForLocationAccessOnlyForRealAccounts() {
-        val signedIn = ICloudAccountState.SignedIn("owner@example.test")
-        assertTrue(uploadNeedsMediaLocationPermission(signedIn, granted = false))
-        assertFalse(uploadNeedsMediaLocationPermission(signedIn, granted = true))
-        assertFalse(uploadNeedsMediaLocationPermission(ICloudAccountState.Demo, granted = false))
     }
 
     @Test fun partialPhotoAccessIsDistinguishedFromFullAccess() {

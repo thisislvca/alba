@@ -110,7 +110,7 @@ class ICloudStorageTest {
             AlbaTheme(darkTheme = false) {
                 ProfileStorage(SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"),
                     network = NetworkStatus(true, false), accountInfo = AccountInfo(storage = family)),
-                    demo = false, hasAccount = true, check = {})
+                    hasAccount = true, check = {})
             }
         }
         compose.onNodeWithText("1.8 TB of 2 TB used").assertExists()
@@ -137,7 +137,7 @@ class ICloudStorageTest {
                 shown = dayMonthLabel(full.checkedAtEpochMillis)
                 ProfileStorage(SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"),
                     network = NetworkStatus(true, false), accountInfo = AccountInfo(storage = full)),
-                    demo = false, hasAccount = true, check = { checks++ })
+                    hasAccount = true, check = { checks++ })
             }
         }
         compose.onNodeWithTag("storage-full").assertIsDisplayed()

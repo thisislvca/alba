@@ -7,13 +7,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import me.lvca.alba.app.R
 import me.lvca.alba.app.testing.UI_WAIT
 import me.lvca.alba.app.ui.editor.PhotoEditorScreen
 import me.lvca.alba.engine.model.GalleryMedia
@@ -28,9 +26,9 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Goldens of the photo editor from a fixed two-tone photo: the top bar's undo and redo after one crop step, and the
- * crop panel with its per-edge nudge buttons. The editor is always dark, so there is no light or dark variant.
- * Recorded and compared like [AppScreenshots].
+ * A golden of the photo editor from a fixed two-tone photo, on its Crop tab: the top bar's undo and redo after one crop
+ * step. The crop panel's nudge buttons are checked in `PhotoEditorScreenTest`. The editor is always dark, so there is
+ * no light or dark variant. Recorded and compared like [AppScreenshots].
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = STANDARD)
@@ -67,19 +65,12 @@ class PhotoEditorScreenshots {
         compose.onNodeWithTag("editor-tab-crop").performClick()
     }
 
-    // One capture per test: CI's golden update counts one Roborazzi result per screenshot test.
     @Test fun undoAndRedo() {
         showCrop()
         // One crop step, so Undo is enabled and Redo is not.
         val nudge = compose.onNodeWithTag("photo-crop").fetchSemanticsNode().config[SemanticsActions.CustomActions][1]
         compose.runOnIdle { assertTrue(nudge.action()) }
         capture("photo-editor")
-    }
-
-    @Test fun cropNudges() {
-        showCrop()
-        compose.onNodeWithText(context.getString(R.string.adjust_crop)).performClick()
-        capture("photo-editor-crop")
     }
 }
 

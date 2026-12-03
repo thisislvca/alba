@@ -4,16 +4,17 @@ Notes for coding agents and contributors. Product direction is in [VISION.md](VI
 
 ## Layout
 
-- `app`: the Compose UI (`ui/`), feature controllers and state holders, and the demo mode.
+- `app`: the Compose UI (`ui/`), feature controllers and state holders.
 - `engine`: the library, sync, uploads and backup, on Room and WorkManager. The backup pipeline and what "Backed up" promises are in [docs/backup.md](docs/backup.md); read it before changing uploads or verification.
 - `protocol-icloud-web`: the iCloud web protocol (auth, CloudKit, Shared Albums).
+- `fixture-library`: the fixture account (a fake signed-in iCloud session that never reaches Apple) and its library, with bundled photos and a video as Java resources. Only tests, store screenshots and the benchmark and profile builds depend on it; `:app:checkReleaseExcludesFixtures` keeps it out of release builds.
 - `benchmark`: macrobenchmarks and the Baseline Profile.
 - `build-logic`: the Gradle conventions every module shares, including test JVM settings and managed devices.
 
 ## Build
 
 - Use JDK 21. Android Studio's bundled one works: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
-- Before a commit: `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug detekt ktlintCheck`. `./gradlew ktlintFormat` fixes most ktlint findings.
+- Before a commit: `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest lintDebug detekt ktlintCheck :app:checkReleaseExcludesFixtures`. `./gradlew ktlintFormat` fixes most ktlint findings.
 - New detekt findings fail the build. Fix them; don't regenerate the baselines.
 
 ## Tests
@@ -32,7 +33,7 @@ Goldens are recorded and compared on Linux in CI, with a zero-pixel threshold. A
 
 When a change alters how a screen looks on purpose, push it:
 
-1. CI's JVM job fails on the differing screens. If those are the only failures (no other test, build, lint, detekt or ktlint failure), an "Update screenshot goldens" job records every golden on Linux, commits the changed images under `app/src/test/screenshots` to your branch as the repository's GitHub App (`test: update screenshot goldens`), and comments on the pull request with the changed, new and removed screens by variant. The push starts a fresh run, which replaces the old one.
+1. CI's "JVM tests" job fails on the differing screens. If those are the only failures (no other test failed, and the "Build" and "Lint and static analysis" jobs passed), an "Update screenshot goldens" job records every golden on Linux, commits the changed images under `app/src/test/screenshots` to your branch as the repository's GitHub App (`test: update screenshot goldens`), and comments on the pull request with the changed, new and removed screens by variant. The push starts a fresh run, which replaces the old one.
 2. Open the pull request's Files changed, look at the images and check they're the differences you meant.
 3. Merge once the new run is green. Merging accepts the images.
 

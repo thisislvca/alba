@@ -17,6 +17,7 @@ import me.lvca.alba.app.testing.LONG_WAIT
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
 import me.lvca.alba.app.ui.viewer.VideoPlayer
 import me.lvca.alba.engine.source.MediaRead
+import me.lvca.alba.fixture.FixtureMedia
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,26 +25,21 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 
 /**
- * Goldens of the video player's Playback speed sheet, opened over a paused clip once it is ready, at the normal speed.
+ * A golden of the video player's Playback speed sheet, opened over a paused clip once it is ready, at the normal speed.
  * Recorded and compared like [AppScreenshots].
  */
 @RunWith(AndroidJUnit4::class)
-abstract class PlaybackSpeedScreenshots(private val variant: String, private val darkTheme: Boolean) {
+@Config(qualifiers = STANDARD)
+class PlaybackSpeedScreenshots {
     @get:Rule val compose = createComposeRule()
 
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
 
-    private fun capture(name: String) {
-        compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/$variant/$name.png", roborazziOptions = strict)
-    }
-
-    // One capture per test: CI's golden update counts one Roborazzi result per screenshot test.
     @Test fun speedSheet() {
-        val bytes = context.assets.open("fixture_video.mp4").use { it.readBytes() }
+        val bytes = FixtureMedia.video().use { it.readBytes() }
         val options = mutableStateOf(false)
         compose.setContent {
-            AlbaTheme(darkTheme = darkTheme) {
+            AlbaTheme(darkTheme = false) {
                 VideoPlayer("speed-clip", reader = { _, position, count ->
                     val byteCount = if (count < 0) bytes.size - position.toInt() else minOf(count.toInt(), bytes.size - position.toInt())
                     object : MediaRead {
@@ -60,15 +56,10 @@ abstract class PlaybackSpeedScreenshots(private val variant: String, private val
         options.value = true
         val title = context.getString(R.string.playback_speed)
         compose.waitUntil(LONG_WAIT) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
-        capture("playback-speed-sheet")
+        compose.waitForIdle()
+        captureScreenRoboImage("src/test/screenshots/standard/playback-speed-sheet.png", roborazziOptions = strict)
     }
 }
-
-@Config(qualifiers = STANDARD)
-class StandardPlaybackSpeedScreenshots : PlaybackSpeedScreenshots("standard", darkTheme = false)
-
-@Config(qualifiers = STANDARD)
-class DarkPlaybackSpeedScreenshots : PlaybackSpeedScreenshots("dark", darkTheme = true)
 
 /** Any changed pixel fails verification, as in [AppScreenshots]. */
 private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))

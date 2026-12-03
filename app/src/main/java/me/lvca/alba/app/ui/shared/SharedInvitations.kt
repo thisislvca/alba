@@ -24,7 +24,7 @@ import me.lvca.alba.engine.model.SharedInvitation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SharedInvitations(actions: InvitationActions, dismiss: () -> Unit, initialUrl: String = "", invalidLink: Boolean = false, demo: Boolean = false) {
+internal fun SharedInvitations(actions: InvitationActions, dismiss: () -> Unit, initialUrl: String = "", invalidLink: Boolean = false) {
     val invitations = rememberLoadable(initial = emptyList<SharedInvitation>()) { actions.pendingSharedInvitations() }
     val pending = invitations.value
     // Opening the inbox clears the badge once the current invitations are known.
@@ -45,7 +45,6 @@ internal fun SharedInvitations(actions: InvitationActions, dismiss: () -> Unit, 
     AlbaBottomSheet(onDismissRequest = { if (!busy) dismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         AlbaSheetBody(stringResource(R.string.shared_invitations), dismiss, subtitle = stringResource(R.string.shared_invitation_help),
             dismissEnabled = !busy, spacing = AlbaSpacing.lg) {
-            if (demo) Text(stringResource(R.string.demo_shared_notice))
             if (invalidLink && url.isBlank()) Text(stringResource(R.string.shared_invalid_link), color = MaterialTheme.colorScheme.error)
             AlbaLoadState(busy, invitations.failed, stringResource(R.string.shared_action_failed))
             OutlinedTextField(url, { url = it; resolved = null }, label = { Text(stringResource(R.string.shared_invitation_link)) },
