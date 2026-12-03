@@ -13,7 +13,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,12 +46,9 @@ internal fun EmptyLibrary() {
     }
 }
 
-/**
- * An unconnected library with nothing to show: connect iCloud, or look around with the sample library where the build
- * offers it ([demo] is null in release builds).
- */
+/** An unconnected library with nothing to show: connect iCloud. */
 @Composable
-internal fun ConnectLibrary(connect: () -> Unit, demo: (() -> Unit)?) {
+internal fun ConnectLibrary(connect: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -74,9 +70,6 @@ internal fun ConnectLibrary(connect: () -> Unit, demo: (() -> Unit)?) {
         Spacer(Modifier.height(AlbaSpacing.sm))
         Button(onClick = connect, modifier = Modifier.widthIn(min = 220.dp).heightIn(min = 48.dp).testTag("empty-connect-button")) {
             Text(stringResource(R.string.welcome_connect))
-        }
-        if (demo != null) TextButton(onClick = demo, modifier = Modifier.heightIn(min = 48.dp).testTag("empty-demo-button")) {
-            Text(stringResource(R.string.welcome_demo))
         }
     }
 }

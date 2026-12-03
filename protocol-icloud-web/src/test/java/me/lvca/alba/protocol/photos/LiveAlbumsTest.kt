@@ -9,6 +9,8 @@ import me.lvca.alba.protocol.account.PersistedCookie
 import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.network.AppleHttpResponse
 import me.lvca.alba.protocol.network.AppleHttpTransport
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.OutputStream
@@ -21,8 +23,7 @@ import java.util.Base64
  * are about 15 KB, so a membership read that asked for everything ran a real library out of memory.
  */
 class LiveAlbumsTest {
-    private val session = AppleSessionSnapshot("test@example.com", "client", "IT", "session", "token", null,
-        "123", mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"), emptyList())
+    private val session = testSession()
 
     @Test fun topLevelAlbumsAreListedOutsideApplesRootFoldersWithEveryMember() = runBlocking {
         val sizes = listOf(27, 91, 465, 1, 0)
@@ -63,7 +64,7 @@ class LiveAlbumsTest {
     private data class Query(val type: String, val desiredKeys: List<String>?)
 
     /** A library answering like CloudKit: 200 records a page with a continuation marker, all fields unless asked for some. */
-    private class Library(sizes: List<Int>, private val smartSize: Int, private val removed: Set<String> = emptySet()) : AppleHttpTransport {
+    private class Library(sizes: List<Int>, private val smartSize: Int, private val removed: Set<String> = emptySet()) : FakeAppleTransport() {
         val queries = mutableListOf<Query>()
         var largestMembershipPage = 0
         private val albums = sizes.mapIndexed { index, size -> "album-$index" to size }.toMap()
@@ -128,7 +129,7 @@ class LiveAlbumsTest {
 
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
             val body = Json.parseToJsonElement(request.body ?: "{}").jsonObject
-            val query = body["query"]?.jsonObject ?: return AppleHttpResponse(200, emptyMap(), """{"records":[]}""")
+            val query = body["query"]?.jsonObject ?: return ok("""{"records":[]}""")
             val type = query["recordType"]!!.jsonPrimitive.content
             val filters = query["filterBy"]?.jsonArray.orEmpty().associate {
                 it.jsonObject["fieldName"]!!.jsonPrimitive.content to it.jsonObject["fieldValue"]!!.jsonObject["value"]!!
@@ -148,13 +149,8 @@ class LiveAlbumsTest {
                 if (more) put("continuationMarker", JsonPrimitive((body["continuationMarker"]?.jsonPrimitive?.int ?: 0) + PAGE).content)
             }.toString()
             if (type in MEMBERSHIP_QUERIES) largestMembershipPage = maxOf(largestMembershipPage, response.length)
-            return AppleHttpResponse(200, emptyMap(), response)
+            return ok(response)
         }
-
-        override suspend fun stream(url: String, output: OutputStream) = Unit
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
 
     private companion object {

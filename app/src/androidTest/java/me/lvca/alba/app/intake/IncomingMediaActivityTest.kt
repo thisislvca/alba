@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.MainActivity
 import me.lvca.alba.app.R
@@ -33,42 +34,32 @@ class IncomingMediaActivityTest {
         try {
             ActivityScenario.launch<MainActivity>(intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/jpeg")).use { scenario ->
                 compose.waitUntil(UI_WAIT) {
-                    compose.onNodeWithText(context.getString(R.string.demo_upload_disclosure)).isDisplayed()
+                    compose.onNodeWithText(context.getString(R.string.incoming_upload_explanation)).isDisplayed()
                 }
-                compose.onNodeWithText(context.getString(R.string.demo_upload_disclosure)).assertIsDisplayed()
+                compose.onNodeWithText(context.getString(R.string.incoming_upload_explanation)).assertIsDisplayed()
                 scenario.recreate()
                 compose.onNodeWithTag("incoming-media").assertIsDisplayed()
-                assertNull((context as AlbaApplication).graph.accountManager.authorizedSession)
             }
         } finally { context.contentResolver.delete(uri, null, null) }
     }
-    @Smoke @Test fun multipleShareIsPreviewedAndImportedIntoDemoOnlyAfterConfirmation() {
+    @Smoke @Test fun multipleShareIsPreviewedAndNothingIsQueuedBeforeConfirmation() {
         val one = image(); val two = image()
         try {
             ActivityScenario.launch<MainActivity>(intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 type = "image/jpeg"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(one, two))
             }).use {
                 compose.waitUntil(UI_WAIT) { compose.onAllNodesWithText(context.getString(R.string.incoming_position, 1, 2)).fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithText(context.getString(R.string.demo_upload_title)).assertIsDisplayed()
+                compose.onNodeWithText(context.getString(R.string.upload_phone_jpegs)).assertIsDisplayed()
                 compose.onNodeWithTag("incoming-image-0").performTouchInput { swipeLeft() }
                 compose.waitUntil(SHORT_WAIT) { compose.onAllNodesWithText(context.getString(R.string.incoming_position, 2, 2)).fetchSemanticsNodes().isNotEmpty() }
-                // Nothing reaches the library until the import is confirmed.
+                // Nothing is queued for upload until it is confirmed.
                 val graph = (context as AlbaApplication).graph
-                fun records() = kotlinx.coroutines.runBlocking { graph.demoCatalog.fetchPage(null, 100).records }
-                val before = records().map { it.id }.toSet()
                 compose.onNodeWithTag("queue-incoming-upload").performClick()
                 compose.waitUntilDisplayed(hasTestTag("confirm-incoming-upload"))
                 compose.onNodeWithText(context.getString(R.string.cancel)).performClick()
-                assertEquals(before, records().map { it.id }.toSet())
-                compose.onNodeWithTag("queue-incoming-upload").performClick()
-                compose.waitUntilDisplayed(hasTestTag("confirm-incoming-upload")).performClick()
-                compose.waitUntil(UI_WAIT) {
-                    compose.onAllNodesWithText(context.getString(R.string.demo_import_complete)).fetchSemanticsNodes().isNotEmpty()
-                }
-                val added = records().filter { it.id !in before }
-                assertEquals(2, added.size)
-                added.forEach { assertEquals(80, it.width); assertEquals(60, it.height) }
-                assertNull(graph.accountManager.authorizedSession)
+                compose.waitForIdle()
+                assertTrue(kotlinx.coroutines.runBlocking { graph.batches.observe().first() }.isEmpty())
+                compose.onNodeWithTag("queue-incoming-upload").assertIsEnabled()
             }
         } finally { context.contentResolver.delete(one, null, null); context.contentResolver.delete(two, null, null) }
     }

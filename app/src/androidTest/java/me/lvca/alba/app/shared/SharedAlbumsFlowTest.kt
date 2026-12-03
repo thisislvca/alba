@@ -28,10 +28,10 @@ import me.lvca.alba.engine.model.SharedAction
 import me.lvca.alba.engine.model.SharedAlbumGeneration
 import me.lvca.alba.engine.model.SharedCommand
 import me.lvca.alba.engine.model.isShared
+import me.lvca.alba.fixture.FixtureMedia
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -132,24 +132,24 @@ class SharedAlbumsFlowTest {
         val owner = "shared:demo-library:private:owner:two"
         val cover = "$owner:photo-18"
         runBlocking {
-            val album = repository.createSharedAlbum("Demo selected bytes", "demo-bytes", SharedAlbumGeneration.LEGACY)
+            val album = repository.createSharedAlbum("Selected bytes", "selected-bytes", SharedAlbumGeneration.LEGACY)
             // Exercise the real repository staging and validation path, including the selected video bytes.
             repository.contributeToSharedAlbum(album.id, listOf("fixture:icloud:0019", "fixture:icloud:0001"), "selected")
             repository.refresh(false)
-            val selected = graph.demoCatalog.sharedAlbums().records.filter { it.id.startsWith(album.id + ":") }
+            val selected = app.fixtureAccount.catalog.sharedAlbums().records.filter { it.id.startsWith(album.id + ":") }
             assertEquals(2, selected.size)
             val video = selected.single { it.kind == MediaKind.VIDEO }
             val photo = selected.single { it.kind == MediaKind.PHOTO }
             assertEquals("Sea breeze.mp4", video.fileName)
             val original = ByteArrayOutputStream().also { repository.exportOriginal(video.id, it) }.toByteArray()
-            assertArrayEquals(app.activity.assets.open("fixture_video.mp4").use { it.readBytes() }, original)
+            assertArrayEquals(FixtureMedia.video().use { it.readBytes() }, original)
             repository.openPlayback(video.id, 8, 32).use { assertArrayEquals(original.copyOfRange(8, 40), it.input.readBytes()) }
 
             // Saving from a legacy shared album makes a real copy in the library.
-            val before = graph.demoCatalog.fetchPage(null, 100).records.map { it.id }.toSet()
+            val before = app.fixtureAccount.catalog.fetchPage(null, 100).records.map { it.id }.toSet()
             repository.changeSharedAlbum(album.id, SharedCommand(SharedAction.SAVE_TO_LIBRARY, photo.id), "save-legacy")
             repository.refresh(false)
-            val saved = graph.demoCatalog.fetchPage(null, 100).records.single { it.id !in before }
+            val saved = app.fixtureAccount.catalog.fetchPage(null, 100).records.single { it.id !in before }
             val sourceBytes = ByteArrayOutputStream().also { repository.exportOriginal(photo.id, it) }.toByteArray()
             assertArrayEquals(sourceBytes, ByteArrayOutputStream().also { repository.exportOriginal(saved.id, it) }.toByteArray())
 
@@ -160,7 +160,5 @@ class SharedAlbumsFlowTest {
         sharedAlbums()
         openSharedAlbum("Family moments")
         compose.onNodeWithTag("album-hero").assertIsDisplayed()
-        assertNull(graph.accountManager.session.value)
-        assertNull(graph.demoCatalog.writeAccountId)
     }
 }

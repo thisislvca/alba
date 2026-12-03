@@ -43,7 +43,7 @@ private const val FREE_UP_ATTEMPT = "freeUpAttempt"
 
 /**
  * Backup status, settings and "Free up space" for the Backup page, and what Alba asks before a manual transfer:
- * notifications once, and mobile data. The demo has none of it.
+ * notifications once, and mobile data.
  */
 internal class BackupController(
     private val scope: CoroutineScope,
@@ -53,7 +53,6 @@ internal class BackupController(
     private val scheduler: TransferScheduler,
     private val messages: UserMessages,
     private val effects: EffectQueue,
-    private val isDemo: () -> Boolean,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val progress = MutableStateFlow<BackupProgress?>(null)
@@ -74,7 +73,6 @@ internal class BackupController(
 
     /** Android's photo or location access changed while Alba ran: backup's status reads it again, and backup resumes. */
     fun backupAccessChanged() {
-        if (isDemo()) return
         scope.launch {
             try { withContext(Dispatchers.IO) { photos.backup.accessChanged() } } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -86,7 +84,6 @@ internal class BackupController(
 
     /** Counts how much of what backup covers is verified. Cheap enough to run when the Backup page shows. */
     fun refreshBackupStatus() {
-        if (isDemo()) return
         scope.launch {
             try {
                 progress.value = withContext(Dispatchers.IO) { photos.backup.backupProgress() }
@@ -121,9 +118,8 @@ internal class BackupController(
         }
     }
 
-    /** Widens backup to what was already on the phone when it was turned on. The demo has no older library. */
+    /** Widens backup to what was already on the phone when it was turned on. */
     fun includeExistingInBackup() {
-        if (isDemo()) return
         scope.launch {
             try {
                 withContext(io) { photos.changeBackup(BackupChange.IncludeExisting) }
@@ -138,7 +134,6 @@ internal class BackupController(
 
     /** iCloud has space again, by the user's word: lift the pause and continue the queue. */
     fun retryAfterStorageFull() {
-        if (isDemo()) return
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -162,7 +157,6 @@ internal class BackupController(
 
     /** Settles an uncertain upload the user opened by its bytes; it stays as it is when that cannot be done now. */
     fun checkUncertain(transferId: TransferId) {
-        if (isDemo()) return
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { photos.backup.checkUncertain(transferId) }
@@ -175,7 +169,6 @@ internal class BackupController(
     }
 
     private fun backupWork(failure: Int, work: suspend () -> Unit) {
-        if (isDemo()) return
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { work() }
@@ -205,7 +198,6 @@ internal class BackupController(
 
     /** Lists what "Free up space" could remove from the phone. */
     fun loadFreeUpSpace() {
-        if (isDemo()) return
         scope.launch {
             freeUp.update { it.copy(loading = true) }
             try {
@@ -237,7 +229,7 @@ internal class BackupController(
      * At most [PHONE_TRASH_LIMIT] go in one run.
      */
     fun freeUpSpace(mediaIds: List<String>) {
-        if (isDemo() || mediaIds.isEmpty() || freeUp.value.checking) return
+        if (mediaIds.isEmpty() || freeUp.value.checking) return
         val ids = mediaIds.distinct().take(PHONE_TRASH_LIMIT)
         savedState[FREE_UP_REMAINING] = ArrayList(ids)
         runActive = true
@@ -264,7 +256,7 @@ internal class BackupController(
     /** The user chose to continue a run left from before a restart. */
     fun continueFreeUp() {
         val remaining = savedState.get<ArrayList<String>>(FREE_UP_REMAINING).orEmpty()
-        if (remaining.isEmpty() || isDemo()) return finishFreeUp()
+        if (remaining.isEmpty()) return finishFreeUp()
         runActive = true
         freeUp.update { it.copy(checking = true, checked = 0, total = remaining.size, leftover = 0) }
         nextFreeUpChunk()
@@ -342,7 +334,6 @@ internal class BackupController(
 
     /** Stops the user's uploads. One already sent is checked in iCloud, never sent again. */
     fun cancelUploads() {
-        if (isDemo()) return
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { scheduler.cancel() }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,8 +41,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -155,12 +161,16 @@ internal data class AlbaMeterSegment(val fraction: Float, val color: Color)
 
 /**
  * A thick rounded bar that fills with [segments] in order over a quiet track, for storage and progress. [description]
- * is what TalkBack reads for it, such as "180 GB of 200 GB used".
+ * is what TalkBack reads for it, such as "180 GB of 200 GB used", followed by how full the bar is.
  */
 @Composable
 internal fun AlbaMeter(segments: List<AlbaMeterSegment>, description: String, modifier: Modifier = Modifier, height: Dp = 10.dp) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    Canvas(modifier.fillMaxWidth().height(height).clip(CircleShape).semantics { contentDescription = description }) {
+    val filled = segments.sumOf { it.fraction.coerceIn(0f, 1f).toDouble() }.toFloat().coerceIn(0f, 1f)
+    Canvas(modifier.fillMaxWidth().height(height).clip(CircleShape).semantics {
+        contentDescription = description
+        progressBarRangeInfo = ProgressBarRangeInfo(filled, 0f..1f)
+    }) {
         drawRect(track)
         var start = 0f
         segments.forEach { segment ->
@@ -190,12 +200,26 @@ internal data class AlbaStep(val icon: ImageVector, val label: String)
 
 /**
  * A short process drawn left to right, each step a tonal circle with its glyph and a few words under it, joined by a
- * line: "On your phone", "In iCloud", "Safe to free up".
+ * line: "On your phone", "In iCloud", "Safe to free up". When large text leaves a step too narrow for its longest word,
+ * which would break the word across lines, the steps go one under another instead, each circle beside its words.
  */
 @Composable
 internal fun AlbaStepStrip(steps: List<AlbaStep>, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val labelWidth = constraints.maxWidth / steps.size.coerceAtLeast(1) - 2 * with(LocalDensity.current) { AlbaSpacing.xs.roundToPx() }
+        val longestWord = remember(steps, style, labelWidth) {
+            steps.flatMap { it.label.split(' ') }.maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0
+        }
+        if (longestWord > labelWidth) StackedSteps(steps) else StepRow(steps)
+    }
+}
+
+@Composable
+private fun StepRow(steps: List<AlbaStep>) {
     val line = MaterialTheme.colorScheme.outlineVariant
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         steps.forEachIndexed { index, step ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
@@ -207,15 +231,32 @@ internal fun AlbaStepStrip(steps: List<AlbaStep>, modifier: Modifier = Modifier)
                         if (index > 0) drawLine(line, Offset(0f, y), Offset(size.width / 2, y), stroke)
                         if (index < steps.lastIndex) drawLine(line, Offset(size.width / 2, y), Offset(size.width, y), stroke)
                     }
-                    Surface(Modifier.size(StepCircle), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                        Box(contentAlignment = Alignment.Center) { Icon(step.icon, null) }
-                    }
+                    StepGlyph(step)
                 }
                 Text(step.label, Modifier.padding(horizontal = AlbaSpacing.xs), style = MaterialTheme.typography.labelMedium,
                     textAlign = TextAlign.Center)
             }
         }
+    }
+}
+
+@Composable
+private fun StackedSteps(steps: List<AlbaStep>) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
+        steps.forEach { step ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
+                StepGlyph(step)
+                Text(step.label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepGlyph(step: AlbaStep) {
+    Surface(Modifier.size(StepCircle), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+        Box(contentAlignment = Alignment.Center) { Icon(step.icon, null) }
     }
 }
 

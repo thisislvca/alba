@@ -34,7 +34,6 @@ import me.lvca.alba.app.account.offlinePhotosStatus
 import me.lvca.alba.app.actions.MediaAction
 import me.lvca.alba.app.actions.MediaActionRunner
 import me.lvca.alba.app.actions.MediaWork
-import me.lvca.alba.app.demo.DemoTransferMode
 import me.lvca.alba.app.gallery.GalleryBrowser
 import me.lvca.alba.app.gallery.LibraryEditsController
 import me.lvca.alba.app.gallery.LibrarySync
@@ -45,7 +44,6 @@ import me.lvca.alba.app.messages.UserMessages
 import me.lvca.alba.app.platform.PhotoEditStore
 import me.lvca.alba.app.sharing.SharedAlbumsController
 import me.lvca.alba.app.transfers.ExportController
-import me.lvca.alba.app.transfers.LiveTransferMode
 import me.lvca.alba.app.transfers.TransferController
 import me.lvca.alba.engine.model.MediaOrigin
 import me.lvca.alba.protocol.account.ICloudAccountState
@@ -99,20 +97,11 @@ class AlbaViewModel(
     internal val transfers: TransferController = TransferController(
         scope = viewModelScope,
         savedState = savedState,
-        accountManager = dependencies.accountManager,
-        photos = dependencies.photos,
-        repository = dependencies.repository,
-        batches = dependencies.batches,
-        scheduler = dependencies.transferScheduler,
-        diagnostics = dependencies.diagnostics,
+        dependencies = dependencies,
         messages = messages,
         runner = runner,
         effects = effectQueue,
         gallery = gallery,
-        live = LiveTransferMode(dependencies.photos, dependencies.batches, dependencies.transferScheduler, messages,
-            dependencies.backupPreferences),
-        demo = DemoTransferMode(viewModelScope, dependencies.accountManager, dependencies.repository,
-            dependencies.demoImporter, messages) { id -> gallery.current.catalogItems.firstOrNull { it.id == id } },
     )
 
     internal val sync: LibrarySync = LibrarySync(

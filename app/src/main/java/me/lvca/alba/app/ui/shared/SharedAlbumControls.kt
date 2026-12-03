@@ -66,7 +66,6 @@ import me.lvca.alba.app.ui.itemCount
 import me.lvca.alba.app.ui.timestampLabel
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 import me.lvca.alba.engine.model.*
-import me.lvca.alba.protocol.fixture.isDemoSharedId
 
 @Composable
 internal fun sharedRole(role: SharedAlbumRole): String = stringResource(when (role) {
@@ -120,8 +119,6 @@ internal fun SharedAlbumControls(
             SharedAlbumHeader(shown, preview, data?.participants?.size, retry, requestPreview, dismiss, enabled = !busy,
                 rename = if (canManage) ({ renaming = true }) else null)
         }, spacing = AlbaSpacing.xl) {
-            if (isDemoSharedId(album.id)) Text(stringResource(R.string.demo_shared_notice), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
             AlbaLoadState(busy || management.loading, management.failed, stringResource(R.string.shared_action_failed),
                 onReload = management::reload, reloadEnabled = !busy)
             data?.let { state ->

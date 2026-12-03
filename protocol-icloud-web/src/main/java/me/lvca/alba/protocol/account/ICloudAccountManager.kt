@@ -15,7 +15,6 @@ class ICloudAccountManager(
     private val authentication: AppleAuthenticationService,
     private val sessionStore: AppleSessionStore,
     private val telemetry: AccountTelemetry = AccountTelemetry.None,
-    private val demoMode: DemoModeStore = MemoryDemoModeStore(),
     private val onLocalSignOut: suspend () -> Unit = {},
 ) {
     private val operations = Mutex()
@@ -42,10 +41,10 @@ class ICloudAccountManager(
         val current = mutableState.value
         if (!force && current != ICloudAccountState.Restoring &&
             (current !is ICloudAccountState.SignedIn || current.status == SessionStatus.VERIFIED)) return@accountOperation
-        // A storage failure must not silently select the demo source or erase account data.
+        // A storage failure must not erase account data.
         val stored = mutableSession.value ?: sessionStore.load()
         if (stored == null) {
-            mutableState.value = if (demoMode.enabled) ICloudAccountState.Demo else ICloudAccountState.SignedOut
+            mutableState.value = ICloudAccountState.SignedOut
             telemetry.record(AccountOperation.RESTORE, AccountOutcome.SUCCESS, elapsedSince(started))
             return@accountOperation
         }
@@ -85,17 +84,9 @@ class ICloudAccountManager(
         }
     }
 
-    suspend fun selectDemo(enabled: Boolean) = accountOperation {
-        check(mutableSession.value == null) { "Sign out before changing demo mode" }
-        authentication.cancel()
-        demoMode.enabled = enabled
-        mutableState.value = if (enabled) ICloudAccountState.Demo else ICloudAccountState.SignedOut
-    }
-
     suspend fun signIn(appleId: String, password: String): AppleSignInResult = accountOperation {
         val started = System.nanoTime()
-        demoMode.enabled = false
-        val previousState = if (mutableState.value == ICloudAccountState.Demo) ICloudAccountState.SignedOut else mutableState.value
+        val previousState = mutableState.value
         mutableState.value = ICloudAccountState.SigningIn(appleId.trim())
         try {
             val result = authentication.signIn(appleId, password, mutableSession.value)
@@ -214,7 +205,6 @@ class ICloudAccountManager(
                 val saved = mutableSession.value
                 sessionStore.clear()
                 mutableSession.value = null
-                demoMode.enabled = false
                 mutableState.value = ICloudAccountState.SignedOut
                 authentication.cancel()
                 saved

@@ -5,12 +5,14 @@ OkHttp, Okio, Guava and JSpecify use Apache-2.0. Its license text is in
 `LICENSES/Apache-2.0.txt`. Build tooling includes Apache-2.0 components;
 JUnit is a test-only dependency under EPL-1.0.
 
-Alba branding is original project artwork. Demo photography and the ocean clip
-are adapted from Pexels, under the Pexels License (not AGPL):
+Alba branding is original project artwork. The fixture library's photography
+and ocean clip, which tests, store screenshots and benchmarks show
+(fixture-library; the app itself does not ship them), are adapted from Pexels,
+under the Pexels License (not AGPL):
 https://www.pexels.com/license/
 
-The demo combines coastal and mountain photography with everyday moments,
-Italian streets, pets, cafés and people. Additional photographs are by Alexandra
+The fixture library combines coastal and mountain photography with everyday
+moments, Italian streets, pets, cafés and people. Additional photographs are by Alexandra
 Pociello Quijada, Zeynep Sena Açar, Olga Helmel, RDNE Stock project, Pavel Danilyuk,
 Paul Scheelen, Merve Nur Türker, Nur, esrannuur, Dua'a Al-Amad, Mohan Nannapaneni
 and Felix Young. The ocean clip is by Ahmed:

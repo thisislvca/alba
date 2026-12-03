@@ -9,9 +9,9 @@ internal const val TARGET = "me.lvca.alba.benchmark"
 
 internal fun MacrobenchmarkScope.waitForGallery() {
     check(device.wait(Until.hasObject(By.res("gallery-grid")), 15_000)) { "Gallery did not appear" }
-    // Any demo photo: which ones fit the first screen depends on the grid level and on the phone's own photos.
+    // Any of the fixture account's photos: which ones fit the first screen depends on the grid level and on the phone's own photos.
     check(device.wait(Until.hasObject(By.res(java.util.regex.Pattern.compile("media-fixture:icloud:.*"))), 15_000)) {
-        "Demo photos did not load"
+        "The fixture library did not load"
     }
 }
 

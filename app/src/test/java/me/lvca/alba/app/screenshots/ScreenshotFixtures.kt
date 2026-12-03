@@ -18,7 +18,6 @@ import me.lvca.alba.engine.model.SharedAlbumInfo
 import me.lvca.alba.engine.model.SharedAlbumRole
 import me.lvca.alba.engine.model.StorageCategory
 import me.lvca.alba.protocol.account.ICloudAccountState
-import me.lvca.alba.protocol.account.SessionStatus
 import java.time.Instant
 
 /**
@@ -89,6 +88,4 @@ internal object ScreenshotFixtures {
     )
 
     val signedOut = SessionState(accountState = ICloudAccountState.SignedOut, isRefreshing = false)
-
-    val offline = signedIn.copy(accountState = ICloudAccountState.SignedIn("alex@example.com", SessionStatus.OFFLINE))
 }

@@ -3,33 +3,13 @@ package me.lvca.alba.protocol.account
 import kotlinx.coroutines.*
 import me.lvca.alba.protocol.auth.AppleAuthenticationService
 import me.lvca.alba.protocol.network.*
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
-import java.io.OutputStream
 
 class ICloudAccountManagerTest {
-    @Test fun demoRequiresExplicitSelectionAndSignOutClearsIt() = runBlocking {
-        val store = MemoryStore().apply { clear() }
-        val demo = MemoryDemoModeStore()
-        fun manager() = ICloudAccountManager(AppleAuthenticationService(ValidationTransport(200)), store, demoMode = demo)
-        val first = manager()
-        first.restore()
-        assertEquals(ICloudAccountState.SignedOut, first.state.value)
-        first.selectDemo(true)
-        val restarted = manager()
-        restarted.restore()
-        assertEquals(ICloudAccountState.Demo, restarted.state.value)
-        restarted.selectDemo(false)
-        assertEquals(ICloudAccountState.SignedOut, restarted.state.value)
-        restarted.selectDemo(true)
-        restarted.signOut()
-        val afterSignOut = manager()
-        afterSignOut.restore()
-        assertEquals(ICloudAccountState.SignedOut, afterSignOut.state.value)
-        assertFalse(demo.enabled)
-    }
-
     @Test fun localCleanupCanDrainRequestsWithoutResurrectingTheSession() = runBlocking {
         val store = MemoryStore()
         lateinit var manager: ICloudAccountManager
@@ -248,7 +228,7 @@ class ICloudAccountManagerTest {
         assertEquals(SNAPSHOT, manager.authorizedSession)
     }
 
-    @Test fun `unreadable session storage does not clear saved account or select demo`() = runBlocking {
+    @Test fun `unreadable session storage does not clear saved account`() = runBlocking {
         var cleared = false
         val store = object : AppleSessionStore {
             override suspend fun load(): AppleSessionSnapshot? = throw IOException("Storage unavailable")
@@ -306,19 +286,14 @@ class ICloudAccountManagerTest {
         var code: Int,
         private val photosAvailable: Boolean = true,
         private val trusted: Boolean = true,
-    ) : AppleHttpTransport {
+    ) : FakeAppleTransport() {
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
             if (code == 0) throw IOException("Offline")
             val services = if (photosAvailable) """{"ckdatabasews":{"url":"https://p01-ckdatabasews.icloud.com"}}""" else "{}"
             return AppleHttpResponse(code, emptyMap(), """{"dsInfo":{"dsid":"123","hsaVersion":2},"hsaTrustedBrowser":$trusted,"webservices":$services}""")
         }
-        override suspend fun stream(url: String, output: OutputStream) = error("Unused")
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
     companion object {
-        val SNAPSHOT = AppleSessionSnapshot("me@example.com", "client", "IT", "session", "token", null, "123",
-            mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"), emptyList())
+        val SNAPSHOT = testSession(accountName = "me@example.com")
     }
 }

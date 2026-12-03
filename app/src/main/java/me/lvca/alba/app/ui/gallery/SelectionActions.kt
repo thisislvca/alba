@@ -83,9 +83,8 @@ internal fun SelectionActions(gallery: GalleryState, session: SessionState, medi
         val save = SelectionTool(AlbaIcons.SaveAlt, stringResource(R.string.selection_save_short),
             stringResource(R.string.save_to_phone_gallery), tag = "save-selection-to-phone") { actions.runBatch(BatchAction.SAVE_TO_PHONE) }
         val upload = SelectionTool(AlbaIcons.CloudUpload, stringResource(R.string.selection_upload_short),
-            stringResource(if (session.accountState == ICloudAccountState.Demo) R.string.demo_upload_title else R.string.upload_phone_jpegs),
-            enabled = session.accountState == ICloudAccountState.Demo ||
-                (session.accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED) { actions.runBatch(BatchAction.UPLOAD) }
+            stringResource(R.string.upload_phone_jpegs),
+            enabled = (session.accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED) { actions.runBatch(BatchAction.UPLOAD) }
         val moreTool = SelectionTool(AlbaIcons.MoreVert, stringResource(R.string.more), stringResource(R.string.more),
             tag = "selection-more") { more = true }
         val uploadable = hasPhone && !query.trashOnly &&
@@ -270,6 +269,5 @@ private val LabelledToolHeight = 56.dp
 private const val MAX_SELECTION_ACTION_ITEMS = 50
 
 /** Library edits need a usable account, and wait for running media actions and account changes. */
-internal fun SessionState.canEditLibrary(mediaBusy: Boolean) = (accountState == ICloudAccountState.Demo ||
-    (accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED) &&
-    !mediaBusy && !accountBusy
+internal fun SessionState.canEditLibrary(mediaBusy: Boolean) =
+    (accountState as? ICloudAccountState.SignedIn)?.status == SessionStatus.VERIFIED && !mediaBusy && !accountBusy

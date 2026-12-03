@@ -1,9 +1,5 @@
 package me.lvca.alba.engine.companion
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
@@ -11,55 +7,31 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import me.lvca.alba.engine.cache.UploadStagingStore
-import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.database.TransferState
 import me.lvca.alba.engine.model.AutomaticBackupPolicy
 import me.lvca.alba.engine.model.BackupNetwork
-import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.StoredMessage
 import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.WakeReason
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
 
 /**
  * Large automatic items upload only in a long run on an unmetered network, and clear permanent errors stop retries with
  * their reason: a file iCloud refuses, and a file no longer on the phone.
  */
-@RunWith(AndroidJUnit4::class)
-class SmartRetryTest {
-    private lateinit var context: Context
-    private lateinit var database: AlbaDatabase
-    private lateinit var staging: UploadStagingStore
-    private val phone by lazy { TestPhone(context) }
-    private val icloud = TestICloud()
-    private var clock = NOW
+class SmartRetryTest : BackupHarness() {
     private var network = BackupNetwork.UNMETERED
 
-    /** Photos may use mobile data, so only the size of the large item holds it back there. */
-    private val policy = object : AutomaticBackupPolicy {
-        override fun isUnmetered() = network == BackupNetwork.UNMETERED
-        override fun network() = network
-        override fun settings() = BackupSettings(photosOnMobileData = true, videosOnMobileData = true)
-    }
-
-    @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        database = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).allowMainThreadQueries().build()
-        staging = UploadStagingStore(context).also { it.sweepOrphans(emptySet(), minimumAgeMillis = 0) }
-    }
-
-    @After
-    fun tearDown() {
-        database.close()
-        staging.sweepOrphans(emptySet(), minimumAgeMillis = 0)
+    init {
+        // Photos may use mobile data, so only the size of the large item holds it back there.
+        policy = object : AutomaticBackupPolicy {
+            override fun isUnmetered() = network == BackupNetwork.UNMETERED
+            override fun network() = network
+            override fun settings() = BackupSettings(photosOnMobileData = true, videosOnMobileData = true)
+        }
     }
 
     @Test
@@ -148,30 +120,9 @@ class SmartRetryTest {
         assertEquals(0, icloud.registrations)
     }
 
-    private suspend fun state() = database.transferDao().observeTransfers().first().single().state
-
-    private suspend fun enrolled(): DefaultPhotoCompanion {
-        val photos = companion()
-        val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_MEDIA)
-        photos.acceptBackupDisclosure(draft.id)
-        photos.finishBackupEnrollment(draft.id, includeExisting = false)
-        return photos
-    }
-
-    private fun companion() = DefaultPhotoCompanion(
-        database = database,
-        originals = phone,
-        staging = staging,
-        protocol = icloud,
-        scheduler = NoWakeups,
-        now = { clock },
-        automaticBackupPolicy = policy,
-        elapsedRealtime = { clock },
-        largeItemBytes = LARGE.toLong(),
-    )
+    override fun companion() = companion(largeItemBytes = LARGE.toLong())
 
     private companion object {
-        const val NOW = 1_000_000L
         const val TIMEOUT_MILLIS = 10_000L
 
         /** A stand-in for 100 MB, so the test needs no large files. */

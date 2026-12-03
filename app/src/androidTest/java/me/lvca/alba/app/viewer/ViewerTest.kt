@@ -32,7 +32,7 @@ class ViewerTest {
     }
 
     @Smoke @Test
-    fun demoVideoPlaysResumesAfterTheAppReturnsAndReleasesItsPlayerOnSwipeAndBack() {
+    fun fixtureVideoPlaysResumesAfterTheAppReturnsAndReleasesItsPlayerOnSwipeAndBack() {
         compose.openGalleryMedia("fixture:icloud:0019")
         compose.waitForVideoPlaying()
         compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)

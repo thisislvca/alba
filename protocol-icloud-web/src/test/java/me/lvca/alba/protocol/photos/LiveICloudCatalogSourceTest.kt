@@ -14,6 +14,8 @@ import me.lvca.alba.protocol.auth.AppleProtocolException
 import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.network.AppleHttpResponse
 import me.lvca.alba.protocol.network.AppleHttpTransport
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,13 +29,9 @@ class LiveICloudCatalogSourceTest {
     @Test
     fun `authentication rejection expires the exact catalog session`() = runBlocking {
         var rejected: AppleSessionSnapshot? = null
-        val transport = object : AppleHttpTransport {
+        val transport = object : FakeAppleTransport() {
             override suspend fun execute(request: AppleHttpRequest) =
                 AppleHttpResponse(401, emptyMap(), "{}")
-            override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-            override fun snapshotCookies() = SESSION.cookies
-            override fun restore(snapshot: AppleSessionSnapshot) = Unit
-            override fun clear() = Unit
         }
         val source = LiveICloudCatalogSource(
             transport = transport,
@@ -107,12 +105,8 @@ class LiveICloudCatalogSourceTest {
             AppleHttpResponse(429, emptyMap(), "") to null,
         )
         for ((response, wait) in cases) {
-            val transport = object : AppleHttpTransport {
+            val transport = object : FakeAppleTransport() {
                 override suspend fun execute(request: AppleHttpRequest) = response
-                override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-                override fun snapshotCookies() = SESSION.cookies
-                override fun restore(snapshot: AppleSessionSnapshot) = Unit
-                override fun clear() = Unit
             }
             val error = runCatching { LiveICloudCatalogSource(transport, { SESSION }).captureSyncToken() }.exceptionOrNull()
             assertTrue("HTTP ${response.code}: $error", error is me.lvca.alba.engine.source.ThrottledFailure)
@@ -154,31 +148,23 @@ class LiveICloudCatalogSourceTest {
     }
 
     /** Answers changes/zone with [changes], and records/lookup with the named records from [library]. */
-    private class ChangesAndLookupTransport(private val changes: String, private val library: JsonArray) : AppleHttpTransport {
+    private class ChangesAndLookupTransport(private val changes: String, private val library: JsonArray) : FakeAppleTransport() {
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
-            if (request.url.contains("/changes/zone")) return AppleHttpResponse(200, emptyMap(), changes)
+            if (request.url.contains("/changes/zone")) return ok(changes)
             assertTrue(request.url, request.url.contains("/records/lookup"))
             val names = Json.parseToJsonElement(requireNotNull(request.body)).jsonObject["records"]!!.jsonArray
                 .map { it.jsonObject["recordName"]!!.jsonPrimitive.content }
             val found = library.filter { it.jsonObject["recordName"]!!.jsonPrimitive.content in names }
-            return AppleHttpResponse(200, emptyMap(), JsonObject(mapOf("records" to JsonArray(found))).toString())
+            return ok(JsonObject(mapOf("records" to JsonArray(found))).toString())
         }
-        override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-        override fun snapshotCookies() = SESSION.cookies
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
 
-    private class ChangesTransport(private val code: Int, private val body: String) : AppleHttpTransport {
+    private class ChangesTransport(private val code: Int, private val body: String) : FakeAppleTransport() {
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
             assertTrue(request.url.contains("/changes/zone"))
             assertEquals("text/plain;charset=UTF-8", request.headers["Content-Type"])
             return AppleHttpResponse(code, emptyMap(), body)
         }
-        override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-        override fun snapshotCookies() = SESSION.cookies
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
 
     @Test fun scrollingUsesTheSmallThumbnailAndOpeningUsesTheFullJpeg() = runBlocking {
@@ -475,18 +461,18 @@ class LiveICloudCatalogSourceTest {
         private val indexingRecords: String = """{"records":[{"fields":{"state":{"value":"FINISHED"}}}]}""",
         private val probeRecords: String = """{"records":[]}""",
         private val probeCode: Int = 200,
-    ) : AppleHttpTransport {
+    ) : FakeAppleTransport() {
         val photoQueries = mutableListOf<String>()
         val probes = mutableListOf<String>()
         val streamedUrls = mutableListOf<String>()
         private var page = 0
 
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse = when {
-                request.url.contains("requestWebAccessState") -> response(
+                request.url.contains("requestWebAccessState") -> ok(
                     "{\"isICDRSDisabled\":$webAccessDisabled}",
                 )
 
-                request.body.orEmpty().contains("CheckIndexingState") -> response(indexingRecords)
+                request.body.orEmpty().contains("CheckIndexingState") -> ok(indexingRecords)
 
                 request.body.orEmpty().contains("\"desiredKeys\":[\"recordName\"]") -> {
                     probes += request.body.orEmpty()
@@ -495,10 +481,10 @@ class LiveICloudCatalogSourceTest {
 
                 request.url.contains("/records/query") -> {
                     photoQueries += request.body.orEmpty()
-                    response(if (page++ == 0) firstPage else EMPTY_PAGE)
+                    ok(if (page++ == 0) firstPage else EMPTY_PAGE)
                 }
 
-                request.url.contains("/records/lookup") -> response("""{"records":[{"recordName":"asset-1","serverErrorCode":"NOT_FOUND"}]}""")
+                request.url.contains("/records/lookup") -> ok("""{"records":[{"recordName":"asset-1","serverErrorCode":"NOT_FOUND"}]}""")
                 else -> error("Unexpected request: ${request.method} ${request.url}")
             }
 
@@ -514,14 +500,6 @@ class LiveICloudCatalogSourceTest {
                 }.toByteArray(),
             )
         }
-
-        override fun snapshotCookies(): List<PersistedCookie> = SESSION.cookies
-
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-
-        override fun clear() = Unit
-
-        private fun response(body: String) = AppleHttpResponse(200, emptyMap(), body)
     }
 
     private companion object {
@@ -529,17 +507,7 @@ class LiveICloudCatalogSourceTest {
         const val ORIGINAL_URL = "https://p01-content.icloud.com/download/original"
         const val THUMB_URL = "https://p01-content.icloud.com/download/thumb"
         const val FULL_URL = "https://p01-content.icloud.com/download/full"
-        val SESSION = AppleSessionSnapshot(
-            accountName = "person@example.com",
-            clientId = "client-id",
-            accountCountryCode = "IT",
-            sessionId = "session-id",
-            sessionToken = "session-token",
-            trustToken = "trust-token",
-            dsid = "123456789",
-            webservices = mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"),
-            cookies = emptyList(),
-        )
+        val SESSION = testSession(dsid = "123456789")
         val PHOTO_PAGE =
             """
             {

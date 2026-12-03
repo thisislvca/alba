@@ -23,11 +23,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
@@ -126,8 +129,20 @@ internal fun MonogramAvatar(
     AlbaAvatar(size, Color.Transparent, Color.White, modifier, shadowElevation, border) {
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(gradient.top, gradient.bottom))))
         if (initials == null) Icon(AlbaIcons.PersonFilled, null, Modifier.size(size * SILHOUETTE_SCALE).testTag("avatar-silhouette"))
-        else Text(initials, style = textStyle.copy(fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false)
+        else Text(initials, Modifier.testTag("avatar-monogram"), style = monogramStyle(textStyle, size), maxLines = 1, softWrap = false)
     }
+}
+
+/**
+ * The initials are part of the picture, so they follow the text size only while the circle still holds them: at
+ * Android's largest sizes two initials would otherwise overflow a small avatar and be cut off by its edge.
+ */
+@Composable
+private fun monogramStyle(textStyle: TextStyle, size: Dp): TextStyle {
+    val largest = with(LocalDensity.current) { (size * MONOGRAM_TEXT_SCALE).toSp() }
+    val style = textStyle.copy(fontWeight = FontWeight.Medium)
+    return if (style.fontSize.isSpecified && style.fontSize.value > largest.value) style.copy(fontSize = largest, lineHeight = TextUnit.Unspecified)
+    else style
 }
 
 /** Who "You" is wherever the app shows the account's avatar: its photo when Apple has one, and its name. */
@@ -185,6 +200,9 @@ private fun decodeAvatar(photo: ByteArray): ImageBitmap? {
 }
 
 private const val SILHOUETTE_SCALE = .62f
+
+/** The largest initials a monogram draws, against its size: a little above titleSmall in the 32 dp header avatar. */
+private const val MONOGRAM_TEXT_SCALE = .45f
 private const val DECODED_AVATARS = 4
 private const val MAX_SOURCE_SIDE = 16384
 private const val MAX_DECODED_SIDE = 256

@@ -9,6 +9,9 @@ import kotlinx.serialization.json.*
 import me.lvca.alba.engine.model.*
 import me.lvca.alba.protocol.account.*
 import me.lvca.alba.protocol.network.*
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.TEST_CKDATABASE
+import me.lvca.alba.protocol.testing.testSession
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,8 +19,8 @@ import java.io.*
 import java.util.UUID
 
 class SharedAlbumsCatalogTest {
-    private fun session(dsid: String = "123") = AppleSessionSnapshot("test@example.com", "client", "IT", "session", "token", null,
-        dsid, mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com", "sharedstreams" to "https://p01-sharedstreams.icloud.com"), emptyList())
+    private fun session(dsid: String = "123") =
+        testSession(dsid, mapOf("ckdatabasews" to TEST_CKDATABASE, "sharedstreams" to "https://p01-sharedstreams.icloud.com"))
     private fun source(
         t: Transport,
         journal: Journal = Journal(),
@@ -527,7 +530,7 @@ class SharedAlbumsCatalogTest {
         override suspend fun load(binding: AccountBinding, attempt: String) = values[binding to attempt]
         override suspend fun save(binding: AccountBinding, attempt: String, checkpoint: UploadCheckpoint) { values[binding to attempt] = checkpoint }
     }
-    private class Transport : AppleHttpTransport {
+    private class Transport : FakeAppleTransport() {
         val requests = mutableListOf<AppleHttpRequest>()
         var customRole = "contributor"; var loseCommentResponse = false; var loseLegacyCommentResponse = false; var loseCopyStatus = false; var commentWrites = 0
         val comments = mutableMapOf<String, JsonObject>()
@@ -661,7 +664,7 @@ class SharedAlbumsCatalogTest {
                         }
                         if(loseShareResponse) { loseShareResponse = false; throw IOException("lost response") }
                     } else if(rejectCaption && record["fields"]?.jsonObject?.containsKey("caption") == true) {
-                        return AppleHttpResponse(200, emptyMap(), buildJsonObject { putJsonArray("records") { add(buildJsonObject {
+                        return ok(buildJsonObject { putJsonArray("records") { add(buildJsonObject {
                             put("recordName", record.getValue("recordName")); put("serverErrorCode", captionError) }) } }.toString())
                     } else { postCreates++; createdPost = record; if(losePostResponse) { losePostResponse = false; throw IOException("lost post") } }
                     buildJsonObject { put("records", JsonArray(listOf(record))) }
@@ -702,11 +705,11 @@ class SharedAlbumsCatalogTest {
                 }
                 else -> error("Unexpected route: $path")
             }
-            return AppleHttpResponse(200, emptyMap(), result.toString())
+            return ok(result.toString())
         }
         override suspend fun executeRawUpload(url: String, headers: Map<String, String>, contentLength: Long, openBodyOnce: () -> InputStream): AppleHttpResponse {
             rawUploads++; openBodyOnce().use { assertEquals(4, it.readBytes().size) }
-            return AppleHttpResponse(200, emptyMap(), """{"singleFile":{"size":4,"fileChecksum":"a","referenceChecksum":"b","wrappingKey":"c","receipt":"d"}}""")
+            return ok("""{"singleFile":{"size":4,"fileChecksum":"a","referenceChecksum":"b","wrappingKey":"c","receipt":"d"}}""")
         }
         override suspend fun stream(url: String, output: OutputStream) {
             streams++; if(expire && streams == 1) throw AppleMediaHttpException(403)
@@ -714,9 +717,6 @@ class SharedAlbumsCatalogTest {
             if (signed != null && signed < expireBefore) throw AppleMediaHttpException(403)
             output.write("image".toByteArray())
         }
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
     }
 }
 

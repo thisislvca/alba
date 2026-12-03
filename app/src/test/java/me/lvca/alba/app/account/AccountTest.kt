@@ -10,7 +10,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
 import me.lvca.alba.app.R
 import me.lvca.alba.app.testing.AlbaAppRule
 import me.lvca.alba.app.testing.pressBack
@@ -24,7 +26,10 @@ class AccountTest {
     @get:Rule val app = AlbaAppRule()
     private val compose get() = app.compose
 
+    /** Sign-in from the profile, as for an account whose session Apple no longer accepts. */
     private fun openSignIn() {
+        app.application.fixtureAccount.transport.sessionAccepted = false
+        runBlocking { app.application.graph.accountManager.restore(force = true) }
         compose.onNodeWithTag("account-button").performClick()
         compose.onNodeWithTag("profile-sign-in").performClick()
     }
@@ -44,12 +49,11 @@ class AccountTest {
         compose.onNodeWithTag("sign-in-submit").assertIsDisplayed()
     }
 
-    /** Sign-in opened from the demo's profile has no back button and no demo link; the system's back returns. */
+    /** Sign-in opened from the profile has no back button; the system's back returns. */
     @Test fun signInFromTheProfileLeavesByTheBackGesture() {
         openSignIn()
         compose.onNodeWithTag("sign-in-page").assertIsDisplayed()
         compose.onNodeWithContentDescription(app.string(R.string.back_action)).assertDoesNotExist()
-        compose.onNodeWithTag("sign-in-demo").assertDoesNotExist()
         compose.pressBack()
         compose.onNodeWithTag("sign-in-page").assertDoesNotExist()
         compose.onNodeWithTag("profile-sign-in").assertIsDisplayed()
@@ -61,7 +65,7 @@ class AccountTest {
      */
     @Test fun accountDraftAndPasswordSurviveRotation() {
         openSignIn()
-        compose.onNodeWithText(app.string(R.string.apple_account)).performTextInput("local-restoration@example.invalid")
+        compose.onNodeWithText(app.string(R.string.apple_account)).performTextReplacement("local-restoration@example.invalid")
         compose.onNodeWithText(app.string(R.string.password)).performTextInput("never-persist-this")
         // The field masks the password in its semantics, so its text cannot be searched for; its length and the
         // sign-in button, which needs both fields, show whether it survived.
@@ -73,15 +77,5 @@ class AccountTest {
         compose.onNodeWithText("local-restoration@example.invalid").assertIsDisplayed()
         assertEquals("never-persist-this".length, passwordLength())
         compose.onNodeWithTag("sign-in-submit").assertIsEnabled()
-    }
-
-    @Test fun demoProfileShowsTheDemoBadgeAndStorageAcrossRecreation() {
-        compose.onNodeWithTag("account-button").performClick()
-        compose.onNodeWithText(app.string(R.string.demo_badge)).assertIsDisplayed()
-        compose.onNodeWithText(app.string(R.string.icloud_storage)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(app.string(R.string.check_connection_and_storage)).performScrollTo().assertIsDisplayed()
-        app.recreate()
-        compose.onNodeWithText(app.string(R.string.icloud_storage)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(app.string(R.string.no_apple_account_connected)).performScrollTo().assertIsDisplayed()
     }
 }

@@ -1,13 +1,9 @@
 package me.lvca.alba.app.screenshots
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -15,8 +11,6 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.SessionState
-import me.lvca.alba.app.account.SignInProblem
-import me.lvca.alba.app.actions.MediaWork
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.gallery.LibraryPreparing
 import me.lvca.alba.app.testing.openViewerDetails
@@ -37,6 +31,10 @@ import java.util.TimeZone
  * Screenshot goldens of the app's main states, rendered from fixed state through `AlbaApp` (no repository, clock or
  * network). Each subclass is one variant: a window size, a theme or a font scale. The goldens live in
  * `src/test/screenshots/<variant>/`; CI verifies them on Linux and re-records them on request (README "Testing").
+ *
+ * Every golden costs a re-record whenever its screen changes, so keep one per distinct screen or surface: a state that
+ * differs only in data or a row's text is a Robolectric assertion, not a golden. The other variants capture a state
+ * only where their layout differs from [StandardScreenshots]; dark theme keeps one surface of each kind.
  *
  * Without a Roborazzi mode (`-Proborazzi.test.verify=true`, `...record=true`) the captures are skipped, so an ordinary
  * `testDebugUnitTest` run only checks that each state renders.
@@ -60,9 +58,8 @@ abstract class AppScreenshots(
 
     private fun state(name: String) = assumeTrue("$variant does not capture $name", states == null || name in states)
 
-    private fun show(gallery: GalleryState = ScreenshotFixtures.gallery(), session: SessionState = ScreenshotFixtures.signedIn,
-        transfers: TransferState = TransferState(), mediaWork: MediaWork = MediaWork()) =
-        compose.setAlbaContent(gallery, session, transfers, darkTheme = darkTheme, mediaWork = mediaWork)
+    private fun show(gallery: GalleryState = ScreenshotFixtures.gallery(), session: SessionState = ScreenshotFixtures.signedIn) =
+        compose.setAlbaContent(gallery, session, TransferState(), darkTheme = darkTheme)
 
     private fun capture(name: String) {
         compose.waitForIdle()
@@ -80,29 +77,6 @@ abstract class AppScreenshots(
         val gallery = ScreenshotFixtures.gallery()
         show(gallery.copy(selection = gallery.items.take(3).map { it.id }.toSet()))
         capture("gallery-selection")
-    }
-
-    @Test fun gallerySelectionSharing() {
-        state("gallery-selection-sharing")
-        // Copies of the selection are being prepared for the share sheet.
-        val gallery = ScreenshotFixtures.gallery()
-        show(gallery.copy(selection = gallery.items.take(3).map { it.id }.toSet()), mediaWork = MediaWork(busy = true, sharing = true))
-        capture("gallery-selection-sharing")
-    }
-
-    @Test fun gallerySelectionMore() {
-        state("gallery-selection-more")
-        val gallery = ScreenshotFixtures.gallery()
-        show(gallery.copy(selection = gallery.items.take(3).map { it.id }.toSet()))
-        compose.onNodeWithTag("selection-more").performClick()
-        compose.onNodeWithTag("selection-more-menu").assertExists()
-        capture("gallery-selection-more")
-    }
-
-    @Test fun galleryOffline() {
-        state("gallery-offline")
-        show(session = ScreenshotFixtures.offline)
-        capture("gallery-offline")
     }
 
     @Test fun galleryPreparing() {
@@ -141,23 +115,6 @@ abstract class AppScreenshots(
         capture("viewer")
     }
 
-    @Test fun viewerPreparingOriginal() {
-        state("viewer-preparing-original")
-        // The original is being fetched to open in another app.
-        val gallery = ScreenshotFixtures.gallery()
-        show(gallery.copy(selectedMedia = gallery.items[0]), mediaWork = MediaWork(busy = true, preparingOriginal = true))
-        capture("viewer-preparing-original")
-    }
-
-    @Test fun viewerMore() {
-        state("viewer-more")
-        val gallery = ScreenshotFixtures.gallery()
-        show(gallery.copy(selectedMedia = gallery.items[0]))
-        compose.onNodeWithTag("viewer-more").performClick()
-        compose.onNodeWithTag("viewer-more-menu").assertExists()
-        capture("viewer-more")
-    }
-
     @Test fun viewerDetails() {
         state("viewer-details")
         val gallery = ScreenshotFixtures.gallery()
@@ -171,13 +128,6 @@ abstract class AppScreenshots(
         show()
         compose.onNodeWithContentDescription(context.getString(R.string.filter_and_sort)).performClick()
         capture("filter-sheet")
-    }
-
-    @Test fun activitySheet() {
-        state("activity-sheet")
-        show()
-        compose.onNodeWithTag("activity-button").performClick()
-        capture("activity-sheet")
     }
 
     @Test fun profile() {
@@ -195,47 +145,10 @@ abstract class AppScreenshots(
         capture("sign-in")
     }
 
-    @Test fun signInWrongPassword() {
-        state("sign-in-wrong-password")
-        show(GalleryState(), ScreenshotFixtures.signedOut.copy(isAccountOpen = true, signInProblem = SignInProblem.WRONG_PASSWORD))
-        capture("sign-in-wrong-password")
-    }
-
-    @Test fun signInSigningIn() {
-        state("sign-in-signing-in")
-        show(GalleryState(), ScreenshotFixtures.signedOut.copy(isAccountOpen = true,
-            accountState = ICloudAccountState.SigningIn("alex@example.com"), accountBusy = true))
-        capture("sign-in-signing-in")
-    }
-
     @Test fun signInCode() {
         state("sign-in-code")
         show(GalleryState(), ScreenshotFixtures.signedOut.copy(isAccountOpen = true, accountState = CodeChallenge))
         capture("sign-in-code")
-    }
-
-    @Test fun signInWrongCode() {
-        state("sign-in-wrong-code")
-        show(GalleryState(), ScreenshotFixtures.signedOut.copy(isAccountOpen = true, accountState = CodeChallenge,
-            signInProblem = SignInProblem.WRONG_CODE))
-        compose.onNodeWithTag("verification-code").performTextInput("123455")
-        capture("sign-in-wrong-code")
-    }
-
-    @Test fun signInVerifying() {
-        state("sign-in-verifying")
-        var session by mutableStateOf(ScreenshotFixtures.signedOut.copy(isAccountOpen = true, accountState = CodeChallenge))
-        compose.setAlbaContent(GalleryState(), { session }, TransferState(), darkTheme = darkTheme)
-        compose.onNodeWithTag("verification-code").performTextInput("123456")
-        session = session.copy(accountBusy = true)
-        capture("sign-in-verifying")
-    }
-
-    @Test fun signInCompatibility() {
-        state("sign-in-compatibility")
-        show(GalleryState(), ScreenshotFixtures.signedOut.copy(isAccountOpen = true))
-        compose.onNodeWithTag("sign-in-compatibility").performClick()
-        capture("sign-in-compatibility")
     }
 }
 
@@ -243,26 +156,28 @@ abstract class AppScreenshots(
 @Config(qualifiers = STANDARD)
 class StandardScreenshots : AppScreenshots("standard")
 
-/** A small phone (360 × 640 dp). */
+/** A small phone (360 × 640 dp), where the grid, the floating navigation and the selection toolbar fit themselves to the width. */
 @Config(qualifiers = "w360dp-h640dp-port-hdpi")
-class CompactScreenshots : AppScreenshots("compact",
-    states = setOf("gallery", "gallery-selection", "empty-signed-out", "viewer", "viewer-details", "filter-sheet", "profile", "sign-in",
-        "sign-in-code"))
+class CompactScreenshots : AppScreenshots("compact", states = setOf("gallery", "gallery-selection"))
 
-/** A tablet or unfolded window in landscape, where navigation moves to a rail. */
+/**
+ * A tablet or unfolded window in landscape: navigation moves to a rail, Collections shows list and detail side by side,
+ * a photo's Info opens as a side pane and sign-in splits into two panes.
+ */
 @Config(qualifiers = "w900dp-h600dp-land-hdpi")
-class WideScreenshots : AppScreenshots("wide",
-    states = setOf("gallery", "collections", "viewer", "viewer-details", "profile", "sign-in", "sign-in-code"))
+class WideScreenshots : AppScreenshots("wide", states = setOf("gallery", "collections", "viewer-details", "sign-in"))
 
+/** Dark theme on one of each kind of surface: the grid, the viewer's chrome, a sheet, a settings page and a form. */
 @Config(qualifiers = STANDARD)
 class DarkScreenshots : AppScreenshots("dark", darkTheme = true,
-    states = setOf("gallery", "gallery-selection", "gallery-selection-more", "gallery-selection-sharing", "viewer", "viewer-more",
-        "filter-sheet", "profile", "sign-in", "sign-in-wrong-password", "sign-in-signing-in", "sign-in-code", "sign-in-verifying"))
+    states = setOf("gallery", "viewer", "filter-sheet", "profile", "sign-in"))
 
-/** The largest common accessibility text size short of the system maximum. */
+/**
+ * The largest common accessibility text size short of the system maximum, on the gallery, whose header and floating
+ * navigation size themselves to their labels. Settings rows at the maximum are in [LargeTextScreenshots].
+ */
 @Config(qualifiers = STANDARD)
-class LargeFontScreenshots : AppScreenshots("font-1.3", fontScale = 1.3f,
-    states = setOf("gallery", "empty-signed-out", "filter-sheet", "profile", "sign-in", "sign-in-code"))
+class LargeFontScreenshots : AppScreenshots("font-1.3", fontScale = 1.3f, states = setOf("gallery"))
 
 /**
  * Any changed pixel fails verification. Roborazzi's default tolerates 1% of the image, enough to miss a recoloured icon;

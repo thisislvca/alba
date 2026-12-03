@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.HingePolicy
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
@@ -37,7 +38,8 @@ import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 /**
  * Collections on an expanded window: Material's list-detail layout, with the hub, a page or a folder in the list pane
  * on the left and the opened album, smart collection or shared album in the detail pane on the right. The detail pane
- * handles its own back (see GalleryHome), which closes the collection and leaves the list where it was.
+ * handles its own back (see GalleryHome), which closes the collection and leaves the list where it was. On a foldable
+ * in book posture, the panes sit either side of a hinge that separates the screen rather than across it.
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -47,7 +49,7 @@ internal fun CollectionsListDetail(
     modifier: Modifier = Modifier,
     detail: @Composable () -> Unit,
 ) {
-    val directive = calculatePaneScaffoldDirective(albaWindowInfo())
+    val directive = calculatePaneScaffoldDirective(albaWindowInfo(), HingePolicy.AvoidSeparating)
     val value = calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
         ThreePaneScaffoldDestinationItem<Nothing>(if (detailOpen) ListDetailPaneScaffoldRole.Detail else ListDetailPaneScaffoldRole.List))
     val reduceMotion = reduceGalleryMotion()

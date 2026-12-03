@@ -5,7 +5,8 @@ and order are editable in `assets/store/screenshots.json`. Each card's `capture`
 identifies the raw frame; its `filename` numbers the export in listing order.
 The layouts take their
 cue from the Chrome/Wikipedia listings: large headings, soft backgrounds and
-rounded app views. Captures use the production UI with synthetic demo data.
+rounded app views. Captures use the production UI signed in to the fixture account, whose library
+(`fixture-library`) never reaches Apple.
 The backup capture renders the real account settings and storage allowance with a synthetic signed-in
 account and inert callbacks; no credentials, Apple requests or backup jobs run.
 The outer cards are 9:16; the real app captures are 1080 × 2400 (9:20).
@@ -28,12 +29,12 @@ Copy covers iCloud access on Android, photo viewing, Shared Albums with other
 people, a planned backup experience and video playback. The store captures
 include the real Shared Albums list. The album-interior capture is used by the
 README and website, but is not a store card.
-The bundled demo has eight shared albums with multiple photos and a video.
+The fixture library has eight shared albums with multiple photos and a video.
 Its licensed photos mix travel, pets, cafés, friends and everyday moments.
-Library and sharing captures show different parts of that demo.
+Library and sharing captures show different parts of that library.
 The viewer opens photo 8. The shared-album capture shows ten photos in two rows
 inside Good company. It reuses existing licensed assets and does not increase
-the bundled media size. Demo photos are grouped into fuller months to avoid sparse rows. No recipient is
+the bundled media size. Fixture photos are grouped into fuller months to avoid sparse rows. No recipient is
 selected and no message is sent during capture. Apple's Shared Photo Library is
 a different feature and is not claimed by this listing.
 
@@ -42,7 +43,7 @@ list, then backup, the photo viewer and video playback.
 Card 3 is a backup draft. Its actual screen is
 the Backup page: the existing cloud storage card, a usage bar, category totals,
 available space and current automatic JPEG backup settings. The shared storage
-card keeps its existing account/demo filtering and unavailable-state handling.
+card keeps its existing account filtering and unavailable-state handling.
 The backup page labels it "Cloud storage"; profile labels are unchanged.
 The headline's asterisk explains
 that full backup and automatic space saving are coming soon. The current app's
@@ -63,7 +64,7 @@ bun run render ../../.artifacts/store-captures/raw
 To refresh the captures, build and install the debug app and instrumentation APK.
 On the owned disposable emulator, clear `me.lvca.alba.dev` app data before
 capturing so prior UI tests do not leave offline items or selections behind. Run
-`me.lvca.alba.app.screenshots.StoreScreenshotTest` alone on a disposable English demo emulator
+`me.lvca.alba.app.screenshots.StoreScreenshotTest` alone on a disposable English emulator
 with a 1080 × 2400 display, selecting it by class and by its `@ScreenshotCapture` annotation:
 
 ```sh
@@ -119,15 +120,17 @@ ask for Android brand-team review and approval before publishing marketing
 that references Android trademarks. Keep that review separate from Play's
 technical screenshot validation.
 
-Pexels demo media are separate from app code and remain under the Pexels License.
+The fixture library's Pexels media are separate from app code (the app does not ship them) and remain under the
+Pexels License. They live in `fixture-library/src/main/resources/fixture`.
 Source URLs, dimensions, byte sizes and the video edit are in
 `assets/store/demo-media.json`; see `THIRD_PARTY_NOTICES.md` for credit.
 
-## Refreshing demo photography
+## Refreshing the fixture photography
 
 `import-demo-media.mjs` downloads the selected source URLs recorded in
 `assets/store/demo-media.json`, preserves framing and applies EXIF orientation,
-then exports WebP at a maximum 960px edge with metadata stripped. Each photo has
+then exports WebP at a maximum 960px edge with metadata stripped into
+`fixture-library/src/main/resources/fixture`. Each photo has
 a 160KB limit. The manifest records credits, dimensions, bytes and SHA-256.
 For example, from the repository root:
 

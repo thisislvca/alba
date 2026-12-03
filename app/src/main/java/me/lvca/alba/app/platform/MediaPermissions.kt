@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.edit
-import me.lvca.alba.protocol.account.ICloudAccountState
 
 /** Permissions that each let Alba read at least some phone photos. Holding any one is enough. */
 internal fun devicePhotoReadPermissions(sdkInt: Int): List<String> = when {
@@ -67,13 +66,6 @@ internal class PermissionPromptPreferences(context: Context) {
 internal fun appSettingsIntent(packageName: String): Intent =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-/**
- * Uploads must keep photo location metadata, which Android redacts without ACCESS_MEDIA_LOCATION. The demo library
- * never uploads phone originals to Apple, so it does not ask.
- */
-internal fun uploadNeedsMediaLocationPermission(accountState: ICloudAccountState, granted: Boolean): Boolean =
-    accountState != ICloudAccountState.Demo && !granted
 
 /** What a gallery upload covers: the current selection, or one phone photo. */
 internal sealed interface UploadTarget {

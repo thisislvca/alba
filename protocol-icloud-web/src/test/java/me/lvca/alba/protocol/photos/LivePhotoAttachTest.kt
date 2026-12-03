@@ -19,6 +19,8 @@ import me.lvca.alba.protocol.account.PersistedCookie
 import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.network.AppleHttpResponse
 import me.lvca.alba.protocol.network.AppleHttpTransport
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -220,7 +222,7 @@ class LivePhotoAttachTest {
         val refuseMediaGroup: Boolean = false,
         existingVideoChecksum: String? = null,
         val modifyError: String? = null,
-    ) : AppleHttpTransport {
+    ) : FakeAppleTransport() {
         val requests = mutableListOf<AppleHttpRequest>()
         val posts = mutableListOf<Pair<String, ByteArray>>()
         private var videoChecksum: String? = existingVideoChecksum
@@ -293,20 +295,9 @@ class LivePhotoAttachTest {
                     """"referenceChecksum":"ref-$index","receipt":"receipt-$index"}}""",
             )
         }
-
-        override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-        override fun snapshotCookies(): List<PersistedCookie> = emptyList()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
-
-        private fun ok(body: String) = AppleHttpResponse(200, emptyMap(), body)
     }
 
     private companion object {
-        val SESSION = AppleSessionSnapshot(
-            accountName = "test@example.com", clientId = "client", accountCountryCode = "IT", sessionId = "session",
-            sessionToken = "token", trustToken = "trust", dsid = "12345",
-            webservices = mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"), cookies = emptyList(),
-        )
+        val SESSION = testSession(dsid = "12345")
     }
 }

@@ -59,7 +59,6 @@ import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.gallery.GallerySection
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.gallery.LibraryPreparing
-import me.lvca.alba.app.platform.demoEntry
 import me.lvca.alba.app.transfers.TransferState
 import me.lvca.alba.app.ui.BrowseActions
 import me.lvca.alba.app.ui.GalleryScreenActions
@@ -87,7 +86,6 @@ import me.lvca.alba.app.ui.designsystem.AlbaMenu
 import me.lvca.alba.app.ui.designsystem.AlbaMenuDivider
 import me.lvca.alba.app.ui.designsystem.AlbaMenuItem
 import me.lvca.alba.app.ui.designsystem.AlbaSheetBody
-import me.lvca.alba.app.ui.designsystem.DemoBadge
 import me.lvca.alba.app.ui.designsystem.theme.AlbaIconSize
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 import me.lvca.alba.app.ui.designsystem.theme.galleryOverlay
@@ -292,12 +290,12 @@ internal fun GalleryHome(
     // The first read of a large library takes a while: the line says how far it is rather than only that it is updating.
     val loadLabel = if (headerBar) session.catalogScan?.let { catalogScanLabel(it) } ?: stringResource(R.string.updating_library) else null
     val accountStatus = accountStatus(session, transfers, libraryLoad)
-    val canUpload = signedIn?.status == SessionStatus.VERIFIED || session.accountState == ICloudAccountState.Demo
+    val canUpload = signedIn?.status == SessionStatus.VERIFIED
     // Clearing filters keeps the place being browsed: an open collection, offline copies or a trash.
     val unfiltered = if (inCollection) GalleryQuery(origin = query.origin.takeIf { query.trashOnly }, collectionId = query.collectionId,
         offlineOnly = query.offlineOnly, trashOnly = query.trashOnly, sort = query.sort, date = query.date)
         else GalleryQuery(sort = query.sort, date = query.date)
-    // Without an account or photos there is nothing to filter: offer connecting iCloud and the demo instead.
+    // Without an account or photos there is nothing to filter: offer connecting iCloud instead.
     val connectPrompt = session.accountState == ICloudAccountState.SignedOut && tab == GalleryTab.LIBRARY &&
         query == unfiltered && gallery.items.isEmpty() && !session.isRefreshing
     val hero = inCollection && collection != null && !collection.isFolder && !collection.id.startsWith("smart:") && !collection.id.startsWith("device-folder:")
@@ -507,13 +505,14 @@ internal fun GalleryHome(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false).testTag("screen-title-${tab.name}"))
-                                if (!subScreen && session.accountState == ICloudAccountState.Demo) DemoBadge()
                             }
                         }
                         val barActions: @Composable RowScope.() -> Unit = {
                             if (smallBar && backupChip) BackupStatusChip(session, transfers, actions::openBackup)
                             if (filtersInBar) filterActions()
-                            if (!subScreen) {
+                            // While choosing photos the selection bar slides over these, so TalkBack must not reach them either.
+                            if (!subScreen) Row(if (gallery.selection.isEmpty()) Modifier else Modifier.clearAndSetSemantics {},
+                                verticalAlignment = Alignment.CenterVertically) {
                                 if (phonePhotos && gallery.selection.isEmpty()) IconButton(onClick = { sheet = GallerySheet.Filters },
                                     modifier = Modifier.testTag("gallery-menu-button")) {
                                     Icon(painterResource(R.drawable.ic_filter), stringResource(R.string.filter_and_sort))
@@ -727,9 +726,8 @@ internal fun GalleryHome(
     if (sheet == GallerySheet.Activity) AlbaBottomSheet(onDismissRequest = { sheet = null }) {
         AlbaSheetBody(stringResource(R.string.activity), dismiss = { sheet = null }, subtitle = stringResource(R.string.uploads_downloads_and_backup)) {
             // Backup first, as in Google Photos: its status and the one action that helps, then what moved recently.
-            val demo = session.accountState == ICloudAccountState.Demo
-            BackupHero(backupStatus(transfers, session.accountState, session.network, session.charging), transfers, demo, canTurnOn = canUpload,
-                failures = failureGroups(transfers, session.network, demo).takeIf { transfers.backup.enabled }.orEmpty(),
+            BackupHero(backupStatus(transfers, session.accountState, session.network, session.charging), transfers, canTurnOn = canUpload,
+                failures = failureGroups(transfers, session.network).takeIf { transfers.backup.enabled }.orEmpty(),
                 queueActions = actions,
                 onAction = { action ->
                     if (action != BackupHeroAction.RETRY_STORAGE) sheet = null
@@ -745,10 +743,10 @@ internal fun GalleryHome(
                     modifier = Modifier.padding(horizontal = AlbaSpacing.lg).testTag("activity-empty"))
             }
             if (transfers.queue.isNotEmpty()) ProvideMediaLookup(gallery.catalogItems) {
-                TransferQueueCard(transfers.queue, actions::continuePastUnresolved, demo = demo, onRetry = actions::retryTransfer)
+                TransferQueueCard(transfers.queue, actions::continuePastUnresolved, onRetry = actions::retryTransfer)
             }
             BatchProgress(transfers.batches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch)
-            if (transfers.queue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) } && !demo) {
+            if (transfers.queue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) }) {
                 OutlinedButton(onClick = actions::cancelUploads, modifier = Modifier.fillMaxWidth().testTag("cancel-uploads")) {
                     Text(stringResource(R.string.cancel_uploads))
                 }
@@ -771,7 +769,7 @@ internal fun GalleryHome(
             contribute = { ids, caption -> actions.contributeToSharedAlbum(collection.id, ids, caption); sheet = null },
             legacy = generation == SharedAlbumGeneration.LEGACY, requestPhotos = actions::requestDevicePhotos, excludedLivePhotos = livePhotos)
     }
-    if (sheet == GallerySheet.SharedInvitations) SharedInvitations(actions, dismiss = { sheet = null }, demo = session.accountState == ICloudAccountState.Demo)
+    if (sheet == GallerySheet.SharedInvitations) SharedInvitations(actions, dismiss = { sheet = null })
     if (sheet == GallerySheet.SharedActivity && collection?.shared?.generation == SharedAlbumGeneration.MODERN) SharedAlbumActivity(collection, gallery.catalogItems, actions, actions::requestPreview, open = { sheet = null; actions.openMedia(it) }, dismiss = { sheet = null })
     if (sheet == GallerySheet.SharedManage && collection?.shared != null) SharedAlbumControls(collection, actions, dismiss = { sheet = null },
         preview = summaries[collection.id], retry = previewRetryVersion, requestPreview = actions::requestPreview)
@@ -1006,7 +1004,7 @@ private fun PhotoGrid(
                 else if (query.collectionId?.startsWith("shared:") == true) Unit
                 else if (query.trashOnly) Text(stringResource(R.string.trash_empty))
                 else if (query.collectionId == GalleryQuery.HIDDEN) Text(stringResource(R.string.hidden_empty))
-                else if (connectPrompt) ConnectLibrary(connect = actions::openAccount, demo = demoEntry(actions::startDemo))
+                else if (connectPrompt) ConnectLibrary(connect = actions::openAccount)
                 else {
                     EmptyLibrary()
                     if (query != unfiltered) TextButton(onClick = { actions.changeQuery(unfiltered) }) { Text(stringResource(R.string.clear_filters)) }
@@ -1173,7 +1171,7 @@ private fun HeaderSelectionCircle(checked: Boolean, label: String, onCheckedChan
         .toggleable(checked, interactionSource = null, indication = ripple(bounded = false, radius = 20.dp), role = Role.Checkbox,
             onValueChange = onCheckedChange)
         .semantics { contentDescription = label }
-        .minimumInteractiveComponentSize())
+        .minimumInteractiveComponentSize().testTag("header-select"))
 }
 
 /**

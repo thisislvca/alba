@@ -1,3 +1,6 @@
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import java.util.Properties
 
 plugins {
@@ -38,7 +41,6 @@ android {
     namespace = "me.lvca.alba.app"
 
     defaultConfig {
-        buildConfigField("boolean", "BENCHMARK_MODE", "false")
         applicationId = "me.lvca.alba"
         // Prepares the emulator before each test; see AlbaTestRunner.
         testInstrumentationRunner = "me.lvca.alba.app.testing.AlbaTestRunner"
@@ -78,7 +80,6 @@ android {
                 isDebuggable = false
                 isMinifyEnabled = name == "benchmark"
                 matchingFallbacks += "release"
-                buildConfigField("boolean", "BENCHMARK_MODE", "true")
                 buildConfigField("String", "SENTRY_DSN", "\"\"")
             }
         }
@@ -101,12 +102,48 @@ android {
     sourceSets {
         getByName("test").kotlin.directories += "src/sharedTest/java"
         getByName("androidTest").kotlin.directories += "src/sharedTest/java"
+        // The fixture account that tests, store screenshots and the benchmark and profile builds run on.
+        for (name in listOf("test", "androidTest", "benchmark", "profile")) {
+            getByName(name).kotlin.directories += "src/fixtureAccount/java"
+        }
+    }
+}
+
+// The fixture library is for tests, store screenshots and benchmarks. A release that reached it would ship a fake account
+// and its media, so `check` (and CI) fails if anything puts it on the release runtime classpath.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val root = variant.runtimeConfiguration.incoming.resolutionResult.rootComponent
+        val excludesFixtures = tasks.register("checkReleaseExcludesFixtures") {
+            group = "verification"
+            description = "Fails if :fixture-library is on the release runtime classpath."
+            doLast {
+                val seen = mutableSetOf<ResolvedComponentResult>()
+                val pending = ArrayDeque(listOf(root.get()))
+                while (pending.isNotEmpty()) {
+                    val component = pending.removeFirst()
+                    if (!seen.add(component)) continue
+                    component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { pending += it.selected }
+                }
+                val fixtures = seen.mapNotNull { (it.id as? ProjectComponentIdentifier)?.projectPath }.filter { it == ":fixture-library" }
+                check(fixtures.isEmpty()) { "The release runtime classpath includes $fixtures; the fixture library is test-only." }
+            }
+        }
+        tasks.named("check") { dependsOn(excludesFixtures) }
     }
 }
 
 // Screenshot goldens live with the tests. CI records and verifies them on Linux; see README "Testing".
 roborazzi {
     outputDir.set(file("src/test/screenshots"))
+}
+
+// The goldens decide whether a verify run passes, but Roborazzi does not declare them as test inputs. Declared here, a
+// change to them re-runs the tests instead of reusing a result from the build cache.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("src/test/screenshots"))
+        .withPropertyName("screenshotGoldens")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 sentry {
@@ -151,6 +188,12 @@ dependencies {
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    // The fixture account: tests, store screenshots and the benchmark and profile builds only, never a release.
+    testImplementation(project(":fixture-library"))
+    androidTestImplementation(project(":fixture-library"))
+    add("benchmarkImplementation", project(":fixture-library"))
+    add("profileImplementation", project(":fixture-library"))
 
     testImplementation(libs.junit)
     testImplementation(platform(libs.compose.bom))

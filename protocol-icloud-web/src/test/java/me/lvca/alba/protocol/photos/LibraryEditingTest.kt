@@ -8,13 +8,14 @@ import me.lvca.alba.engine.model.PhoneMetadata
 import me.lvca.alba.engine.model.SmartCollection
 import me.lvca.alba.protocol.account.*
 import me.lvca.alba.protocol.network.*
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.OutputStream
 
 class LibraryEditingTest {
-    private val session = AppleSessionSnapshot("test@example.invalid", "client", "IT", "session", "token", null,
-        "123", mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"), emptyList())
+    private val session = testSession()
 
     @Test fun favoriteUsesFreshVersionAndOneShotRequestAndChecksReturnedValue() = runBlocking {
         val transport = EditingTransport()
@@ -274,7 +275,7 @@ class LibraryEditingTest {
         assertTrue(runCatching { ICloudStorageParser.parse("""{"storageUsageInfo":{"usedStorageInBytes":0,"totalStorageInBytes":0}}""") }.isFailure)
     }
 
-    private class EditingTransport : AppleHttpTransport {
+    private class EditingTransport : FakeAppleTransport() {
         val requests = mutableListOf<AppleHttpRequest>()
         val added = mutableSetOf<String>()
         var omitFavoriteConfirmation = false
@@ -314,11 +315,7 @@ class LibraryEditingTest {
                 }
                 else -> emptyList()
             }
-            return AppleHttpResponse(200, emptyMap(), buildJsonObject { put("records", JsonArray(records)) }.toString())
+            return ok(buildJsonObject { put("records", JsonArray(records)) }.toString())
         }
-        override suspend fun stream(url: String, output: OutputStream) = Unit
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
     }
 }

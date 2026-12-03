@@ -13,8 +13,6 @@ import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.dateMillis
 import me.lvca.alba.engine.model.isShared
 import me.lvca.alba.protocol.account.ICloudAccountState
-import me.lvca.alba.protocol.fixture.isDemoId
-import me.lvca.alba.protocol.fixture.isDemoSharedId
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -106,7 +104,7 @@ internal class PhoneOnlyIndex {
     private val inCloud = HashMap<PhoneKey, Boolean>()
 
     fun apply(items: List<GalleryMedia>, accountState: ICloudAccountState): Set<String> {
-        if (accountState !is ICloudAccountState.SignedIn && accountState != ICloudAccountState.Demo) return emptySet()
+        if (accountState !is ICloudAccountState.SignedIn) return emptySet()
         val library = items.filter { it.origin == MediaOrigin.ICLOUD && !it.isTrashed && !it.isShared }
         val keys = library.mapNotNull { item -> item.byteCount?.takeIf { it > 0 }?.let { CloudKey(item.fileName, it, item.capturedAtEpochMillis) } }
         if (keys != cloud) {
@@ -159,18 +157,16 @@ internal class GalleryProjection {
     }
 }
 
-/** Albums this account may show: demo albums only in the demo, and never another account's albums. */
+/**
+ * Albums this account may show: none signed out. The catalog only holds the account's own albums: changing account
+ * clears the last one's ([me.lvca.alba.app.account.AccountController]).
+ */
 internal fun visibleCollections(
     collections: List<GalleryCollection>,
     accountState: ICloudAccountState,
     deviceFolders: List<GalleryCollection>,
-): List<GalleryCollection> = collections.filter { collection ->
-    when (accountState) {
-        ICloudAccountState.Demo -> true
-        is ICloudAccountState.SignedIn -> !isDemoSharedId(collection.id)
-        else -> false
-    }
-} + deviceFolders
+): List<GalleryCollection> =
+    (if (accountState is ICloudAccountState.SignedIn) collections else emptyList()) + deviceFolders
 
 internal fun projectTransfers(transfers: List<TransferView>): TransferContent {
     val byMediaId = LinkedHashMap<String, TransferView>()
@@ -196,11 +192,9 @@ internal fun buildGallerySections(
     return groupedItems.map { (month, media) -> GallerySection(month, media) }
 }
 
-private fun GalleryMedia.isVisibleFor(accountState: ICloudAccountState): Boolean = when (accountState) {
-    is ICloudAccountState.SignedIn -> !isDemoId(id)
-    ICloudAccountState.Demo -> !id.startsWith("icloud:") && (!isShared || isDemoSharedId(id))
-    else -> origin == MediaOrigin.DEVICE
-}
+/** Signed in, everything the catalog holds (only ever this account's); otherwise only the phone's own items. */
+private fun GalleryMedia.isVisibleFor(accountState: ICloudAccountState): Boolean =
+    accountState is ICloudAccountState.SignedIn || origin == MediaOrigin.DEVICE
 
 internal class GallerySectionProjection {
     private var previous: List<GalleryMedia> = emptyList()

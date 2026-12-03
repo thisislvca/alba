@@ -3,8 +3,6 @@ package me.lvca.alba.app.screenshots
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -26,54 +24,27 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * Goldens of Manage shared album, from fixed state: as its owner (with the link, people to manage and Android's
- * notifications off) and as a contributor in someone else's album. Each is captured at the top and scrolled to its end.
- * Recorded and compared like [AppScreenshots]; the names are invented.
+ * A golden of Manage shared album, from fixed state, as its owner: the link, people to manage and Android's
+ * notifications off. A member's controls and the sheet's end are checked in `SharedAlbumControlsTest`. Recorded and
+ * compared like [AppScreenshots]; the names are invented.
  */
 @RunWith(AndroidJUnit4::class)
-abstract class SharedAlbumSheetScreenshots(private val variant: String, private val darkTheme: Boolean) {
+@Config(qualifiers = STANDARD)
+class SharedAlbumSheetScreenshots {
     @get:Rule val compose = createComposeRule()
 
-    private val cover = ScreenshotFixtures.library(4)
-
-    private fun show(album: GalleryCollection, state: SharedAlbumManagement) {
+    @Test fun owner() {
         compose.setContent {
-            AlbaTheme(darkTheme = darkTheme) {
+            AlbaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalNotificationAccess provides NotificationAccess(false, {}, {})) {
-                    SharedAlbumControls(album, testAlbaActions(sharedManagement = { state }), dismiss = {},
-                        preview = CollectionPreview(count = 248, media = cover))
+                    SharedAlbumControls(owned, testAlbaActions(sharedManagement = { ownedState }), dismiss = {},
+                        preview = CollectionPreview(count = 248, media = ScreenshotFixtures.library(4)))
                 }
             }
         }
         compose.waitUntil { compose.onAllNodesWithTag("shared-section-settings").fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    private fun capture(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/$variant/$name.png", roborazziOptions = strict)
-    }
-
-    // One capture per test: CI's golden update expects one Roborazzi result per screenshot test.
-    @Test fun owner() {
-        show(owned, ownedState)
-        capture("shared-album-sheet-owner")
-    }
-
-    @Test fun ownerEnd() {
-        show(owned, ownedState)
-        compose.onNodeWithTag("shared-delete-album").performScrollTo()
-        capture("shared-album-sheet-owner-end")
-    }
-
-    @Test fun member() {
-        show(joined, joinedState)
-        capture("shared-album-sheet-member")
-    }
-
-    @Test fun memberEnd() {
-        show(joined, joinedState)
-        compose.onNodeWithTag("shared-leave").performScrollTo()
-        capture("shared-album-sheet-member-end")
+        captureScreenRoboImage("src/test/screenshots/standard/shared-album-sheet-owner.png", roborazziOptions = strict)
     }
 
     private companion object {
@@ -85,22 +56,8 @@ abstract class SharedAlbumSheetScreenshots(private val variant: String, private 
             SharedParticipant("noor", "Noor Haddad", SharedAlbumRole.CONTRIBUTOR),
             SharedParticipant("jamie", "jamie@example.com", SharedAlbumRole.CONTRIBUTOR, pending = true),
         ), publicAccess = true, publicUrl = "https://www.icloud.com/sharedalbum/#fixture")
-
-        val joined = GalleryCollection("shared:fixture:shared:owner:recital", "Spring recital", coverMediaId = "photo-2",
-            shared = SharedAlbumInfo(SharedAlbumGeneration.MODERN, SharedAlbumRole.CONTRIBUTOR, ownerName = "Sam Rivera"))
-        val joinedState = SharedAlbumManagement(joined, listOf(
-            SharedParticipant("sam", "Sam Rivera", SharedAlbumRole.OWNER),
-            SharedParticipant("me", "Alex Example", SharedAlbumRole.CONTRIBUTOR, isCurrentUser = true),
-            SharedParticipant("noor", "Noor Haddad", SharedAlbumRole.CONTRIBUTOR),
-        ), publicUrl = "https://www.icloud.com/sharedalbum/#recital")
     }
 }
-
-@Config(qualifiers = STANDARD)
-class StandardSharedAlbumSheetScreenshots : SharedAlbumSheetScreenshots("standard", darkTheme = false)
-
-@Config(qualifiers = STANDARD)
-class DarkSharedAlbumSheetScreenshots : SharedAlbumSheetScreenshots("dark", darkTheme = true)
 
 /** Any changed pixel fails verification, as in [AppScreenshots]. */
 private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))

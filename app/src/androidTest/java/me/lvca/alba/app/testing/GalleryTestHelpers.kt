@@ -8,7 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 
 /**
- * Waits for [id] to reach the gallery grid's data, even when phone photos put it offscreen. The demo catalog is there
+ * Waits for [id] to reach the gallery grid's data, even when phone photos put it offscreen. The fixture catalog is there
  * from the start (AlbaAppRule); this is for items that arrive later, such as uploads and phone photos.
  */
 internal fun ComposeTestRule.waitForGalleryMedia(id: String) {

@@ -3,8 +3,6 @@ package me.lvca.alba.app.onboarding
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,7 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** A fresh install starts at sign-in, with nothing behind it; the demo (debug builds only) leaves it for good. */
+/** A fresh install starts at sign-in, with nothing behind it; signing in leaves it for good. */
 @RunWith(AndroidJUnit4::class)
 class OnboardingTest {
     @get:Rule val app = AlbaAppRule(onboarded = false)
@@ -39,8 +37,6 @@ class OnboardingTest {
         compose.onNodeWithContentDescription(app.string(R.string.back_action)).assertDoesNotExist()
         assertFalse(completed())
         assertEquals(ICloudAccountState.SignedOut, graph.accountManager.state.value)
-        assertFalse(OnboardingPreferences(app.application).enabled)
-        compose.onNodeWithText(app.string(R.string.demo_badge)).assertDoesNotExist()
         compose.waitUntilSettled { runBlocking { graph.galleryRepository.observeGallery().first().none { it.id.startsWith("fixture:") } } }
 
         // Nothing in the app takes the back gesture, so it leaves Alba as from any first screen.
@@ -53,10 +49,10 @@ class OnboardingTest {
         assertFalse(completed())
     }
 
-    @Test fun theDemoLeavesSignInForGood() {
-        compose.waitUntilExists("sign-in-demo")
-        compose.onNodeWithTag("sign-in-demo").performClick()
-        compose.waitUntilSettled { graph.accountManager.state.value == ICloudAccountState.Demo }
+    @Test fun signingInLeavesSignInForGood() {
+        compose.waitUntilExists("sign-in-page")
+        runBlocking { app.application.fixtureAccount.signIn(graph.accountManager) }
+        compose.waitUntilSettled { graph.accountManager.state.value is ICloudAccountState.SignedIn }
         compose.waitUntilExists("account-button")
         compose.onNodeWithTag("sign-in-page").assertDoesNotExist()
         compose.onNodeWithTag("account-button").assertIsDisplayed()
@@ -74,7 +70,7 @@ class OnboardingTest {
 /** A first run an earlier version (0.2.0) finished without an account still starts at sign-in, not in a phone-only library. */
 @RunWith(AndroidJUnit4::class)
 class UpgradeWithoutAccountTest {
-    @get:Rule val app = AlbaAppRule(onboarded = true, demo = false)
+    @get:Rule val app = AlbaAppRule(onboarded = true, signedIn = false)
     private val compose get() = app.compose
 
     @Test fun startsAtSignInWithNothingBehindIt() {

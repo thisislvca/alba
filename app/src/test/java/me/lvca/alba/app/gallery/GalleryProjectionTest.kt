@@ -17,7 +17,7 @@ import java.time.ZoneId
 class GalleryProjectionTest {
     private val utc = ZoneId.of("UTC")
 
-    @Test fun signedOutAndAuthenticatingHideCachedDemoMedia() {
+    @Test fun signedOutAndAuthenticatingHideCachedICloudMedia() {
         val fixture = media("fixture:1", MediaOrigin.ICLOUD, "2026-01-03T00:00:00Z")
         val device = media("device:1", MediaOrigin.DEVICE, "2026-01-03T00:00:00Z")
         listOf(ICloudAccountState.SignedOut, ICloudAccountState.SigningIn("test@example.test"),
@@ -46,12 +46,11 @@ class GalleryProjectionTest {
 
     @Test
     fun `projection preserves account access, origin query and open photo semantics`() {
-        val fixture = media("fixture:1", MediaOrigin.ICLOUD, "2026-01-03T00:00:00Z")
         val live = media("icloud:account:1", MediaOrigin.ICLOUD, "2026-02-03T00:00:00Z")
         val device = media("device:external:1", MediaOrigin.DEVICE, "2026-01-04T00:00:00Z")
 
         val signedIn = GalleryProjection().apply(
-            allItems = listOf(live, device, fixture),
+            allItems = listOf(live, device),
             query = GalleryQuery(),
             hasDeviceAccess = false,
             accountState = ICloudAccountState.SignedIn("person@example.com"),
@@ -64,21 +63,21 @@ class GalleryProjectionTest {
         assertEquals(0, signedIn.catalog.deviceCount)
         assertNull(signedIn.catalog.byId[device.id])
 
-        val demo = GalleryProjection().apply(
-            allItems = listOf(live, device, fixture),
+        val phoneOnly = GalleryProjection().apply(
+            allItems = listOf(live, device),
             query = GalleryQuery(origin = MediaOrigin.DEVICE),
             hasDeviceAccess = true,
-            accountState = ICloudAccountState.Demo,
+            accountState = ICloudAccountState.SignedIn("person@example.com"),
             zone = utc,
         )
 
-        assertEquals(listOf(device), demo.items)
-        assertEquals(listOf(device, fixture), demo.catalog.items)
-        assertEquals(fixture, demo.catalog.byId[fixture.id])
-        assertEquals(1, demo.catalog.cloudCount)
-        assertEquals(1, demo.catalog.deviceCount)
-        assertEquals(1, demo.sections.size)
-        assertEquals(device, demo.sections.single().items.single())
+        assertEquals(listOf(device), phoneOnly.items)
+        assertEquals(listOf(live, device), phoneOnly.catalog.items)
+        assertEquals(live, phoneOnly.catalog.byId[live.id])
+        assertEquals(1, phoneOnly.catalog.cloudCount)
+        assertEquals(1, phoneOnly.catalog.deviceCount)
+        assertEquals(1, phoneOnly.sections.size)
+        assertEquals(device, phoneOnly.sections.single().items.single())
     }
 
     /** The library's totals leave out Recently Deleted: 12,607 photos plus 130 deleted read as 12,737 on device. */
@@ -98,13 +97,12 @@ class GalleryProjectionTest {
         val camera = media("device:1", MediaOrigin.DEVICE, "2026-01-04T00:00:00Z").copy(deviceFolderId = "device-folder:1", deviceFolderName = "Camera")
         val again = media("device:2", MediaOrigin.DEVICE, "2026-01-05T00:00:00Z").copy(deviceFolderId = "device-folder:1", deviceFolderName = "Camera")
         val trashed = media("device:3", MediaOrigin.DEVICE, "2026-01-06T00:00:00Z").copy(deviceFolderId = "device-folder:2", isTrashed = true)
-        val catalog = projectGalleryCatalog(listOf(camera, again, trashed), true, ICloudAccountState.Demo)
+        val catalog = projectGalleryCatalog(listOf(camera, again, trashed), true, ICloudAccountState.SignedIn("person@example.com"))
         assertEquals(listOf(me.lvca.alba.engine.model.GalleryCollection("device-folder:1", "Camera")), catalog.deviceFolders)
 
         val album = me.lvca.alba.engine.model.GalleryCollection("album", "Trip")
-        val demoAlbum = me.lvca.alba.engine.model.GalleryCollection("shared:demo-library:1", "Demo")
         assertEquals(listOf(album) + catalog.deviceFolders,
-            visibleCollections(listOf(album, demoAlbum), ICloudAccountState.SignedIn("person@example.com"), catalog.deviceFolders))
+            visibleCollections(listOf(album), ICloudAccountState.SignedIn("person@example.com"), catalog.deviceFolders))
         assertEquals(catalog.deviceFolders, visibleCollections(listOf(album), ICloudAccountState.SignedOut, catalog.deviceFolders))
     }
 

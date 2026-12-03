@@ -10,9 +10,12 @@ import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.platform.ViewRootForTest
 import me.lvca.alba.app.AlbaApplication
+import me.lvca.alba.app.di.AlbaGraph
+import me.lvca.alba.app.fixture.FixtureAccount
 
 /**
- * Alba's application for Robolectric tests (see `robolectric.properties`), with two fixes for Robolectric itself:
+ * Alba's application for Robolectric tests (see `robolectric.properties`), on the fixture account ([fixtureAccount])
+ * rather than Apple, with two fixes for Robolectric itself:
  *
  * - It loads the native graphics runtime on the main thread before anything else can. AndroidX Startup's initializers
  *   and preview decodes touch bitmaps on background threads; when one of those loads the runtime first, its JNI setup
@@ -22,6 +25,14 @@ import me.lvca.alba.app.AlbaApplication
  *   layout (any text field does) would stay "busy" and never let a Compose test go idle.
  */
 class JvmAlbaApplication : AlbaApplication() {
+    /** The account the app runs on: signed out until a test signs it in ([OnboardingRule] does). */
+    val fixtureAccount by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { FixtureAccount(this) }
+
+    /** A flat window: the window library's layout tracker stalls Robolectric. Tests give a fold with LocalFoldPosture. */
+    override val readsFoldPosture: Boolean get() = false
+
+    override fun createGraph() = AlbaGraph(this, diagnostics, fixtureAccount.overrides)
+
     override fun attachBaseContext(base: Context) {
         loadNativeGraphics()
         super.attachBaseContext(base)
