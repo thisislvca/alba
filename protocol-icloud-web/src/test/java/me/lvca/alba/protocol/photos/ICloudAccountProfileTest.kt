@@ -5,14 +5,21 @@ import kotlinx.coroutines.runBlocking
 import me.lvca.alba.engine.model.CloudPlanSource
 import me.lvca.alba.protocol.account.*
 import me.lvca.alba.protocol.network.*
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.OutputStream
 
 class ICloudAccountProfileTest {
-    private val session = AppleSessionSnapshot("alex@example.com", "client", "GB", "session", "token", null,
-        "12345", mapOf("account" to "https://p01-setup.icloud.com"), emptyList(), "Alex Example")
+    private val session = testSession(
+        dsid = "12345",
+        webservices = mapOf("account" to "https://p01-setup.icloud.com"),
+        accountName = "alex@example.com",
+        accountCountryCode = "GB",
+        displayName = "Alex Example",
+    )
 
     @Test fun parsesPurchasedSharedAndCombinedEntitlementsWithoutGuessingFromQuota() {
         val plan = ICloudAccountProfileService.parsePlan("""{"featureKey":"cloud.storage",
@@ -91,7 +98,7 @@ class ICloudAccountProfileTest {
         assertEquals("https://gateway.icloud.com/contacts/123/ck/card/photo", transport.photoUrl)
     }
 
-    private class Transport : AppleHttpTransport {
+    private class Transport : FakeAppleTransport() {
         var status = 200
         var image = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()) + ByteArray(12)
         var photoUrl: String? = null
@@ -110,8 +117,5 @@ class ICloudAccountProfileTest {
             if (photoFailure) error("Unavailable")
             output.write(image)
         }
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
 }

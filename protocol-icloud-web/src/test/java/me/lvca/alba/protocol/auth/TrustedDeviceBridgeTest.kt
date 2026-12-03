@@ -3,18 +3,15 @@ package me.lvca.alba.protocol.auth
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import me.lvca.alba.protocol.account.AppleSessionSnapshot
-import me.lvca.alba.protocol.account.PersistedCookie
 import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.network.AppleHttpResponse
-import me.lvca.alba.protocol.network.AppleHttpTransport
+import me.lvca.alba.protocol.testing.FakeAppleTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
-import java.io.OutputStream
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -147,7 +144,7 @@ class TrustedDeviceBridgeTest {
         }
     }
 
-    private class BridgeTransport : AppleHttpTransport {
+    private class BridgeTransport : FakeAppleTransport() {
         val requests = mutableListOf<AppleHttpRequest>()
 
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
@@ -155,14 +152,6 @@ class TrustedDeviceBridgeTest {
             val code = if (request.url.endsWith("/bridge/code/validate")) 409 else 200
             return AppleHttpResponse(code, emptyMap(), "{}")
         }
-
-        override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-
-        override fun snapshotCookies(): List<PersistedCookie> = emptyList()
-
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-
-        override fun clear() = Unit
     }
 
     private companion object {

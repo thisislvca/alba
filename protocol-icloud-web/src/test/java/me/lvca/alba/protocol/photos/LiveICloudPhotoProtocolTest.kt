@@ -16,6 +16,9 @@ import me.lvca.alba.protocol.auth.AppleProtocolException
 import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.network.AppleHttpResponse
 import me.lvca.alba.protocol.network.AppleHttpTransport
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.TEST_CKDATABASE
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -719,7 +722,7 @@ class LiveICloudPhotoProtocolTest {
         val reservationHttpCode: Int = 200,
         val onProcessing: () -> Unit = {},
         val lookupResponse: String = LOOKUP_RESPONSE,
-    ) : AppleHttpTransport {
+    ) : FakeAppleTransport() {
         val requests = mutableListOf<AppleHttpRequest>()
         var rawUploadCalls = 0
         var uploadedBytes = byteArrayOf()
@@ -744,12 +747,12 @@ class LiveICloudPhotoProtocolTest {
                     if (failRegistration) throw java.io.IOException("Response lost")
                     val file = Json.parseToJsonElement(request.body!!).jsonObject["files"]!!.jsonArray.single().jsonObject
                     assertEquals("opaque-receipt", file["singleFileUploadRequest"]!!.jsonObject["receipt"]!!.jsonPrimitive.content)
-                    response("""[{"uploadJobId":"job-1","cplMaster":"master-1","cplAsset":"asset-1","response":{"status":$registrationStatus}}]""")
+                    ok("""[{"uploadJobId":"job-1","cplMaster":"master-1","cplAsset":"asset-1","response":{"status":$registrationStatus}}]""")
                 }
-                "/database/1/com.apple.photos.cloud/production/private/zones/list" -> response(
+                "/database/1/com.apple.photos.cloud/production/private/zones/list" -> ok(
                     """{"zones":[{"zoneID":{"zoneName":"PrimarySync"},"syncToken":"before-token"}]}""",
                 )
-                "/database/1/com.apple.photos.cloud/production/private/changes/zone" -> response(
+                "/database/1/com.apple.photos.cloud/production/private/changes/zone" -> ok(
                     """
                     {
                       "zones":[{
@@ -764,7 +767,7 @@ class LiveICloudPhotoProtocolTest {
                     }
                     """.trimIndent(),
                 )
-                "/database/1/com.apple.photos.cloud/production/private/records/lookup" -> response(lookupResponse)
+                "/database/1/com.apple.photos.cloud/production/private/records/lookup" -> ok(lookupResponse)
                 else -> error("Unexpected request ${request.url}")
             }
         }
@@ -779,7 +782,7 @@ class LiveICloudPhotoProtocolTest {
             lastUploadUrl = url
             uploadedBytes = openBodyOnce().use { it.readBytes() }
             assertEquals(contentLength, uploadedBytes.size.toLong())
-            return response(
+            return ok(
                 """
                 {
                   "singleFile":{"size":$receiptSize,"referenceChecksum":"ref","fileChecksum":"sum","wrappingKey":"key","receipt":"opaque-receipt"}
@@ -792,15 +795,9 @@ class LiveICloudPhotoProtocolTest {
             assertEquals("https://download.example.icloud-content.com/original?token=secret", url)
             output.write(JPEG)
         }
-
-        override fun snapshotCookies(): List<PersistedCookie> = emptyList()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
-
-        private fun response(body: String) = AppleHttpResponse(200, emptyMap(), body)
     }
 
-    private class BatchingTransport(candidateCount: Int) : AppleHttpTransport {
+    private class BatchingTransport(candidateCount: Int) : FakeAppleTransport() {
         private val changedAssets = (0 until candidateCount).joinToString(",") { index ->
             """{"recordType":"CPLAsset","recordName":"asset-$index","fields":{"masterRef":{"value":{"recordName":"master-$index"}}}}"""
         }
@@ -820,12 +817,12 @@ class LiveICloudPhotoProtocolTest {
         var lookupCalls = 0
 
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse = when (URI(request.url).path) {
-            "/database/1/com.apple.photos.cloud/production/private/changes/zone" -> response(
+            "/database/1/com.apple.photos.cloud/production/private/changes/zone" -> ok(
                 """{"zones":[{"syncToken":"after-token","moreComing":false,"records":[$changedAssets]}]}""",
             )
             "/database/1/com.apple.photos.cloud/production/private/records/lookup" -> {
                 lookupCalls += 1
-                response("""{"records":[$hydratedRecords]}""")
+                ok("""{"records":[$hydratedRecords]}""")
             }
             else -> error("Unexpected request ${request.url}")
         }
@@ -836,31 +833,13 @@ class LiveICloudPhotoProtocolTest {
             contentLength: Long,
             openBodyOnce: () -> InputStream,
         ): AppleHttpResponse = error("Not used")
-
-        override suspend fun stream(url: String, output: OutputStream) = error("Not used")
-
-        override fun snapshotCookies(): List<PersistedCookie> = emptyList()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
-
-        private fun response(body: String) = AppleHttpResponse(200, emptyMap(), body)
     }
 
     private companion object {
         val JPEG = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 1, 2, 3)
-        val SESSION = AppleSessionSnapshot(
-            accountName = "test@example.com",
-            clientId = "client",
-            accountCountryCode = "IT",
-            sessionId = "session",
-            sessionToken = "token",
-            trustToken = "trust",
+        val SESSION = testSession(
             dsid = "12345",
-            webservices = mapOf(
-                "ckdatabasews" to "https://p01-ckdatabasews.icloud.com",
-                "photosupload" to "https://p99-photosupload.icloud.com",
-            ),
-            cookies = emptyList(),
+            webservices = mapOf("ckdatabasews" to TEST_CKDATABASE, "photosupload" to "https://p99-photosupload.icloud.com"),
         )
         val LOOKUP_RESPONSE = """
             {

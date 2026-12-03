@@ -3,10 +3,11 @@ package me.lvca.alba.protocol.account
 import kotlinx.coroutines.*
 import me.lvca.alba.protocol.auth.AppleAuthenticationService
 import me.lvca.alba.protocol.network.*
+import me.lvca.alba.protocol.testing.FakeAppleTransport
+import me.lvca.alba.protocol.testing.testSession
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
-import java.io.OutputStream
 
 class ICloudAccountManagerTest {
     @Test fun demoRequiresExplicitSelectionAndSignOutClearsIt() = runBlocking {
@@ -306,19 +307,14 @@ class ICloudAccountManagerTest {
         var code: Int,
         private val photosAvailable: Boolean = true,
         private val trusted: Boolean = true,
-    ) : AppleHttpTransport {
+    ) : FakeAppleTransport() {
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
             if (code == 0) throw IOException("Offline")
             val services = if (photosAvailable) """{"ckdatabasews":{"url":"https://p01-ckdatabasews.icloud.com"}}""" else "{}"
             return AppleHttpResponse(code, emptyMap(), """{"dsInfo":{"dsid":"123","hsaVersion":2},"hsaTrustedBrowser":$trusted,"webservices":$services}""")
         }
-        override suspend fun stream(url: String, output: OutputStream) = error("Unused")
-        override fun snapshotCookies() = emptyList<PersistedCookie>()
-        override fun restore(snapshot: AppleSessionSnapshot) = Unit
-        override fun clear() = Unit
     }
     companion object {
-        val SNAPSHOT = AppleSessionSnapshot("me@example.com", "client", "IT", "session", "token", null, "123",
-            mapOf("ckdatabasews" to "https://p01-ckdatabasews.icloud.com"), emptyList())
+        val SNAPSHOT = testSession(accountName = "me@example.com")
     }
 }
