@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(AndroidJUnit4::class)
 class DefaultGalleryRepositoryTest {
     private lateinit var database: AlbaDatabase
+    private val cloud = FakeCloudSource(listOf(RemoteMediaRecord(ITEM_ID, "fixture.jpg", 1000L, 1200, 900, "1", 0xFF000000, 0xFFFFFFFF)))
+        .apply { preview = byteArrayOf(1, 2, 3); original = byteArrayOf(4, 5, 6) }
 
     @Before
     fun setUp() {
@@ -49,17 +51,17 @@ class DefaultGalleryRepositoryTest {
         val secondPage = CompletableDeferred<Unit>()
         val failPage = CompletableDeferred<Unit>()
         var partial = false
-        val source = object : CloudCatalogSource by OneItemCloudSource {
+        val source = object : CloudCatalogSource by cloud {
             override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
-                if (!partial) return OneItemCloudSource.fetchPage(cursor, limit)
+                if (!partial) return cloud.fetchPage(cursor, limit)
                 if (cursor != null) { secondPage.complete(Unit); failPage.await(); throw java.io.IOException("offline") }
-                return OneItemCloudSource.fetchPage(null, limit).let { page ->
+                return cloud.fetchPage(null, limit).let { page ->
                     page.copy(records = page.records.map { it.copy(id = "new-photo") }, nextCursor = "next")
                 }
             }
         }
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val repository = DefaultGalleryRepository(database, source, null, MediaFileCache(context).also { it.clearAll() })
+        val repository = DefaultGalleryRepository(database, source, null, MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() })
         repository.refresh(false)
         repository.keepOriginalOffline(ITEM_ID)
         partial = true
@@ -79,14 +81,14 @@ class DefaultGalleryRepositoryTest {
         val entered = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
         var blockFetch = false
-        val source = object : CloudCatalogSource by OneItemCloudSource {
+        val source = object : CloudCatalogSource by cloud {
             override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
                 if (blockFetch) { entered.complete(Unit); resume.await() }
-                return OneItemCloudSource.fetchPage(cursor, limit)
+                return cloud.fetchPage(cursor, limit)
             }
         }
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val cache = MediaFileCache(context).also { it.clearAll() }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
         val repository = DefaultGalleryRepository(database, source, null, cache)
         repository.refresh(false)
         blockFetch = true
@@ -104,7 +106,7 @@ class DefaultGalleryRepositoryTest {
     @Test
     fun cacheWriteDoesNotInvalidateCatalogMetadata() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val repository = DefaultGalleryRepository(database, OneItemCloudSource, null, MediaFileCache(context).also { it.clearAll() })
+        val repository = DefaultGalleryRepository(database, cloud, null, MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() })
         repository.refresh(false)
         database.catalogDao().observeAll().first()
         val invalidations = AtomicInteger()
@@ -123,10 +125,10 @@ class DefaultGalleryRepositoryTest {
     @Test
     fun cachedBytesDriveTruthfulAvailabilityTransitions() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val cache = MediaFileCache(context).also { it.clearAll() }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
         val repository = DefaultGalleryRepository(
             database = database,
-            cloudSource = OneItemCloudSource,
+            cloudSource = cloud,
             deviceSource = null,
             cache = cache,
             now = { 1234L },
@@ -158,14 +160,14 @@ class DefaultGalleryRepositoryTest {
     @Test
     fun refreshPrunesPrivateFilesThatNoCatalogRowOwns() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val cache = MediaFileCache(context).also { it.clearAll() }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
         val orphan = java.io.File(context.cacheDir, "gallery_media/orphan.tmp").apply {
             writeBytes(byteArrayOf(9, 8, 7))
             setLastModified(1L)
         }
         val repository = DefaultGalleryRepository(
             database = database,
-            cloudSource = OneItemCloudSource,
+            cloudSource = cloud,
             deviceSource = null,
             cache = cache,
         )
@@ -189,9 +191,9 @@ class DefaultGalleryRepositoryTest {
         ).build()
         val repository = DefaultGalleryRepository(
             database = database,
-            cloudSource = PagedCloudSource(itemCount = 250),
+            cloudSource = paged(itemCount = 250),
             deviceSource = null,
-            cache = MediaFileCache(ApplicationProvider.getApplicationContext()),
+            cache = MediaFileCache(ApplicationProvider.getApplicationContext(), availableBytes = { Long.MAX_VALUE }),
         )
 
         repository.refresh(includeDeviceMedia = false)
@@ -207,30 +209,49 @@ class DefaultGalleryRepositoryTest {
 
     @Test
     fun concurrentRefreshCallsAreSerialized() = runBlocking {
-        val source = BlockingCloudSource()
+        val firstFetchStarted = CompletableDeferred<Unit>()
+        val releaseFirstFetch = CompletableDeferred<Unit>()
+        val fetchCount = AtomicInteger()
+        val maxConcurrentFetches = AtomicInteger()
+        val activeFetches = AtomicInteger()
+        val source = object : CloudCatalogSource by FakeCloudSource(accountLabel = "blocking-test") {
+            override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
+                val call = fetchCount.incrementAndGet()
+                maxConcurrentFetches.updateAndGet { previous -> maxOf(previous, activeFetches.incrementAndGet()) }
+                return try {
+                    if (call == 1) {
+                        firstFetchStarted.complete(Unit)
+                        releaseFirstFetch.await()
+                    }
+                    CloudCatalogPage(records = emptyList(), nextCursor = null, changeToken = call.toString())
+                } finally {
+                    activeFetches.decrementAndGet()
+                }
+            }
+        }
         val repository = DefaultGalleryRepository(
             database = database,
             cloudSource = source,
             deviceSource = null,
-            cache = MediaFileCache(ApplicationProvider.getApplicationContext()),
+            cache = MediaFileCache(ApplicationProvider.getApplicationContext(), availableBytes = { Long.MAX_VALUE }),
         )
 
         val first = async { repository.refresh(includeDeviceMedia = false) }
-        source.firstFetchStarted.await()
+        firstFetchStarted.await()
         val second = async { repository.refresh(includeDeviceMedia = false) }
         yield()
-        source.releaseFirstFetch.complete(Unit)
+        releaseFirstFetch.complete(Unit)
         first.await()
         second.await()
 
-        assertEquals(2, source.fetchCount.get())
-        assertEquals(1, source.maxConcurrentFetches.get())
+        assertEquals(2, fetchCount.get())
+        assertEquals(1, maxConcurrentFetches.get())
     }
 
     @Test
     fun viewerCacheEvictsOldestBytesWithoutRemovingThumbnailsOrOfflineOriginals() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val cache = MediaFileCache(context, cacheLimitBytes = { 5 }).also { it.clearAll() }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }, cacheLimitBytes = { 5 }).also { it.clearAll() }
         val oldPreview = cache.writeAtomically("old", "viewer") { it.write(byteArrayOf(1, 2, 3, 4)) }
         val newPreview = cache.writeAtomically("new", "viewer") { it.write(byteArrayOf(5, 6, 7, 8)) }
         val thumbnail = cache.writeAtomically("browsed", "preview") { it.write(ByteArray(20)) }
@@ -253,8 +274,8 @@ class DefaultGalleryRepositoryTest {
     @Test
     fun offlineOriginalSurvivesEvictableCacheDeletion() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val cache = MediaFileCache(context).also { it.clearAll() }
-        val repository = DefaultGalleryRepository(database, OneItemCloudSource, null, cache)
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
+        val repository = DefaultGalleryRepository(database, cloud, null, cache)
         repository.refresh(false)
         repository.keepOriginalOffline(ITEM_ID)
         val path = requireNotNull(repository.observeGallery().first().single().originalReference)
@@ -268,8 +289,8 @@ class DefaultGalleryRepositoryTest {
     @Test
     fun viewerBudgetDoesNotEvictBrowsedThumbnails() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val cache = MediaFileCache(context, cacheLimitBytes = { 2 }).also { it.clearAll() }
-        val repository = DefaultGalleryRepository(database, OneItemCloudSource, null, cache)
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }, cacheLimitBytes = { 2 }).also { it.clearAll() }
+        val repository = DefaultGalleryRepository(database, cloud, null, cache)
         repository.refresh(false)
         repository.ensurePreview(ITEM_ID)
         repository.ensureViewer(ITEM_ID)
@@ -278,10 +299,10 @@ class DefaultGalleryRepositoryTest {
         assertTrue(preview.startsWith(context.filesDir.canonicalPath + "/gallery_previews/"))
         assertEquals(MediaAvailability.PREVIEW_CACHED, repository.observeGallery().first().single().availability)
         java.io.File(context.cacheDir, "gallery_media").listFiles().orEmpty().forEach { it.delete() }
-        val offlineCloud = object : CloudCatalogSource by OneItemCloudSource {
+        val offlineCloud = object : CloudCatalogSource by cloud {
             override suspend fun writePreview(mediaId: String, output: OutputStream): Unit = error("No network")
         }
-        val restarted = DefaultGalleryRepository(database, offlineCloud, null, MediaFileCache(context))
+        val restarted = DefaultGalleryRepository(database, offlineCloud, null, MediaFileCache(context, availableBytes = { Long.MAX_VALUE }))
         restarted.ensurePreview(ITEM_ID)
         assertEquals(preview, restarted.observeGallery().first().single().previewReference)
         cache.clearAll()
@@ -289,8 +310,8 @@ class DefaultGalleryRepositoryTest {
 
     @Test fun legacyThumbnailsMoveToDurableStorageAndSourceChangesInvalidateThem() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val cache = MediaFileCache(context).also { it.clearAll() }
-        val repository = DefaultGalleryRepository(database, OneItemCloudSource, null, cache)
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
+        val repository = DefaultGalleryRepository(database, cloud, null, cache)
         try {
             repository.refresh(false)
             repository.ensurePreview(ITEM_ID)
@@ -299,7 +320,7 @@ class DefaultGalleryRepositoryTest {
             preview.copyTo(legacy, overwrite = true)
             preview.delete()
             database.catalogDao().setPreviewPath(ITEM_ID, legacy.path)
-            val offline = object : CloudCatalogSource by OneItemCloudSource {
+            val offline = object : CloudCatalogSource by cloud {
                 override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage = error("Offline")
             }
             assertTrue(runCatching { DefaultGalleryRepository(database, offline, null, cache).refresh(false) }.isFailure)
@@ -310,9 +331,9 @@ class DefaultGalleryRepositoryTest {
             assertFalse(legacy.exists())
             assertEquals(preview.path, repository.observeGallery().first().single().previewReference)
 
-            val changed = object : CloudCatalogSource by OneItemCloudSource {
+            val changed = object : CloudCatalogSource by cloud {
                 override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
-                    val page = OneItemCloudSource.fetchPage(cursor, limit)
+                    val page = cloud.fetchPage(cursor, limit)
                     return page.copy(records = page.records.map { it.copy(resourceFingerprint = "new-photo-bytes") })
                 }
             }
@@ -324,11 +345,11 @@ class DefaultGalleryRepositoryTest {
     }
 
     @Test fun differentThumbnailsDownloadConcurrentlyWithoutFetchingOriginals() = runBlocking<Unit> {
-        val cache = MediaFileCache(ApplicationProvider.getApplicationContext()).also { it.clearAll() }
+        val cache = MediaFileCache(ApplicationProvider.getApplicationContext(), availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
         val bothStarted = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
         val started = AtomicInteger()
-        val cloud = object : CloudCatalogSource by PagedCloudSource(2) {
+        val cloud = object : CloudCatalogSource by paged(2) {
             override suspend fun writePreview(mediaId: String, output: OutputStream) {
                 if (started.incrementAndGet() == 2) bothStarted.complete(Unit)
                 finish.await()
@@ -352,11 +373,11 @@ class DefaultGalleryRepositoryTest {
 
     @Test
     fun failedCloudRefreshStillPublishesDeviceScanAndRetainsOfflineOriginal() = runBlocking<Unit> {
-        val cache = MediaFileCache(ApplicationProvider.getApplicationContext()).also { it.clearAll() }
-        val initial = DefaultGalleryRepository(database, OneItemCloudSource, null, cache)
+        val cache = MediaFileCache(ApplicationProvider.getApplicationContext(), availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
+        val initial = DefaultGalleryRepository(database, cloud, null, cache)
         initial.refresh(false)
         initial.keepOriginalOffline(ITEM_ID)
-        val brokenCloud = object : CloudCatalogSource by OneItemCloudSource {
+        val brokenCloud = object : CloudCatalogSource by cloud {
             override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage = throw java.io.IOException("Offline")
         }
         val device = object : me.lvca.alba.engine.source.DeviceCatalogSource {
@@ -371,98 +392,10 @@ class DefaultGalleryRepositoryTest {
         cache.clearAll()
     }
 
-    private object OneItemCloudSource : CloudCatalogSource {
-        override val accountLabel: String = "test"
-
-        override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage = CloudCatalogPage(
-            records = listOf(
-                RemoteMediaRecord(
-                    id = ITEM_ID,
-                    fileName = "fixture.jpg",
-                    capturedAtEpochMillis = 1000L,
-                    width = 1200,
-                    height = 900,
-                    sourceRevision = "1",
-                    accentStartArgb = 0xFF000000,
-                    accentEndArgb = 0xFFFFFFFF,
-                ),
-            ),
-            nextCursor = null,
-            changeToken = "1",
-        )
-
-        override suspend fun writePreview(mediaId: String, output: OutputStream) {
-            output.write(byteArrayOf(1, 2, 3))
-        }
-
-        override suspend fun writeOriginal(mediaId: String, output: OutputStream) {
-            output.write(byteArrayOf(4, 5, 6))
-        }
-    }
-
-    private class PagedCloudSource(itemCount: Int) : CloudCatalogSource {
-        private val records = List(itemCount) { index ->
-            RemoteMediaRecord(
-                id = "icloud:test:$index",
-                fileName = "$index.jpg",
-                capturedAtEpochMillis = index.toLong(),
-                width = 100,
-                height = 100,
-                sourceRevision = "1",
-                accentStartArgb = 0,
-                accentEndArgb = 0,
-            )
-        }
-
-        override val accountLabel = "paged-test"
-
-        override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
-            val start = cursor?.toInt() ?: 0
-            val end = minOf(start + limit, records.size)
-            return CloudCatalogPage(
-                records = records.subList(start, end),
-                nextCursor = end.takeIf { it < records.size }?.toString(),
-                changeToken = end.toString(),
-            )
-        }
-
-        override suspend fun writePreview(mediaId: String, output: OutputStream) = Unit
-
-        override suspend fun writeOriginal(mediaId: String, output: OutputStream) = Unit
-    }
-
-    private class BlockingCloudSource : CloudCatalogSource {
-        val firstFetchStarted = CompletableDeferred<Unit>()
-        val releaseFirstFetch = CompletableDeferred<Unit>()
-        val fetchCount = AtomicInteger()
-        val maxConcurrentFetches = AtomicInteger()
-        private val activeFetches = AtomicInteger()
-
-        override val accountLabel = "blocking-test"
-
-        override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
-            val call = fetchCount.incrementAndGet()
-            val active = activeFetches.incrementAndGet()
-            maxConcurrentFetches.updateAndGet { previous -> maxOf(previous, active) }
-            return try {
-                if (call == 1) {
-                    firstFetchStarted.complete(Unit)
-                    releaseFirstFetch.await()
-                }
-                CloudCatalogPage(
-                    records = emptyList(),
-                    nextCursor = null,
-                    changeToken = call.toString(),
-                )
-            } finally {
-                activeFetches.decrementAndGet()
-            }
-        }
-
-        override suspend fun writePreview(mediaId: String, output: OutputStream) = Unit
-
-        override suspend fun writeOriginal(mediaId: String, output: OutputStream) = Unit
-    }
+    private fun paged(itemCount: Int) = FakeCloudSource(
+        List(itemCount) { index -> RemoteMediaRecord("icloud:test:$index", "$index.jpg", index.toLong(), 100, 100, "1", 0, 0) },
+        accountLabel = "paged-test",
+    )
 
     private companion object {
         const val ITEM_ID = "icloud:test:1"

@@ -2,6 +2,7 @@ package me.lvca.alba.engine.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.lvca.alba.engine.cache.MediaFileCache
@@ -10,24 +11,17 @@ import me.lvca.alba.engine.model.*
 import me.lvca.alba.engine.source.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class GalleryDisplaySafetyTest {
     @Test fun deviceOnlyRefreshWorksWithoutACloudConnectionAndCloudEditsPublishAfterConfirmation() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
-        val cache = MediaFileCache(context)
-        var cloudReads = 0; var reject = false; var trashed = false; var membership = true
-        val cloud = object : CloudCatalogSource {
-            override val accountLabel = "test"
-            private fun photo() = RemoteMediaRecord("cloud", "one.jpg", 1, 20, 20, "one", 0, 0, isTrashed = trashed)
-            override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage { cloudReads++; return CloudCatalogPage(if (trashed) emptyList() else listOf(photo()), null, "") }
-            override suspend fun recentlyDeleted() = if (trashed) listOf(photo()) else emptyList()
-            override suspend fun collections() = CollectionSnapshot(listOf(GalleryCollection("album", "Album")), mapOf("album" to if (membership) setOf("cloud") else emptySet()))
-            override suspend fun removeFromAlbum(id: String, mediaIds: List<String>) { check(!reject); membership = false }
-            override suspend fun setCloudTrashed(mediaIds: List<String>, trashed: Boolean) { check(!reject); setTrash(trashed) }
-            private fun setTrash(value: Boolean) { trashed = value }
-            override suspend fun writePreview(mediaId: String, output: java.io.OutputStream) { output.write(1) }
-            override suspend fun writeOriginal(mediaId: String, output: java.io.OutputStream) { output.write(2) }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE })
+        val cloud = FakeCloudSource(listOf(RemoteMediaRecord("cloud", "one.jpg", 1, 20, 20, "one", 0, 0))).apply {
+            collections = CollectionSnapshot(listOf(GalleryCollection("album", "Album")), mapOf("album" to setOf("cloud")))
+            original = byteArrayOf(2)
         }
         val device = object : DeviceCatalogSource {
             override suspend fun scanImages() = listOf(DeviceMediaRecord("device", "local.jpg", 1, 20, 20, "content://media/external/images/media/1", "revision"))
@@ -36,15 +30,15 @@ class GalleryDisplaySafetyTest {
         val repository = DefaultGalleryRepository(db, cloud, device, cache)
         try {
             repository.refreshDevice()
-            assertEquals(0, cloudReads)
+            assertEquals(0, cloud.fetches)
             assertEquals("device", repository.observeGallery().first().single().id)
             repository.refresh(true); repository.keepOriginalOffline("cloud")
-            reject = true
+            cloud.rejectEdits = true
             assertTrue(runCatching { repository.removeFromAlbum("album", listOf("cloud")) }.isFailure)
             assertTrue(runCatching { repository.setCloudTrashed(listOf("cloud"), true) }.isFailure)
             var item = repository.observeGallery().first().first { it.id == "cloud" }
             assertFalse(item.isTrashed); assertTrue("album" in item.collectionIds)
-            reject = false
+            cloud.rejectEdits = false
             repository.removeFromAlbum("album", listOf("cloud")); repository.setCloudTrashed(listOf("cloud"), true); repository.refresh(true)
             item = repository.observeGallery().first().first { it.id == "cloud" }
             assertTrue(item.isTrashed); assertFalse("album" in item.collectionIds)
@@ -56,13 +50,8 @@ class GalleryDisplaySafetyTest {
     @Test fun viewerCacheIsTemporaryAndLocalFavoritesSurviveRefreshAndSignout() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
-        val cache = MediaFileCache(context)
-        val cloud = object : CloudCatalogSource {
-            override val accountLabel = "test"
-            override suspend fun fetchPage(cursor: String?, limit: Int) = CloudCatalogPage(listOf(RemoteMediaRecord("cloud", "one.jpg", 1, 20, 20, "one", 0, 0)), null, "")
-            override suspend fun writePreview(mediaId: String, output: java.io.OutputStream) { output.write(byteArrayOf(1)) }
-            override suspend fun writeOriginal(mediaId: String, output: java.io.OutputStream) { output.write(byteArrayOf(2, 3)) }
-        }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE })
+        val cloud = FakeCloudSource(listOf(RemoteMediaRecord("cloud", "one.jpg", 1, 20, 20, "one", 0, 0))).apply { original = byteArrayOf(2, 3) }
         var deviceVisible = true
         val device = object : DeviceCatalogSource {
             override suspend fun scanImages() = if (!deviceVisible) emptyList() else listOf(DeviceMediaRecord("device", "local.jpg", 1, 20, 20, "content://media/external/images/media/1", "revision", deviceFolderId = "device-folder:camera", deviceFolderName = "Camera"))

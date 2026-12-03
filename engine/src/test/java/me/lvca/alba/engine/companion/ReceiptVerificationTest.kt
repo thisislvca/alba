@@ -1,51 +1,21 @@
 package me.lvca.alba.engine.companion
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import me.lvca.alba.engine.cache.UploadStagingStore
-import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.database.TransferState
 import me.lvca.alba.engine.database.VerificationProofEntity
-import me.lvca.alba.engine.model.RemoteRecordRef
+import me.lvca.alba.engine.model.AutomaticBackupPolicy
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.engine.model.UserSelectedPhoto
 import me.lvca.alba.engine.model.WakeReason
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
 
 /**
  * An upload is backed up when Apple's receipt for the exact bytes sent matches the new CPLMaster in iCloud's change
  * feed: same size, same checksum, and a fingerprint equal to that checksum. Nothing is downloaded on that path.
  */
-@RunWith(AndroidJUnit4::class)
-class ReceiptVerificationTest {
-    private lateinit var context: Context
-    private lateinit var database: AlbaDatabase
-    private lateinit var staging: UploadStagingStore
-    private val phone by lazy { TestPhone(context) }
-    private val icloud = TestICloud()
-    private var clock = NOW
-
-    @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        database = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).allowMainThreadQueries().build()
-        staging = UploadStagingStore(context).also { it.sweepOrphans(emptySet(), minimumAgeMillis = 0) }
-    }
-
-    @After
-    fun tearDown() {
-        database.close()
-        staging.sweepOrphans(emptySet(), minimumAgeMillis = 0)
-    }
-
+class ReceiptVerificationTest : BackupHarness() {
     @Test
     fun aReceiptMatchBacksUpWithoutDownloadingTheOriginal() = runBlocking {
         val photos = companion()
@@ -96,7 +66,7 @@ class ReceiptVerificationTest {
 
         photos.wake(WakeReason.USER_REQUESTED)
 
-        assertEquals(TransferState.AMBIGUOUS, transferState())
+        assertEquals(TransferState.AMBIGUOUS, state())
         assertEquals(0, icloud.downloads)
         photos.wake(WakeReason.USER_REQUESTED)
         assertEquals(1, icloud.registrations)
@@ -111,7 +81,7 @@ class ReceiptVerificationTest {
 
         photos.wake(WakeReason.USER_REQUESTED)
 
-        assertEquals(TransferState.VERIFIED, transferState())
+        assertEquals(TransferState.VERIFIED, state())
         assertEquals(0, icloud.downloads)
         assertEquals(VerificationProofEntity.METHOD_RECEIPT, proofMethods().single())
         assertEquals(1, icloud.registrations)
@@ -127,7 +97,7 @@ class ReceiptVerificationTest {
 
         photos.wake(WakeReason.USER_REQUESTED)
 
-        assertEquals(TransferState.VERIFIED, transferState())
+        assertEquals(TransferState.VERIFIED, state())
         assertEquals(1, icloud.downloads)
         assertEquals(VerificationProofEntity.METHOD_BYTES, proofMethods().single())
     }
@@ -138,40 +108,15 @@ class ReceiptVerificationTest {
         photos.uploadSelected(UserSelectedPhoto(original.contentUri, original.fileName))
 
         photos.wake(WakeReason.USER_REQUESTED)
-        assertEquals("No match is not verified", TransferState.READ_FAILURE, transferState())
+        assertEquals("No match is not verified", TransferState.READ_FAILURE, state())
 
         clock += RECONCILIATION_DEADLINE_MILLIS
         photos.wake(WakeReason.USER_REQUESTED)
 
-        assertEquals("Unmatched by the deadline goes to the existing uncertainty handling", TransferState.NOT_OBSERVED, transferState())
+        assertEquals("Unmatched by the deadline goes to the existing uncertainty handling", TransferState.NOT_OBSERVED, state())
         assertEquals(0, proofMethods().size)
         assertEquals("Never downloaded, and never uploaded again", 0 to 1, icloud.downloads to icloud.registrations)
     }
 
-    private suspend fun transferState() = database.transferDao().observeTransfers().first().single().state
-
-    private fun proofMethods(): List<String> = database.query("SELECT method FROM verification_proofs", null).use { cursor ->
-        buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
-    }
-
-    private fun companion() = DefaultPhotoCompanion(
-        database = database,
-        originals = phone,
-        staging = staging,
-        protocol = icloud,
-        scheduler = NoWakeups,
-        now = { clock },
-        elapsedRealtime = { clock },
-    )
-
-    private fun TestICloud.pairLike(bytes: ByteArray, master: String) = me.lvca.alba.engine.model.RemotePairCandidate(
-        RemoteRecordRef(master, "tag"), RemoteRecordRef("asset-of-$master", "tag"),
-        relationIsCurrent = true, masterDeleted = false, assetDeleted = false, originalResourceIdentity = "resource:$master",
-        originalByteCount = bytes.size.toLong(), originalFileChecksum = TestICloud.checksum(bytes),
-        originalFingerprint = TestICloud.checksum(bytes),
-    ).also { stored[master] = bytes }
-
-    private companion object {
-        const val NOW = 1_000_000L
-    }
+    override fun companion() = companion(policy = AutomaticBackupPolicy { false })
 }

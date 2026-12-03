@@ -20,7 +20,6 @@ import me.lvca.alba.engine.model.RefreshTrace
 import me.lvca.alba.engine.model.SharedAlbumGeneration
 import me.lvca.alba.engine.model.SharedAlbumInfo
 import me.lvca.alba.engine.model.SharedAlbumRole
-import me.lvca.alba.engine.source.CloudCatalogPage
 import me.lvca.alba.engine.source.CloudCatalogSource
 import me.lvca.alba.engine.source.CloudChanges
 import me.lvca.alba.engine.source.CollectionSnapshot
@@ -37,7 +36,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.IOException
-import java.io.OutputStream
 
 /** A refresh publishes the library and albums first, and shared albums on their own once they are read. */
 @RunWith(AndroidJUnit4::class)
@@ -112,33 +110,30 @@ class StagedRefreshTest {
         override val retryAfterMillis: Long? = null
     }
 
-    private class Source : CloudCatalogSource {
-        override val accountLabel = ACCOUNT
+    /** One personal photo in one album, and a shared album read last, which can wait or be throttled. */
+    private class Source(
+        private val library: FakeCloudSource = FakeCloudSource(
+            listOf(RemoteMediaRecord(PERSONAL_PHOTO, "IMG_1.JPG", 1, 10, 10, "rev-1", 0, 0, masterRecordName = "master-1", assetRecordName = "asset-1")),
+            accountLabel = ACCOUNT,
+        ).apply {
+            collections = CollectionSnapshot(listOf(GalleryCollection(PERSONAL_ALBUM, "Trips")), mapOf(PERSONAL_ALBUM to setOf(PERSONAL_PHOTO)))
+            original = byteArrayOf(1, 2)
+            val album = GalleryCollection(SHARED_ALBUM, "Family", shared = SharedAlbumInfo(SharedAlbumGeneration.LEGACY, SharedAlbumRole.VIEWER))
+            shared = SharedCatalogSnapshot(listOf(RemoteMediaRecord(SHARED_PHOTO, "shared.JPG", 2, 10, 10, "rev-s", 0, 0)),
+                CollectionSnapshot(listOf(album), mapOf(SHARED_ALBUM to setOf(SHARED_PHOTO))))
+        },
+    ) : CloudCatalogSource by library {
         var beforeShared: suspend () -> Unit = {}
         var sharedThrottles = 0
 
-        private fun personal() = RemoteMediaRecord(PERSONAL_PHOTO, "IMG_1.JPG", 1, 10, 10, "rev-1", 0, 0,
-            masterRecordName = "master-1", assetRecordName = "asset-1")
-
-        override suspend fun captureSyncToken(): String? = null
-        override suspend fun libraryItemCount() = 1
-        override suspend fun libraryRecords(assetRecordNames: List<String>) = LibraryLookup(listOf(personal()), emptySet())
-        override suspend fun setFavorite(mediaId: String, favorite: Boolean) = Unit
-        override suspend fun fetchPage(cursor: String?, limit: Int) = CloudCatalogPage(listOf(personal()), null, "rank:0")
+        override suspend fun libraryItemCount() = library.records.size
+        override suspend fun libraryRecords(assetRecordNames: List<String>) = LibraryLookup(library.records, emptySet())
         override suspend fun changes(token: String, known: KnownCloudRecords) = CloudChanges(emptyList(), emptySet(), token, false)
-        override suspend fun hiddenMedia() = emptyList<RemoteMediaRecord>()
-        override suspend fun recentlyDeleted() = emptyList<RemoteMediaRecord>()
-        override suspend fun collections() =
-            CollectionSnapshot(listOf(GalleryCollection(PERSONAL_ALBUM, "Trips")), mapOf(PERSONAL_ALBUM to setOf(PERSONAL_PHOTO)))
         override suspend fun sharedAlbums(): SharedCatalogSnapshot {
             beforeShared()
             if (sharedThrottles > 0) { sharedThrottles--; throw Throttled() }
-            val photo = RemoteMediaRecord(SHARED_PHOTO, "shared.JPG", 2, 10, 10, "rev-s", 0, 0)
-            val album = GalleryCollection(SHARED_ALBUM, "Family", shared = SharedAlbumInfo(SharedAlbumGeneration.LEGACY, SharedAlbumRole.VIEWER))
-            return SharedCatalogSnapshot(listOf(photo), CollectionSnapshot(listOf(album), mapOf(SHARED_ALBUM to setOf(SHARED_PHOTO))))
+            return library.sharedAlbums()
         }
-        override suspend fun writePreview(mediaId: String, output: OutputStream) = output.write(byteArrayOf(1))
-        override suspend fun writeOriginal(mediaId: String, output: OutputStream) = output.write(byteArrayOf(1, 2))
     }
 
     private companion object {

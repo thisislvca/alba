@@ -2,6 +2,7 @@ package me.lvca.alba.engine.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.lvca.alba.engine.cache.MediaFileCache
@@ -10,13 +11,15 @@ import me.lvca.alba.engine.model.*
 import me.lvca.alba.engine.source.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
 import java.io.OutputStream
 
+@RunWith(AndroidJUnit4::class)
 class SharedGalleryRepositoryTest {
     @Test fun firstRefreshStillPublishesPersonalPhotosWhenSharedServiceIsUnavailable() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
-        val cache = MediaFileCache(context)
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE })
         val source = Source().apply { offline = true }
         val repo = DefaultGalleryRepository(db, source, null, cache)
         try {
@@ -31,7 +34,7 @@ class SharedGalleryRepositoryTest {
     @Test fun offlineSharedCopiesSurviveErrorsAndNeverEnterPersonalChangesOrEdits() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
-        val cache = MediaFileCache(context).also { it.clearAll() }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
         val source = Source()
         val repo = DefaultGalleryRepository(db, source, null, cache)
         try {
@@ -69,7 +72,7 @@ class SharedGalleryRepositoryTest {
     @Test fun directPhoneContributionStagesValidatedOriginalWithoutPersonalBackupProof() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
-        val cache = MediaFileCache(context).also { it.clearAll() }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
         val image = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
         val bytes = java.io.ByteArrayOutputStream().also { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
         image.recycle()
@@ -92,10 +95,11 @@ class SharedGalleryRepositoryTest {
         } finally { cache.clearAll(); db.close() }
     }
 
-    private class Source : CloudCatalogSource {
+    /** One personal photo and a Family shared album holding a copy with the same record names; edits are the library's. */
+    private class Source(private val library: FakeCloudSource = FakeCloudSource()) : CloudCatalogSource by library {
         var contributor = false; var uploaded = byteArrayOf()
-        var offline = false; var revoked = false; var edits = 0; var known = emptyList<String>(); var personalName = "same.jpg"
-        override val accountLabel = "test"
+        var offline = false; var revoked = false; var known = emptyList<String>(); var personalName = "same.jpg"
+        val edits get() = library.edits.size
         private fun record(id: String) = RemoteMediaRecord(id, if(id == "icloud:test:asset") personalName else "same.jpg", 1000, 640, 480, "m:a", 0, 0,
             masterRecordName = "master", assetRecordName = "asset", resourceFingerprint = "bytes")
         override suspend fun fetchPage(cursor: String?, limit: Int) = CloudCatalogPage(listOf(record("icloud:test:asset")), null, "token")
@@ -104,7 +108,7 @@ class SharedGalleryRepositoryTest {
             this.known = known.assetRecordNames("master")
             return CloudChanges(listOf(record("icloud:test:asset")), emptySet(), "token", false)
         }
-        override suspend fun collections() = CollectionSnapshot(listOf(GalleryCollection("personal-album", "Personal")), emptyMap())
+        init { library.collections = CollectionSnapshot(listOf(GalleryCollection("personal-album", "Personal")), emptyMap()) }
         override suspend fun sharedAlbums(): SharedCatalogSnapshot {
             if(offline) throw java.io.IOException("offline")
             if(revoked) return SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()))
@@ -119,12 +123,6 @@ class SharedGalleryRepositoryTest {
             assertTrue(runCatching { source.openOnce() }.isFailure)
             return true
         }
-        override suspend fun setFavorite(mediaId: String, favorite: Boolean) { edits++ }
-        override suspend fun setCloudTrashed(mediaIds: List<String>, trashed: Boolean) { edits++ }
-        override suspend fun addToAlbum(id: String, mediaIds: List<String>) { edits++ }
-        override suspend fun deleteAlbum(id: String) { edits++ }
-        override suspend fun writePreview(mediaId: String, output: OutputStream) { output.write(byteArrayOf(1)) }
-        override suspend fun writeOriginal(mediaId: String, output: OutputStream) { output.write(byteArrayOf(1, 2, 3)) }
         companion object { const val ALBUM = "shared:test:legacy:owner:album"; const val SHARED = "$ALBUM:asset" }
     }
 }

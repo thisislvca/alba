@@ -1,24 +1,14 @@
 package me.lvca.alba.engine.companion
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import me.lvca.alba.engine.cache.UploadStagingStore
-import me.lvca.alba.engine.database.AlbaDatabase
-import me.lvca.alba.engine.model.AutomaticBackupPolicy
-import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.engine.model.WakeReason
-import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
 import java.io.File
 
 /**
@@ -26,27 +16,12 @@ import java.io.File
  * after it was queued, or while it was being sent, never reaches iCloud in that state: the upload stops before its last
  * bytes, and the item is read again and uploads its new version.
  */
-@RunWith(AndroidJUnit4::class)
-class InPlaceUploadTest {
-    private lateinit var context: Context
-    private lateinit var database: AlbaDatabase
-    private lateinit var staging: UploadStagingStore
-    private val phone by lazy { TestPhone(context).apply { readsInPlace = true } }
-    private val icloud = TestICloud()
-    private var clock = NOW
+class InPlaceUploadTest : BackupHarness() {
     private val stagingDirectory get() = File(context.filesDir, "upload_staging")
 
     @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        database = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).allowMainThreadQueries().build()
-        staging = UploadStagingStore(context).also { it.sweepOrphans(emptySet(), minimumAgeMillis = 0) }
-    }
-
-    @After
-    fun tearDown() {
-        database.close()
-        staging.sweepOrphans(emptySet(), minimumAgeMillis = 0)
+    fun readInPlace() {
+        phone.readsInPlace = true
     }
 
     @Test
@@ -104,28 +79,5 @@ class InPlaceUploadTest {
         assertTrue("The edited version is what reached iCloud", icloud.stored.values.any { it.contentEquals(edited) })
     }
 
-    private fun uncertaintyReasons(): List<String> = database.query("SELECT reason FROM upload_uncertainties", null).use { cursor ->
-        buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
-    }
-
-    private suspend fun enrolled(): DefaultPhotoCompanion {
-        val photos = DefaultPhotoCompanion(
-            database = database,
-            originals = phone,
-            staging = staging,
-            protocol = icloud,
-            scheduler = NoWakeups,
-            now = { clock },
-            automaticBackupPolicy = AutomaticBackupPolicy { true },
-            elapsedRealtime = { clock },
-        )
-        val draft = photos.beginBackupEnrollment(BackupScope.CAMERA_MEDIA)
-        photos.acceptBackupDisclosure(draft.id)
-        photos.finishBackupEnrollment(draft.id, includeExisting = false)
-        return photos
-    }
-
-    private companion object {
-        const val NOW = 1_000_000L
-    }
+    private fun uncertaintyReasons() = strings("SELECT reason FROM upload_uncertainties")
 }

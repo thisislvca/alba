@@ -3,6 +3,7 @@ package me.lvca.alba.engine.repository
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import me.lvca.alba.engine.cache.*
@@ -12,9 +13,10 @@ import me.lvca.alba.engine.model.*
 import me.lvca.alba.engine.source.*
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.OutputStream
+import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
 
+@RunWith(AndroidJUnit4::class)
 class GalleryDownloadControlsTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private fun database() = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
@@ -149,13 +151,9 @@ class GalleryDownloadControlsTest {
 
     @Test fun cleanupSeparatesThumbnailsViewingCacheAndOfflineOriginals() = runBlocking {
         val db = database()
-        val cache = MediaFileCache(context).also { it.clearAll() }
-        val source = object : CloudCatalogSource {
-            override val accountLabel = "account"
-            override suspend fun fetchPage(cursor: String?, limit: Int) = CloudCatalogPage(listOf(RemoteMediaRecord("photo", "photo.jpg", 1, 10, 10, "one", 0, 0)), null, "")
-            override suspend fun writePreview(mediaId: String, output: OutputStream) { output.write(byteArrayOf(1)) }
-            override suspend fun writeOriginal(mediaId: String, output: OutputStream) { output.write(byteArrayOf(2, 3)) }
-        }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
+        val source = FakeCloudSource(listOf(RemoteMediaRecord("photo", "photo.jpg", 1, 10, 10, "one", 0, 0)), accountLabel = "account")
+            .apply { original = byteArrayOf(2, 3) }
         val repository = DefaultGalleryRepository(db, source, null, cache)
         try {
             repository.refresh(false); repository.ensurePreview("photo"); repository.ensureViewer("photo"); repository.keepOriginalOffline("photo")

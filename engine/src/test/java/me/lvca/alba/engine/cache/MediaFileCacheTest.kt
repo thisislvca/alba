@@ -14,7 +14,7 @@ class MediaFileCacheTest {
     @Test
     fun writesSurviveAndroidPurgingTheCacheDirectory() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val cache = MediaFileCache(context)
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE })
         val bytes = byteArrayOf(1, 2, 3)
 
         // Android deletes cacheDir contents, directories included, when storage runs low.
