@@ -85,7 +85,7 @@ jobs:
       - name: Lint and static analysis
         id: lint
         if: ${{ !cancelled() }}
-        run: ./gradlew lintDebug detekt ktlintCheck --no-daemon --console=plain
+        run: ./gradlew lintDebug detekt ktlintCheck :app:checkReleaseExcludesFixtures --no-daemon --console=plain
       # From the JUnit XML and Roborazzi's results summary, not the logs: true only when every failed test is a
       # screenshot difference (changed, or new without a golden), or when goldens are left over from removed tests, and
       # the build and the static checks passed.

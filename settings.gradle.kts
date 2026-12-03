@@ -20,4 +20,5 @@ rootProject.name = "Alba"
 include(":app")
 include(":engine")
 include(":protocol-icloud-web")
+include(":fixture-library")
 include(":benchmark")
