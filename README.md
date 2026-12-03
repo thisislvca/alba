@@ -37,14 +37,6 @@ It keeps a local catalog and downloaded previews on your phone, so you can still
 
 Your password and verification codes aren't saved. Your sign-in session is stored encrypted on your phone. See [Privacy](PRIVACY.md) for the details, including optional crash reporting.
 
-## Try the demo
-
-In a debug build (`me.lvca.alba.dev`), choose **Try the demo** under the sign-in form; no Apple Account is needed. Release builds start at sign-in and don't offer the demo. Browse the bundled library, albums, videos and editor. Library refresh reads the sample catalog locally.
-
-Open the profile icon, then **Backup → Try sample backup** to walk through consent, queue progress and completion. The backup walkthrough is simulated: it never reads phone photos, requests photo permissions or uploads to Apple. Use the interruption and Wi-Fi controls to pause and resume it, then preview freeing space with imaginary copies (no real files are deleted). Stop and restart it to repeat; its state resets when leaving demo mode or restarting the app. Real iCloud authentication, transfers and remote verification still require an Apple Account.
-
-The **+** button can add a bundled sample or a selected photo/video to the demo library. Android’s **Share to Alba** and **Open with Alba** screens can also import into demo after confirmation. Selected files are kept in private temporary storage, never uploaded, and cleared on the next app process start. Shared albums support real sample-state changes: accepting/declining incoming invitations, approving/denying requests, selecting a cover, contributing selected media, and saving a shared copy to the sample personal library. Demo sharing screens label all people, invitations and nonfunctional public URLs as samples; no invitations are sent or links published.
-
 ## Build
 
 Run Gradle with JDK 21 (Android Studio's bundled JDK works) and Android SDK 37 with build tools 37.0.0. The build sets no Gradle Java toolchain: it compiles with the JDK that runs Gradle and targets Java 17 bytecode. Set `JAVA_HOME` and `ANDROID_SDK_ROOT`, then run:
@@ -86,7 +78,7 @@ Tests run at the lowest layer that can show the behaviour:
 | Layer | Where | What belongs there |
 | --- | --- | --- |
 | Plain JVM | `*/src/test` | Logic, state machines, gesture and layout maths, protocol and catalog code. |
-| Robolectric UI | `app/src/test` | A screen or component rendered from fixed state with `setAlbaContent` / `testAlbaActions`: what it shows, what each control calls, dialogs, sheets and restoration. Whole-app journeys (navigation, the viewer's gestures, albums, shared albums, the demo's uploads and backup) run the real app through `AlbaAppRule`, signed in to the fixture account with its library loaded before the test starts. |
+| Robolectric UI | `app/src/test` | A screen or component rendered from fixed state with `setAlbaContent` / `testAlbaActions`: what it shows, what each control calls, dialogs, sheets and restoration. Whole-app journeys (navigation, the viewer's gestures, albums, shared albums) run the real app through `AlbaAppRule`, signed in to the fixture account with its library loaded before the test starts. |
 | Screenshot goldens | `app/src/test/.../screenshots`, images in `app/src/test/screenshots` | How the main states look on a standard and a compact phone, a wide window, dark theme and font scale 1.3 (Roborazzi). |
 | Device | `*/src/androidTest` | What only a device shows: video decoding, MediaStore and the system trash dialog, intents and link routing, WorkManager and jobs, the Keystore, locale changes, real system bars and rendering. |
 
@@ -130,7 +122,7 @@ To look at the images locally, `./gradlew :app:testDebugUnitTest --tests '*Scree
 
 ### Store and README screenshots
 
-Store artwork stays a device capture, because it should show real hardware rendering of the demo photos. Tests that capture it carry `@ScreenshotCapture` and run only when asked for:
+Store artwork stays a device capture, because it should show real hardware rendering of the fixture library's photos. Tests that capture it carry `@ScreenshotCapture` and run only when asked for:
 
 ```sh
 ALBA_AVD_NAME=your_avd scripts/run_android_tests.sh :app:connectedDebugAndroidTest \

@@ -43,7 +43,6 @@ import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.actions.MediaWork
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.messages.UiMessage
-import me.lvca.alba.app.platform.demoEntry
 import me.lvca.alba.app.transfers.TransferState
 import me.lvca.alba.app.ui.account.ICloudAccountScreen
 import me.lvca.alba.app.ui.designsystem.AccountIdentity
@@ -219,8 +218,6 @@ fun AlbaApp(
                                 mediaBusy = mediaWork.busy,
                                 diagnostics = diagnostics,
                                 actions = actions,
-                                // Only an unconnected library can switch to the demo, and only where the build offers it.
-                                tryDemo = demoEntry(actions::startDemo).takeIf { session.accountState == ICloudAccountState.SignedOut },
                             )
                         }
                     }

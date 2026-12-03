@@ -27,7 +27,6 @@ internal fun AccountDiagnostics(state: SessionState, check: () -> Unit) {
     val info = state.accountInfo
     val signedIn = state.accountState as? ICloudAccountState.SignedIn
     val status = when {
-        state.accountState == ICloudAccountState.Demo -> R.string.no_apple_account_connected
         signedIn?.status == SessionStatus.EXPIRED -> R.string.sign_in_expired_saved_copies_available
         signedIn?.status == SessionStatus.PHOTOS_NOT_ENABLED -> R.string.icloud_photos_is_not_active
         signedIn?.status == SessionStatus.OFFLINE -> R.string.could_not_verify_session_saved_copies_available

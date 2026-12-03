@@ -38,7 +38,7 @@ interface OfflinePhotosScheduler {
     fun cancel()
 
     companion object {
-        /** Schedules nothing, for tests and the demo. */
+        /** Schedules nothing, for tests. */
         val NONE = object : OfflinePhotosScheduler {
             override fun schedule(replace: Boolean) = Unit
             override fun cancel() = Unit
@@ -149,7 +149,7 @@ class OfflinePhotosWorker(context: Context, params: WorkerParameters) : Coroutin
         val restored = runCatching { accounts.restore() }.exceptionOrNull()?.also { if (it is CancellationException) throw it } == null
         val decision = if (restored) accounts.backgroundSessionDecision() else BackgroundSessionDecision.RETRY
         // An expired sign-in waits quietly: signing in again schedules the fill. Only a signed-in iCloud library is
-        // filled: never the demo, and nothing once signed out.
+        // filled: nothing once signed out.
         if (decision == BackgroundSessionDecision.RETRY) return Result.retry()
         if (decision == BackgroundSessionDecision.PAUSE || accounts.state.value !is ICloudAccountState.SignedIn) return Result.success()
         val outcome = graph.offlineFill.run(keepGoing = {

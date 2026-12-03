@@ -36,7 +36,6 @@ class SessionExpiredPromptTest {
         assertFalse(showsExpiredPrompt(ICloudAccountState.SignedIn("alex@example.com", SessionStatus.VERIFIED), false, false, false))
         assertFalse(showsExpiredPrompt(ICloudAccountState.SignedIn("alex@example.com", SessionStatus.PHOTOS_NOT_ENABLED), false, false, false))
         assertFalse(showsExpiredPrompt(ICloudAccountState.SignedOut, false, false, false))
-        assertFalse(showsExpiredPrompt(ICloudAccountState.Demo, false, false, false))
     }
 
     @Test fun thePromptSaysBackupIsPausedAndOffersSignIn() {

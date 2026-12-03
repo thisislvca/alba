@@ -297,7 +297,7 @@ class FixtureICloudCatalogSource(
         if (hidden) this.hidden.addAll(mediaIds) else this.hidden.removeAll(mediaIds.toSet())
     }
     override suspend fun storageUsage() = me.lvca.alba.engine.model.CloudStorageUsage(3_277L shl 20, 5L shl 30, listOf(me.lvca.alba.engine.model.StorageCategory("Photos", 2_867L shl 20),
-            me.lvca.alba.engine.model.StorageCategory("Other", 410L shl 20)), System.currentTimeMillis(), isDemo = true)
+            me.lvca.alba.engine.model.StorageCategory("Other", 410L shl 20)), System.currentTimeMillis())
     override suspend fun writeMotion(mediaId: String, output: OutputStream) {
         require(requireFixture(mediaId).index == 20)
         requireNotNull(openVideo).invoke().use { it.copyTo(output) }

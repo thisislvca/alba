@@ -60,7 +60,6 @@ internal fun testAlbaActions(
     continuePastUnresolved: (TransferId) -> Unit = {},
     moveVerifiedPhotoToTrash: (String) -> Unit = {},
     openAccount: () -> Unit = {},
-    startDemo: () -> Unit = {},
     openHidden: () -> Unit = {},
     setHidden: (List<String>, Boolean) -> Unit = { _, _ -> },
     expandBurst: (String, Boolean) -> Unit = { _, _ -> },
@@ -96,7 +95,7 @@ internal fun testAlbaActions(
     val onClearLocalMedia = clearLocalMedia; val onCheckConnection = checkConnection; val onSubmitTwoFactor = submitTwoFactor
     val onSignIn = signIn; val onCloseAccount = closeAccount
     val onRequestDevicePhotos = requestDevicePhotos; val onPickUpload = pickUpload; val onContinue = continuePastUnresolved
-    val onMoveVerifiedPhotoToTrash = moveVerifiedPhotoToTrash; val onOpenAccount = openAccount; val onStartDemo = startDemo
+    val onMoveVerifiedPhotoToTrash = moveVerifiedPhotoToTrash; val onOpenAccount = openAccount
     val onOpenHidden = openHidden; val onSetHidden = setHidden; val onExpandBurst = expandBurst
     val onRetry = retryTransfer; val onRetryAll = retryAllTransfers; val onCancelUploads = cancelUploads; val onFreeUp = freeUpSpace
     val onSettings = setBackupSettings; val onOpenBackup = openBackup; val onOpenPermissions = openPermissions; val onRetryStorage = retryAfterStorageFull
@@ -145,7 +144,6 @@ internal fun testAlbaActions(
         override fun requestDevicePhotos() = onRequestDevicePhotos()
         override fun pickUpload() = onPickUpload()
         override fun continuePastUnresolved(transferId: TransferId) = onContinue(transferId)
-        override fun demoBackupAction(transferId: TransferId) = onContinue(transferId)
         override fun moveVerifiedPhotoToTrash(mediaId: String) = onMoveVerifiedPhotoToTrash(mediaId)
 
         override fun dismissMessage() = Unit
@@ -160,7 +158,6 @@ internal fun testAlbaActions(
         override fun prefetchPreviews(mediaIds: List<String>) = Unit
         override fun refresh() = onRefresh()
         override fun openAccount() = onOpenAccount()
-        override fun startDemo() = onStartDemo()
         override fun openHidden() = onOpenHidden()
         override fun expandBurst(burstId: String, expanded: Boolean) = onExpandBurst(burstId, expanded)
         override fun setHidden(mediaIds: List<String>, hidden: Boolean) = onSetHidden(mediaIds, hidden)

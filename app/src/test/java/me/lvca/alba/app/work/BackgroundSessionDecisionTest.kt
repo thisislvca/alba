@@ -28,7 +28,7 @@ class BackgroundSessionDecisionTest {
         )
         assertEquals(
             BackgroundSessionDecision.RUN,
-            backgroundSessionDecision(ICloudAccountState.Demo, hasSavedSession = false),
+            backgroundSessionDecision(ICloudAccountState.SignedOut, hasSavedSession = false),
         )
     }
 

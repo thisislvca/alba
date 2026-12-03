@@ -89,9 +89,6 @@ interface BrowseActions {
 
     /** Opens the Permissions page: what Alba needs from Android, each with the one tap that allows it. */
     fun openPermissions()
-
-    /** Switches an unconnected library to the sample library. */
-    fun startDemo()
 }
 
 /** Changes to the user's library. Removals ask the user to confirm first. */
@@ -241,9 +238,6 @@ interface AccountActions : BackupStartActions {
     fun loadDeviceFolders()
     fun refreshBackupStatus()
     fun loadFreeUpSpace()
-
-    /** Drives the demo backup walkthrough: interrupt, pause for Wi-Fi, clean up or retry a sample row. */
-    fun demoBackupAction(transferId: TransferId)
     fun setDiagnosticsEnabled(enabled: Boolean)
 }
 

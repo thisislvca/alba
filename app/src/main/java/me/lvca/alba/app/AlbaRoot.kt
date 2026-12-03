@@ -78,7 +78,6 @@ import me.lvca.alba.app.platform.phoneTrashUris
 import me.lvca.alba.app.platform.photoPromptBlocked
 import me.lvca.alba.app.platform.readAppPermissions
 import me.lvca.alba.app.platform.requestedDevicePhotoPermissions
-import me.lvca.alba.app.platform.uploadNeedsMediaLocationPermission
 import me.lvca.alba.app.transfers.BackupSetup
 import me.lvca.alba.app.ui.AlbaActions
 import me.lvca.alba.app.ui.AlbaApp
@@ -122,8 +121,6 @@ import me.lvca.alba.protocol.account.SessionStatus
 
 /** A confirmation or choice the root shows over the app. Only one is open at a time. */
 internal sealed interface RootDialog {
-    /** The demo cannot read phone uploads silently: offer the sample or the photo picker. */
-    data object DemoUpload : RootDialog
     data class ConfirmCloudTrash(val mediaIds: List<String>, val trashed: Boolean) : RootDialog
     data class ConfirmRemoveFromAlbum(val albumId: String, val mediaIds: List<String>) : RootDialog
 
@@ -140,7 +137,6 @@ internal sealed interface RootDialog {
         val Saver = Saver<RootDialog?, List<Any>>(
             save = { dialog ->
                 when (dialog) {
-                    DemoUpload -> listOf("demo-upload")
                     is ConfirmCloudTrash -> listOf("cloud-trash", dialog.trashed, ArrayList(dialog.mediaIds))
                     is ConfirmRemoveFromAlbum -> listOf("remove-from-album", dialog.albumId, ArrayList(dialog.mediaIds))
                     is ConfirmPhoneTrash -> listOf("phone-trash", dialog.notBackedUp, ArrayList(dialog.mediaIds))
@@ -155,7 +151,6 @@ internal sealed interface RootDialog {
             restore = { saved ->
                 @Suppress("UNCHECKED_CAST")
                 when (saved[0]) {
-                    "demo-upload" -> DemoUpload
                     "cloud-trash" -> ConfirmCloudTrash(saved[2] as List<String>, saved[1] as Boolean)
                     "remove-from-album" -> ConfirmRemoveFromAlbum(saved[1] as String, saved[2] as List<String>)
                     "phone-trash" -> ConfirmPhoneTrash(saved[2] as List<String>, saved[1] as Int)
@@ -197,7 +192,7 @@ internal fun AlbaRoot(
     incoming: IncomingSession,
     onIncomingChange: (IncomingSession) -> Unit,
 ) {
-    // Until there is an account (or, in debug builds, the demo), sign-in is where Alba starts, with no way back
+    // Until there is an account, sign-in is where Alba starts, with no way back
     // behind it: back leaves the app as from any first screen.
     var signInFirst by rememberSaveable { mutableStateOf(!onboarding.completed) }
     val session by viewModel.account.state.collectAsStateWithLifecycle()
@@ -211,7 +206,7 @@ internal fun AlbaRoot(
     }
     val accountState = session.accountState
     LaunchedEffect(accountState) {
-        if (accountState is ICloudAccountState.SignedIn || accountState == ICloudAccountState.Demo) {
+        if (accountState is ICloudAccountState.SignedIn) {
             // Signing in at the start ends in the library, as a setup flow ends on the home screen.
             if (signInHandsOff(accountState, signInFirst)) viewModel.account.closeAccount()
             onboarding.complete()
@@ -407,13 +402,10 @@ private fun AlbaMain(
             }
 
             override fun pickUpload() {
-                if (viewModel.account.state.value.accountState == ICloudAccountState.Demo) dialog = RootDialog.DemoUpload
-                else uploadPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                uploadPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             }
 
             override fun beforeTransfer(pending: PendingTransfer) {
-                // The demo sends nothing, so it has nothing to ask.
-                if (viewModel.account.state.value.accountState == ICloudAccountState.Demo) return run(pending)
                 pendingTransfer = pending
                 askNext(after = null)
             }
@@ -460,8 +452,8 @@ private fun AlbaMain(
             }
 
             override fun upload(target: UploadTarget) {
-                val accountState = viewModel.account.state.value.accountState
-                if (uploadNeedsMediaLocationPermission(accountState, context.granted(Manifest.permission.ACCESS_MEDIA_LOCATION))) {
+                // Uploads must keep photo location metadata, which Android redacts without ACCESS_MEDIA_LOCATION.
+                if (!context.granted(Manifest.permission.ACCESS_MEDIA_LOCATION)) {
                     dialog = RootDialog.MediaLocation(target)
                 } else startUpload(viewModel, target)
             }
@@ -601,19 +593,6 @@ private fun AlbaMain(
         onDismiss = { expiredPromptShown = true },
     )
 
-    if (dialog == RootDialog.DemoUpload) AlertDialog(
-        onDismissRequest = { dialog = null },
-        title = { Text(stringResource(R.string.demo_upload_title)) },
-        text = { Text(stringResource(R.string.demo_upload_disclosure)) },
-        confirmButton = { TextButton(onClick = { dialog = null; viewModel.transfers.uploadDemoSample() }, modifier = Modifier.testTag("demo-upload-sample")) {
-            Text(stringResource(R.string.demo_upload_sample))
-        } },
-        dismissButton = { TextButton(onClick = {
-            dialog = null
-            uploadPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-        }) { Text(stringResource(R.string.choose_photos_to_include)) } },
-    )
-
     val darkTheme = isSystemInDarkTheme()
     var viewerLightBars by remember { mutableStateOf(true) }
     val lightBars = if (gallery.selectedMedia != null && !session.isAccountOpen) viewerLightBars else !darkTheme
@@ -710,10 +689,10 @@ private fun AlbaMain(
             }) { Text(stringResource(R.string.welcome_continue)) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.not_now)) } },
         )
-        RootDialog.DemoUpload, null -> Unit
+        null -> Unit
     }
     transfers.backupSetup?.takeUnless { it.awaitingPermissions }?.let { setup ->
-        BackupDisclosure(setup, storage = session.accountInfo.storage?.takeUnless { it.isDemo },
+        BackupDisclosure(setup, storage = session.accountInfo.storage,
             accept = viewModel.transfers::acceptBackupDisclosure, dismiss = viewModel.transfers::dismissBackupSetup)
     }
     LaunchedEffect(notificationAnswered) {
@@ -869,7 +848,6 @@ private class AlbaRootActions(
     override fun openAccount() = account.openAccount()
     override fun openBackup() = account.openAccount(ProfilePage.BACKUP)
     override fun openPermissions() = account.openAccount(ProfilePage.PERMISSIONS)
-    override fun startDemo() = account.startDemo()
     override fun openHidden() = platform.unlockHidden()
     override fun expandBurst(burstId: String, expanded: Boolean) = gallery.expandBurst(burstId, expanded)
 
@@ -953,7 +931,6 @@ private class AlbaRootActions(
     override fun enableAutomaticBackup() = transfers.beginAutomaticBackup()
     override fun disableAutomaticBackup() = transfers.disableAutomaticBackup()
     override fun includeExistingInBackup() = transfers.backup.includeExistingInBackup()
-    override fun demoBackupAction(transferId: TransferId) = transfers.continuePastUnresolved(transferId)
     override fun accountPageShown() = account.accountPageShown()
     override fun setBackupSettings(settings: BackupSettings) = transfers.backup.setBackupSettings(settings)
     override fun loadDeviceFolders() = transfers.backup.loadDeviceFolders()

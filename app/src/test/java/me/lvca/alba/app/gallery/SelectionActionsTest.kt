@@ -43,7 +43,7 @@ class SelectionActionsTest {
 
     @Test fun selectionActionsFitWithoutTruncationAndKeepTheirFullNames() {
         compose.setAlbaContent(GalleryState(items = items, selection = setOf(items[0].id)),
-            SessionState(accountState = ICloudAccountState.Demo, isRefreshing = false))
+            SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), isRefreshing = false))
         listOf("Share", "Offline", "Save", "More").forEach { label ->
             val text = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
             val layout = mutableListOf<TextLayoutResult>()
@@ -57,7 +57,7 @@ class SelectionActionsTest {
 
     @Test fun selectionCirclesWaitForSelectionModeAndTheBadgeMarksOnlyTheChosen() {
         val actions = GalleryStateActions(GalleryState(items = items))
-        compose.setAlbaContent(actions.state, SessionState(accountState = ICloudAccountState.Demo, isRefreshing = false), actions)
+        compose.setAlbaContent(actions.state, SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), isRefreshing = false), actions)
         compose.onNodeWithTag("media-${items[0].id}").assertIsDisplayed()
         compose.onAllNodesWithTag("tile-selection-ring", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithTag("tile-selected", useUnmergedTree = true).assertCountEquals(0)
@@ -75,7 +75,7 @@ class SelectionActionsTest {
         val actions = object : GalleryStateActions(GalleryState(items = items, selection = setOf(items[0].id))) {
             override fun setFavorites(mediaIds: List<String>, favorite: Boolean) { favorites += mediaIds to favorite }
         }
-        compose.setAlbaContent(actions.state, SessionState(accountState = ICloudAccountState.Demo, isRefreshing = false), actions)
+        compose.setAlbaContent(actions.state, SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), isRefreshing = false), actions)
         compose.onNodeWithTag("selection-toolbar").assertIsDisplayed()
         compose.onNodeWithTag("selection-more").performClick()
         val menu = compose.onNodeWithTag("selection-more-menu").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -93,7 +93,7 @@ class SelectionActionsTest {
         val trashed = mutableListOf<List<String>>()
         val actions = GalleryStateActions(GalleryState(items = items + phone, selection = setOf(items[0].id, phone.id)),
             testAlbaActions(confirmMixedTrash = { selected -> trashed += selected.map { it.id } }))
-        compose.setAlbaContent(actions.state, SessionState(accountState = ICloudAccountState.Demo, isRefreshing = false), actions)
+        compose.setAlbaContent(actions.state, SessionState(accountState = ICloudAccountState.SignedIn("alex@example.com"), isRefreshing = false), actions)
         compose.onNodeWithContentDescription("More").performClick()
         // Neither single-trash entry fits a mixed selection; the combined one does.
         compose.onNodeWithText("Move to Recently Deleted").assertDoesNotExist()
