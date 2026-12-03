@@ -565,7 +565,7 @@ private fun ViewerTopBar(
     val colors = viewerColors()
     val ink = colors.secondary
     Box(Modifier.fillMaxWidth().background(colors.canvas).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-        .windowInsetsPadding(ViewerSideInsets.only(WindowInsetsSides.Horizontal)).height(64.dp)) {
+        .windowInsetsPadding(ViewerSideInsets.only(WindowInsetsSides.Horizontal)).heightIn(min = 64.dp)) {
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(48.dp)
             .testTag("floating-viewer-back")) {
             Icon(AlbaIcons.ArrowBack, backLabel, tint = ink)
