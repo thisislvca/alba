@@ -513,7 +513,9 @@ internal fun GalleryHome(
                         val barActions: @Composable RowScope.() -> Unit = {
                             if (smallBar && backupChip) BackupStatusChip(session, transfers, actions::openBackup)
                             if (filtersInBar) filterActions()
-                            if (!subScreen) {
+                            // While choosing photos the selection bar slides over these, so TalkBack must not reach them either.
+                            if (!subScreen) Row(if (gallery.selection.isEmpty()) Modifier else Modifier.clearAndSetSemantics {},
+                                verticalAlignment = Alignment.CenterVertically) {
                                 if (phonePhotos && gallery.selection.isEmpty()) IconButton(onClick = { sheet = GallerySheet.Filters },
                                     modifier = Modifier.testTag("gallery-menu-button")) {
                                     Icon(painterResource(R.drawable.ic_filter), stringResource(R.string.filter_and_sort))
@@ -1172,7 +1174,7 @@ private fun HeaderSelectionCircle(checked: Boolean, label: String, onCheckedChan
         .toggleable(checked, interactionSource = null, indication = ripple(bounded = false, radius = 20.dp), role = Role.Checkbox,
             onValueChange = onCheckedChange)
         .semantics { contentDescription = label }
-        .minimumInteractiveComponentSize())
+        .minimumInteractiveComponentSize().testTag("header-select"))
 }
 
 /**
