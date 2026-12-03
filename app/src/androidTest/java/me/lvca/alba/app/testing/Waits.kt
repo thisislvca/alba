@@ -8,7 +8,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 /*
  * Device-test timeouts. They bound waits on work Compose's clock does not drive: real threads, Room, the platform.
  *
- * The demo catalog is in the repository and on screen before a test's first Compose call (AlbaAppRule), so no wait
+ * The fixture catalog is in the repository and on screen before a test's first Compose call (AlbaAppRule), so no wait
  * covers the initial load any more; that load, queued behind the app's own start-up refresh, was what once needed half
  * a minute. What is left is sized from Android's own limits on the CI emulator (two cores, software rendering), so a
  * wait that runs out points at real slowness rather than a busy emulator:

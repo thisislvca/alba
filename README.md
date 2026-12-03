@@ -86,7 +86,7 @@ Tests run at the lowest layer that can show the behaviour:
 | Layer | Where | What belongs there |
 | --- | --- | --- |
 | Plain JVM | `*/src/test` | Logic, state machines, gesture and layout maths, protocol and catalog code. |
-| Robolectric UI | `app/src/test` | A screen or component rendered from fixed state with `setAlbaContent` / `testAlbaActions`: what it shows, what each control calls, dialogs, sheets and restoration. Whole-app journeys (navigation, the viewer's gestures, albums, shared albums, the demo's uploads and backup) run the real app through `AlbaAppRule`, with the demo catalog loaded before the test starts. |
+| Robolectric UI | `app/src/test` | A screen or component rendered from fixed state with `setAlbaContent` / `testAlbaActions`: what it shows, what each control calls, dialogs, sheets and restoration. Whole-app journeys (navigation, the viewer's gestures, albums, shared albums, the demo's uploads and backup) run the real app through `AlbaAppRule`, signed in to the fixture account with its library loaded before the test starts. |
 | Screenshot goldens | `app/src/test/.../screenshots`, images in `app/src/test/screenshots` | How the main states look on a standard and a compact phone, a wide window, dark theme and font scale 1.3 (Roborazzi). |
 | Device | `*/src/androidTest` | What only a device shows: video decoding, MediaStore and the system trash dialog, intents and link routing, WorkManager and jobs, the Keystore, locale changes, real system bars and rendering. |
 
@@ -142,7 +142,7 @@ The full steps are in [the screenshot tool](tools/store-screenshots/README.md).
 
 ### Performance
 
-For performance work, set `ANDROID_SERIAL` to your test device. Run `scripts/benchmark_android.sh profile` to update the Baseline Profile, then `scripts/benchmark_android.sh measure` on a physical phone. These use a separate app with demo photos.
+For performance work, set `ANDROID_SERIAL` to your test device. Run `scripts/benchmark_android.sh profile` to update the Baseline Profile, then `scripts/benchmark_android.sh measure` on a physical phone. These use a separate app signed in to the fixture account, whose library never reaches Apple.
 
 ## When iCloud changes
 

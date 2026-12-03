@@ -51,7 +51,7 @@ class GalleryProjectionTest {
         val device = media("device:external:1", MediaOrigin.DEVICE, "2026-01-04T00:00:00Z")
 
         val signedIn = GalleryProjection().apply(
-            allItems = listOf(live, device, fixture),
+            allItems = listOf(live, device),
             query = GalleryQuery(),
             hasDeviceAccess = false,
             accountState = ICloudAccountState.SignedIn("person@example.com"),
@@ -102,9 +102,8 @@ class GalleryProjectionTest {
         assertEquals(listOf(me.lvca.alba.engine.model.GalleryCollection("device-folder:1", "Camera")), catalog.deviceFolders)
 
         val album = me.lvca.alba.engine.model.GalleryCollection("album", "Trip")
-        val demoAlbum = me.lvca.alba.engine.model.GalleryCollection("shared:demo-library:1", "Demo")
         assertEquals(listOf(album) + catalog.deviceFolders,
-            visibleCollections(listOf(album, demoAlbum), ICloudAccountState.SignedIn("person@example.com"), catalog.deviceFolders))
+            visibleCollections(listOf(album), ICloudAccountState.SignedIn("person@example.com"), catalog.deviceFolders))
         assertEquals(catalog.deviceFolders, visibleCollections(listOf(album), ICloudAccountState.SignedOut, catalog.deviceFolders))
     }
 

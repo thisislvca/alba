@@ -17,7 +17,8 @@ import me.lvca.alba.app.AlbaViewModel
 import me.lvca.alba.app.R
 import me.lvca.alba.app.messages.UiMessage
 import me.lvca.alba.app.messages.UndoAction
-import me.lvca.alba.app.testing.FIRST_DEMO_PHOTO
+import me.lvca.alba.app.testing.FIRST_FIXTURE_PHOTO
+import me.lvca.alba.app.testing.JvmAlbaApplication
 import me.lvca.alba.app.testing.LONG_WAIT
 import me.lvca.alba.app.testing.SHORT_WAIT
 import me.lvca.alba.app.testing.runBlockingWithMainLooper
@@ -34,29 +35,29 @@ class MixedTrashTest {
 
     @Test fun approvedPhoneTrashMovesTheICloudItemsWithOneUndoForBoth() = withViewModel { app, vm ->
         withContext(Dispatchers.Main) {
-            vm.mixedTrashRequested(listOf(FIRST_DEMO_PHOTO))
+            vm.mixedTrashRequested(listOf(FIRST_FIXTURE_PHOTO))
             vm.phoneTrashRequested(listOf(phoneUri), restore = false)
             vm.phoneTrashAnswered(approved = true)
         }
         val message = withTimeout(SHORT_WAIT) { vm.message.filterIsInstance<UiMessage.Undoable>().first() }
-        assertEquals(UndoAction.MixedTrash(UndoAction.CloudTrash(listOf(FIRST_DEMO_PHOTO)), UndoAction.PhoneTrash(listOf(phoneUri))),
+        assertEquals(UndoAction.MixedTrash(UndoAction.CloudTrash(listOf(FIRST_FIXTURE_PHOTO)), UndoAction.PhoneTrash(listOf(phoneUri))),
             message.undo)
         assertEquals(app.resources.getQuantityString(R.plurals.mixed_trash_moved, 2, 2), message.resolve(app))
     }
 
     @Test fun declinedPhoneTrashStillMovesTheConfirmedICloudItems() = withViewModel { _, vm ->
         withContext(Dispatchers.Main) {
-            vm.mixedTrashRequested(listOf(FIRST_DEMO_PHOTO))
+            vm.mixedTrashRequested(listOf(FIRST_FIXTURE_PHOTO))
             vm.phoneTrashRequested(listOf(phoneUri), restore = false)
             vm.phoneTrashAnswered(approved = false)
         }
         val message = withTimeout(SHORT_WAIT) { vm.message.filterIsInstance<UiMessage.Undoable>().first() }
-        assertEquals(UndoAction.CloudTrash(listOf(FIRST_DEMO_PHOTO)), message.undo)
+        assertEquals(UndoAction.CloudTrash(listOf(FIRST_FIXTURE_PHOTO)), message.undo)
     }
 
     @Test fun aFailedPhoneRequestForgetsTheICloudPart() = withViewModel { _, vm ->
         withContext(Dispatchers.Main) {
-            vm.mixedTrashRequested(listOf(FIRST_DEMO_PHOTO))
+            vm.mixedTrashRequested(listOf(FIRST_FIXTURE_PHOTO))
             vm.phoneTrashFailed()
             // A later, unrelated phone trash must not carry the abandoned iCloud items with it.
             vm.phoneTrashRequested(listOf(phoneUri), restore = false)
@@ -69,14 +70,14 @@ class MixedTrashTest {
     private fun withViewModel(block: suspend (AlbaApplication, AlbaViewModel) -> Unit) = runBlockingWithMainLooper {
         val app = ApplicationProvider.getApplicationContext<AlbaApplication>()
         val graph = app.graph
-        graph.accountManager.selectDemo(true)
+        (app as JvmAlbaApplication).fixtureAccount.signIn(graph.accountManager)
         val store = ViewModelStore()
         val vm = withContext(Dispatchers.Main) {
             AlbaViewModel(testDependencies(graph), SavedStateHandle()).also { store.put("mixed-trash", it) }
         }
         val collector = launch { vm.account.state.collect() }
         try {
-            withTimeout(LONG_WAIT) { vm.account.state.first { it.accountState == ICloudAccountState.Demo && !it.isRefreshing } }
+            withTimeout(LONG_WAIT) { vm.account.state.first { it.accountState is ICloudAccountState.SignedIn && !it.isRefreshing } }
             block(app, vm)
         } finally {
             collector.cancelAndJoin()

@@ -35,7 +35,7 @@ import java.io.File
 /** Uploads into the demo account: the sample, picked photos with their exact bytes, and refused corrupt shared copies. */
 @RunWith(AndroidJUnit4::class)
 class DemoUploadTest {
-    @get:Rule val app = AlbaAppRule()
+    @get:Rule val app = AlbaAppRule(demo = true)
     private val compose get() = app.compose
     private val graph get() = app.application.graph
     private val repository get() = graph.galleryRepository

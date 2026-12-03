@@ -108,7 +108,7 @@ class AppSurfacesTest {
         compose.waitUntilExists("date-months")
         compose.onNodeWithContentDescription(app.string(R.string.close_surface)).performClick()
         compose.waitUntilGone("date-months")
-        // The demo spans several months; choosing the earliest jumps to that month's photos.
+        // The fixture library spans several months; choosing the earliest jumps to that month's photos.
         val oldest = runBlockingWithMainLooper {
             app.application.graph.galleryRepository.observeGallery().first().filterNot { it.id.startsWith("shared:") }
                 .minBy { it.capturedAtEpochMillis }

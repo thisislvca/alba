@@ -45,8 +45,6 @@ class AccountPreparationTest {
     @Test fun failedPreparationIsReportedAndDoesNotLeaveSignInBusy() = runBlockingWithMainLooper {
         val app = ApplicationProvider.getApplicationContext<AlbaApplication>()
         val graph = app.graph
-        graph.accountManager.selectDemo(true)
-        check(graph.accountManager.session.value == null) { "Requires the demo account" }
         val attempts = MutableStateFlow(0)
         val photos = object : PhotoCompanion by graph.photos {
             override suspend fun accountWillChange(): AccountChangeResult {
@@ -61,7 +59,7 @@ class AccountPreparationTest {
         }
         val collector = launch { vm.account.state.collect() }
         try {
-            withTimeout(LONG_WAIT) { vm.account.state.first { it.accountState == ICloudAccountState.Demo && !it.isRefreshing } }
+            withTimeout(LONG_WAIT) { vm.account.state.first { it.accountState == ICloudAccountState.SignedOut && !it.isRefreshing } }
             repeat(2) { attempt ->
                 withContext(Dispatchers.Main) { vm.dismissMessage() }
                 withTimeout(SHORT_WAIT) { session(vm).first { (state, message) -> message == null && !state.accountBusy } }

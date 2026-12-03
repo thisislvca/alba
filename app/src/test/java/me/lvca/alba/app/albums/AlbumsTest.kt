@@ -31,7 +31,7 @@ class AlbumsTest {
     private val compose get() = app.compose
     private val repository get() = app.application.graph.galleryRepository
 
-    /** Whether the album named [name] exists and holds the demo's first photo. Room reads need no main looper. */
+    /** Whether the album named [name] exists and holds the fixture library's first photo. Room reads need no main looper. */
     private fun albumHoldsFirstPhoto(name: String) = runBlocking {
         val album = repository.observeCollections().first().firstOrNull { it.name == name }
         album != null && repository.observeGallery().first().any { it.id == "fixture:icloud:0001" && album.id in it.collectionIds }

@@ -26,7 +26,10 @@ open class AlbaApplication : Application(), Configuration.Provider {
         diagnostics.start(DiagnosticOperation.APP_INITIALIZED).finish(DiagnosticOutcome.SUCCESS)
     }
 
-    val graph: AlbaGraph by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AlbaGraph(this, diagnostics) }
+    val graph: AlbaGraph by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { createGraph() }
+
+    /** The app's dependencies. Tests and benchmarks run the app on a fake account through [AlbaGraph]'s overrides. */
+    protected open fun createGraph(): AlbaGraph = AlbaGraph(this, diagnostics)
 
     /**
      * Whether the activity reads the window's fold posture, so list-detail panes keep off a foldable's hinge. The JVM

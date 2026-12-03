@@ -13,7 +13,6 @@ import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.dateMillis
 import me.lvca.alba.engine.model.isShared
 import me.lvca.alba.protocol.account.ICloudAccountState
-import me.lvca.alba.protocol.fixture.isDemoId
 import me.lvca.alba.protocol.fixture.isDemoSharedId
 import java.time.Instant
 import java.time.YearMonth
@@ -159,18 +158,16 @@ internal class GalleryProjection {
     }
 }
 
-/** Albums this account may show: demo albums only in the demo, and never another account's albums. */
+/**
+ * Albums this account may show: none signed out. The catalog only holds the account's own albums: changing account
+ * clears the last one's ([me.lvca.alba.app.account.AccountController]).
+ */
 internal fun visibleCollections(
     collections: List<GalleryCollection>,
     accountState: ICloudAccountState,
     deviceFolders: List<GalleryCollection>,
-): List<GalleryCollection> = collections.filter { collection ->
-    when (accountState) {
-        ICloudAccountState.Demo -> true
-        is ICloudAccountState.SignedIn -> !isDemoSharedId(collection.id)
-        else -> false
-    }
-} + deviceFolders
+): List<GalleryCollection> =
+    (if (accountState is ICloudAccountState.SignedIn || accountState == ICloudAccountState.Demo) collections else emptyList()) + deviceFolders
 
 internal fun projectTransfers(transfers: List<TransferView>): TransferContent {
     val byMediaId = LinkedHashMap<String, TransferView>()
@@ -197,7 +194,7 @@ internal fun buildGallerySections(
 }
 
 private fun GalleryMedia.isVisibleFor(accountState: ICloudAccountState): Boolean = when (accountState) {
-    is ICloudAccountState.SignedIn -> !isDemoId(id)
+    is ICloudAccountState.SignedIn -> true
     ICloudAccountState.Demo -> !id.startsWith("icloud:") && (!isShared || isDemoSharedId(id))
     else -> origin == MediaOrigin.DEVICE
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.platform.GalleryExporter
+import me.lvca.alba.app.platform.MobileDataChoice
 import me.lvca.alba.app.testing.AlbaAppRule
 import me.lvca.alba.app.testing.LONG_WAIT
 import me.lvca.alba.app.testing.MediaStoreFixtures
@@ -32,6 +33,10 @@ class PhoneCopiesTest {
         val before = phoneCopies()
         val graph = (compose.activity.application as AlbaApplication).graph
         val previousBatches = runBlocking { graph.batches.observe().first().map { it.batchId }.toSet() }
+        // A signed-in account asks once about notifications, and about mobile data, before its first transfer. This
+        // test is about the copies, so those questions were answered earlier; BackupStatusTest covers when they are asked.
+        graph.backupPreferences.notificationsAsked = true
+        graph.backupPreferences.mobileDataChoice = MobileDataChoice.USE
         try {
             compose.scrollToGalleryMedia("fixture:icloud:0016")
             compose.onNodeWithTag("media-fixture:icloud:0016").performTouchInput { longClick() }

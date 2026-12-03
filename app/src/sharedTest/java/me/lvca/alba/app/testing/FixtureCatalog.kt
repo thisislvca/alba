@@ -20,28 +20,28 @@ import org.junit.runner.Description
 import org.junit.runners.model.Statement
 
 /*
- * The demo library, made deterministic for whole-app tests.
+ * The fixture account's library, made deterministic for whole-app tests.
  *
- * In production the demo catalog reaches the screen asynchronously: the view model's start-up refresh reads the
- * fixtures into Room, Room publishes on a background thread, and the gallery projects that off the main thread. A test
- * that started tapping as soon as the activity was up raced all three.
+ * In the app a library reaches the screen asynchronously: the view model's start-up refresh reads the catalog into
+ * Room, Room publishes on a background thread, and the gallery projects that off the main thread. A test that started
+ * tapping as soon as the activity was up raced all three.
  *
- * Tests instead read the whole catalog (library, albums, shared albums, Recently Deleted, Hidden) into the repository
- * before the activity starts ([seedDemoCatalog]), and hold every Compose synchronization (each onNode, click and
- * waitForIdle) until the activity's view model has published it to the UI and finished its own start-up refresh
+ * Tests instead read the signed-in account's whole catalog (library, albums, shared albums, Recently Deleted, Hidden)
+ * into the repository before the activity starts ([seedFixtureCatalog]), and hold every Compose synchronization (each
+ * onNode, click and waitForIdle) until the activity's view model has published it to the UI and finished its own start-up refresh
  * ([InitialCatalogIdling]). That refresh runs as in production and republishes the same rows; waiting for it means no
  * test edit races it. `AppStartupTest` covers the unseeded path, from an empty library to a loaded one.
  */
 
 /**
- * Seeds the demo catalog and holds [compose] until it is on screen. Order it inside the onboarding rule, which selects
- * the demo, and outside [compose], which launches the activity.
+ * Seeds the signed-in account's catalog and holds [compose] until it is on screen. Order it inside the onboarding rule,
+ * which signs the account in, and outside [compose], which launches the activity.
  */
-internal class DemoCatalogRule(private val compose: ComposeTestRule) : TestRule {
+internal class FixtureCatalogRule(private val compose: ComposeTestRule) : TestRule {
     override fun apply(base: Statement, description: Description): Statement = object : Statement() {
         override fun evaluate() {
             val application = ApplicationProvider.getApplicationContext<AlbaApplication>()
-            seedDemoCatalog(application)
+            seedFixtureCatalog(application)
             val idling = InitialCatalogIdling(application)
             idling.start()
             compose.registerIdlingResource(idling)
@@ -57,11 +57,11 @@ internal class DemoCatalogRule(private val compose: ComposeTestRule) : TestRule 
 }
 
 /**
- * Reads the demo catalog into the repository on the calling thread; returns once Room holds all of it. The refresh needs
- * no main looper (Room and the fixture source run on their own threads), so this can block Robolectric's main thread,
- * and it fails rather than hangs if the refresh does not finish.
+ * Reads the signed-in account's catalog into the repository on the calling thread; returns once Room holds all of it.
+ * The refresh needs no main looper (Room and the fixture source run on their own threads), so this can block
+ * Robolectric's main thread, and it fails rather than hangs if the refresh does not finish.
  */
-internal fun seedDemoCatalog(application: AlbaApplication) {
+internal fun seedFixtureCatalog(application: AlbaApplication) {
     runBlocking { withTimeout(SEED_TIMEOUT_MILLIS) { application.graph.galleryRepository.refresh(includeDeviceMedia = false) } }
 }
 
@@ -117,7 +117,7 @@ internal class InitialCatalogIdling(private val application: Application) : Idli
             return published
         }
 
-    override fun getDiagnosticMessageIfBusy(): String = "The seeded demo catalog has not reached the gallery, or the start-up refresh is running"
+    override fun getDiagnosticMessageIfBusy(): String = "The seeded catalog has not reached the gallery, or the start-up refresh is running"
 
     private companion object {
         const val BUSY_POLL_MILLIS = 2L

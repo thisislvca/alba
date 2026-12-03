@@ -45,7 +45,7 @@ class ThumbnailRetryTest {
 
     @Test fun reconnectRetriesTheSameVisibleTileAndDoesNotRedownloadRetainedPreviews() {
         val graph = app.graph
-        check(graph.accountManager.session.value == null)
+        check(graph.accountManager.authorizedSession != null) { "Requires the signed-in fixture account" }
         val item = GalleryMedia("fixture:reconnect", "reconnect.jpg", 1, 10, 10, MediaOrigin.ICLOUD,
             MediaAvailability.CLOUD_ONLY, null, null, 0, 0)
         val gallery = MutableStateFlow(listOf(item))

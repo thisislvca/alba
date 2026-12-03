@@ -1,6 +1,8 @@
 package me.lvca.alba.app.testing
 
+import android.app.Application
 import android.app.KeyguardManager
+import android.content.Context
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
@@ -25,6 +27,10 @@ class AlbaTestRunner : AndroidJUnitRunner() {
         }
         super.onCreate(arguments)
     }
+
+    /** Every device test runs the app on the fixture account ([DeviceAlbaApplication]). */
+    override fun newApplication(cl: ClassLoader, className: String, context: Context): Application =
+        super.newApplication(cl, DeviceAlbaApplication::class.java.name, context)
 
     override fun onStart() {
         prepareDevice()
