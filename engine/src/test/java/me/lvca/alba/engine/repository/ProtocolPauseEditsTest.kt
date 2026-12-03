@@ -9,15 +9,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.lvca.alba.engine.cache.MediaFileCache
 import me.lvca.alba.engine.database.AlbaDatabase
-import me.lvca.alba.engine.model.GalleryCollection
 import me.lvca.alba.engine.model.PhotoCompanionException
 import me.lvca.alba.engine.model.ProtocolArea
 import me.lvca.alba.engine.model.ProtocolPause
 import me.lvca.alba.engine.model.ProtocolStatusGate
 import me.lvca.alba.engine.model.SharedAlbumGeneration
 import me.lvca.alba.engine.model.StoredMessage
-import me.lvca.alba.engine.source.CloudCatalogPage
-import me.lvca.alba.engine.source.CloudCatalogSource
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,7 +22,6 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.OutputStream
 
 /** A remote pause refuses the edits of its area before anything reaches iCloud, and only those. */
 @RunWith(AndroidJUnit4::class)
@@ -33,7 +29,7 @@ class ProtocolPauseEditsTest {
     private lateinit var context: Context
     private lateinit var database: AlbaDatabase
     private lateinit var cache: MediaFileCache
-    private val source = RecordingSource()
+    private val source = FakeCloudSource(accountLabel = "account-a")
     private val status = object : ProtocolStatusGate {
         val current = MutableStateFlow<List<ProtocolPause>>(emptyList())
         override val pauses = current
@@ -63,12 +59,12 @@ class ProtocolPauseEditsTest {
         refused { repository.createAlbum("Trip") }
         refused { repository.renameAlbum("album", "Trip") }
         refused { repository.setCloudTrashed(listOf("icloud:account-a:asset"), trashed = true) }
-        assertTrue("Nothing reached iCloud", source.calls.isEmpty())
+        assertTrue("Nothing reached iCloud", source.edits.isEmpty())
         assertTrue("Nothing changed locally", repository.observeCollections().first().none { it.name == "Trip" })
 
         // Shared Albums are a different area, so they still work.
         repository.createSharedAlbum("Family", "operation", SharedAlbumGeneration.MODERN)
-        assertEquals(listOf("createSharedAlbum"), source.calls)
+        assertEquals(listOf("createSharedAlbum"), source.edits)
     }
 
     @Test
@@ -80,7 +76,7 @@ class ProtocolPauseEditsTest {
 
         status.current.value = emptyList()
         repository.createSharedAlbum("Family", "operation", SharedAlbumGeneration.MODERN)
-        assertEquals(listOf("createAlbum", "createSharedAlbum"), source.calls)
+        assertEquals(listOf("createAlbum", "createSharedAlbum"), source.edits)
     }
 
     private suspend fun refused(edit: suspend () -> Unit) {
@@ -89,24 +85,6 @@ class ProtocolPauseEditsTest {
             fail("A paused edit ran")
         } catch (refusal: PhotoCompanionException.Refused) {
             assertEquals(StoredMessage.PAUSED_FOR_AN_ICLOUD_CHANGE, refusal.reason)
-        }
-    }
-
-    private class RecordingSource : CloudCatalogSource {
-        val calls = mutableListOf<String>()
-        override val accountLabel = "account-a"
-        override suspend fun fetchPage(cursor: String?, limit: Int) = CloudCatalogPage(emptyList(), null, "token")
-        override suspend fun writePreview(mediaId: String, output: OutputStream) = Unit
-        override suspend fun writeOriginal(mediaId: String, output: OutputStream) = Unit
-        override suspend fun createAlbum(name: String): GalleryCollection {
-            calls += "createAlbum"
-            return GalleryCollection("album:$name", name)
-        }
-        override suspend fun renameAlbum(id: String, name: String) { calls += "renameAlbum" }
-        override suspend fun setCloudTrashed(mediaIds: List<String>, trashed: Boolean) { calls += "setCloudTrashed" }
-        override suspend fun createSharedAlbum(name: String, operationId: String, generation: SharedAlbumGeneration): GalleryCollection {
-            calls += "createSharedAlbum"
-            return GalleryCollection("shared:$name", name)
         }
     }
 }

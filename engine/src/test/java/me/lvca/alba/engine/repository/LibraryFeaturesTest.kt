@@ -2,6 +2,7 @@ package me.lvca.alba.engine.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import me.lvca.alba.engine.cache.MediaFileCache
@@ -11,15 +12,36 @@ import me.lvca.alba.engine.model.*
 import me.lvca.alba.engine.source.*
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.OutputStream
+import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
 
+@RunWith(AndroidJUnit4::class)
 class LibraryFeaturesTest {
     @Test fun incrementalRefreshKeepsCachesAndFailedSnapshotKeepsVisibleState() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
-        val source = ChangingSource()
-        val cache = MediaFileCache(context).also { it.clearAll() }
+        var revision = "one"; var fingerprint = "bytes"; var failCollections = false; var deleted = false; var expireOnce = false
+        fun item() = RemoteMediaRecord("item", "photo.jpg", 10, 10, 10, revision, 0, 0,
+            masterRecordName = "master", assetRecordName = "asset", resourceFingerprint = fingerprint)
+        val library = FakeCloudSource(accountLabel = "a").apply {
+            collections = CollectionSnapshot(listOf(GalleryCollection("album", "Trip")),
+                mapOf("album" to setOf("item"), GalleryQuery.FAVORITES to setOf("item")))
+            original = byteArrayOf(1, 2)
+        }
+        // A snapshot first, then the change feed, which can expire and ask for a fresh snapshot.
+        val source = object : CloudCatalogSource by library {
+            override suspend fun captureSyncToken() = "start"
+            override suspend fun fetchPage(cursor: String?, limit: Int) = library.apply { records.clear(); records += item() }.fetchPage(cursor, limit)
+            override suspend fun changes(token: String, known: KnownCloudRecords): CloudChanges {
+                if (expireOnce) { expireOnce = false; throw CatalogResetRequired() }
+                return CloudChanges(if (deleted) emptyList() else listOf(item()), if (deleted) setOf("asset") else emptySet(), "end", false)
+            }
+            override suspend fun collections(): CollectionSnapshot {
+                if (failCollections) error("network interrupted")
+                return library.collections
+            }
+        }
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
         val repository = DefaultGalleryRepository(db, source, null, cache)
         try {
             repository.refresh(false)
@@ -31,24 +53,24 @@ class LibraryFeaturesTest {
                 assertEquals(-1, read.input.read())
             }
             assertTrue(runCatching { repository.openPlayback("item", -1, -1) }.isFailure)
-            source.revision = "metadata-only"
+            revision = "metadata-only"
             repository.refresh(false)
-            assertEquals(1, source.snapshots)
+            assertEquals(1, library.fetches)
             assertEquals(MediaAvailability.ORIGINAL_CACHED, repository.observeGallery().first().single().availability)
             assertTrue(repository.observeGallery(GalleryQuery(collectionId = GalleryQuery.FAVORITES)).first().single().isFavorite)
-            source.failCollections = true
-            source.deleted = true
+            failCollections = true
+            deleted = true
             assertTrue(runCatching { repository.refresh(false) }.isFailure)
             assertEquals(1, repository.observeGallery().first().size)
-            source.failCollections = false
-            source.deleted = false
-            source.expireOnce = true
+            failCollections = false
+            deleted = false
+            expireOnce = true
             repository.refresh(false)
-            assertEquals(2, source.snapshots)
-            source.fingerprint = "new-bytes"
+            assertEquals(2, library.fetches)
+            fingerprint = "new-bytes"
             repository.refresh(false)
             assertEquals(MediaAvailability.CLOUD_ONLY, repository.observeGallery().first().single().availability)
-            source.deleted = true
+            deleted = true
             repository.refresh(false)
             assertTrue(repository.observeGallery().first().isEmpty())
         } finally { db.close(); cache.clearAll() }
@@ -86,24 +108,5 @@ class LibraryFeaturesTest {
             actions.cancelActive()
             assertTrue(db.libraryDao().pendingBatches().isEmpty())
         } finally { db.close() }
-    }
-
-    private class ChangingSource : CloudCatalogSource {
-        override val accountLabel = "a"
-        var snapshots = 0; var revision = "one"; var fingerprint = "bytes"; var failCollections = false; var deleted = false; var expireOnce = false
-        private fun item() = RemoteMediaRecord("item", "photo.jpg", 10, 10, 10, revision, 0, 0,
-            masterRecordName = "master", assetRecordName = "asset", resourceFingerprint = fingerprint)
-        override suspend fun captureSyncToken() = "start"
-        override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage { snapshots++; return CloudCatalogPage(listOf(item()), null, "unused-rank") }
-        override suspend fun changes(token: String, known: me.lvca.alba.engine.source.KnownCloudRecords): CloudChanges {
-            if (expireOnce) { expireOnce = false; throw CatalogResetRequired() }
-            return CloudChanges(if (deleted) emptyList() else listOf(item()), if (deleted) setOf("asset") else emptySet(), "end", false)
-        }
-        override suspend fun collections(): CollectionSnapshot {
-            if (failCollections) error("network interrupted")
-            return CollectionSnapshot(listOf(GalleryCollection("album", "Trip")), mapOf("album" to setOf("item"), GalleryQuery.FAVORITES to setOf("item")))
-        }
-        override suspend fun writePreview(mediaId: String, output: OutputStream) { output.write(byteArrayOf(1)) }
-        override suspend fun writeOriginal(mediaId: String, output: OutputStream) { output.write(byteArrayOf(1, 2)) }
     }
 }
