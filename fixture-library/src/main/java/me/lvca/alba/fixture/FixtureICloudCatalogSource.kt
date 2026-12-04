@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
  * JVM measurement): deterministic, about one every three hours going back from the oldest sample, each showing one of
  * the bundled photos, so no new assets are needed. They are in no album.
  *
- * Like iCloud's main feed, [fetchPage] reads the library oldest first; [fetchNewestFirstPage] reads it newest first.
+ * Like iCloud's main feed, [fetchPage] reads the library newest first.
  */
 class FixtureICloudCatalogSource(
     private val includeSharedAlbums: Boolean = false,
@@ -331,22 +331,19 @@ class FixtureICloudCatalogSource(
 
     override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
         require(limit in 1..100) { "Fixture page size must be between 1 and 100" }
-        val newestFirst = cursor?.startsWith(NEWEST_FIRST) == true
-        val offset = (if (newestFirst) cursor?.removePrefix(NEWEST_FIRST) else cursor)?.let { it.toIntOrNull() ?: -1 } ?: 0
-        // Like iCloud's main feed, the library pages leave Hidden out, and list the oldest first.
-        val all = personalRecords().filterNot { it.isHidden }.sortedBy { it.capturedAtEpochMillis }.let { if (newestFirst) it.asReversed() else it }
+        val offset = cursor?.let { it.toIntOrNull() ?: -1 } ?: 0
+        // Like iCloud's main feed, the library pages leave Hidden out, and list the newest first.
+        val all = personalRecords().filterNot { it.isHidden }.sortedByDescending { it.capturedAtEpochMillis }
         if (offset !in 0..all.size) throw me.lvca.alba.engine.source.CatalogCursorRejected("Invalid fixture cursor: $cursor")
         val page = all.subList(offset, minOf(all.size, offset + limit))
         listed += page.map { it.id }
         val nextOffset = offset + page.size
         return CloudCatalogPage(
             records = page.filterNot { it.id in trashed },
-            nextCursor = nextOffset.takeIf { it < all.size }?.let { if (newestFirst) "$NEWEST_FIRST$it" else it.toString() },
+            nextCursor = nextOffset.takeIf { it < all.size }?.toString(),
             changeToken = CHANGE_TOKEN,
         )
     }
-
-    override suspend fun fetchNewestFirstPage(total: Int, limit: Int): CloudCatalogPage = fetchPage("${NEWEST_FIRST}0", limit)
 
     override suspend fun writePreview(mediaId: String, output: OutputStream) {
         imported[mediaId]?.let { it.writePreview(output); return }
@@ -444,7 +441,6 @@ class FixtureICloudCatalogSource(
         const val CHANGE_TOKEN = "fixture-catalog-pexels-v6"
         const val TRASH_DAYS = 30L
         const val HIDDEN_SAMPLE = "fixture:icloud:0023"
-        const val NEWEST_FIRST = "n:"
 
         /** Generated photos are numbered from here, past every sample's index. */
         private const val FIRST_GENERATED = 1_000

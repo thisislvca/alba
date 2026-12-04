@@ -739,7 +739,7 @@ class DefaultGalleryRepository(
         while (!scan.pagesComplete) {
             checkAccount(account, "Account changed during catalog refresh")
             if (!visitedCursors.add(scan.cursor)) abandonScan(account, "The library repeated a page cursor")
-            val page = try { pacing.throttled { scan.cursor?.let { cloudSource.fetchPage(cursor = it, limit = PAGE_SIZE) } ?: firstPage(scan.totalCount) } }
+            val page = try { pacing.throttled { cloudSource.fetchPage(cursor = scan.cursor, limit = PAGE_SIZE) } }
             catch (rejected: CatalogCursorRejected) {
                 if (!resumed) throw rejected
                 // Refused a second time, as when the process died after a restart and the marker expired again: drop
@@ -764,15 +764,6 @@ class DefaultGalleryRepository(
         keepUnseenRowsThatStillExist(account, scan.scanId)
         return LibraryRead(scan.scanId, scan.scanId, token)
     }
-
-    /**
-     * The first page of a full read: newest first when the library's size is known and the source can prove it reads
-     * that way, so today's photos show within a page of signing in while older years fill in behind. Otherwise the read
-     * starts oldest first, as it always did. Either way the cursor that follows covers the whole library.
-     */
-    private suspend fun firstPage(total: Int?): CloudCatalogPage =
-        total?.takeIf { it > 0 }?.let { cloudSource.fetchNewestFirstPage(it, PAGE_SIZE) }
-            ?: cloudSource.fetchPage(cursor = null, limit = PAGE_SIZE)
 
     /**
      * Looks up by name the account's library rows the read did not see, and keeps those still in the library. Pages
