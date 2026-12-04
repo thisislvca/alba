@@ -304,9 +304,12 @@ private fun AlbaMain(
         recheckDevicePhotoAccess()
         recheckBackupAccess()
         viewModel.setDeviceMediaAccess(hasDevicePhotoAccess, hasLimitedPhotoAccess(Build.VERSION.SDK_INT, context::granted))
-        // Quiet, as every refresh of a library already shown is; back within minutes of one, only the phone is read again.
+        // Quiet, as every refresh of a library already shown is; back within seconds of one, only the phone is read again.
         viewModel.sync.refresh(unlessRecent = true)
     }
+    // While Alba is on screen it asks iCloud what changed every 45 seconds, so changes made on another device show up
+    // live; leaving the screen stops it.
+    LaunchedEffect(Unit) { lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.sync.checkWhileOnScreen() } }
     // While Apple is still indexing the library, Alba checks again every minute it is on screen, and the library loads
     // by itself once it is ready. Off screen, background work checks less often.
     val libraryPreparing = session.libraryPreparing != null

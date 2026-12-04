@@ -14,15 +14,32 @@ import me.lvca.alba.engine.source.plus
 internal const val RECONCILE_MILLIS = 86_400_000L
 
 /**
- * What a refresh reads besides the library, given what the change feed [touched] and when the last full reconcile ran.
- * [photos]: Recently Deleted, Hidden, Favorites and the smart albums. [albums]: personal albums. A [reconcile] reads
- * both: after a full read of the library, a feed that touched both, a day since the last one, or a clock gone backwards.
+ * How long new photos wait, at most, for the smart albums Apple sorts by a photo's type (Screenshots, Portrait and the
+ * like), which a photo's own records do not say: those are read again for new photos at most this often.
  */
-internal data class RefreshReads(val reconcile: Boolean, val photos: Boolean, val albums: Boolean) {
+internal const val SMART_REREAD_MILLIS = 3_600_000L
+
+/**
+ * What a refresh reads besides the library, given what the change feed [touched] and when the last full reconcile ran.
+ * [snapshots]: Recently Deleted and Hidden. [smart]: Favorites and the smart albums. [albums]: personal albums. A
+ * [reconcile] reads all of them: after a full read of the library, a feed that may have reached anything, a day since
+ * the last one, or a clock gone backwards.
+ *
+ * A feed that describes its photos (see [me.lvca.alba.engine.source.CloudChanges.describesPhotos]) already says what a
+ * photo change did to Recently Deleted, Hidden, Favorites, Videos and Live Photos, so a photo change reads none of them.
+ * Only new photos ([newPhotosPending]) need the smart albums read again, at most every [SMART_REREAD_MILLIS] since they
+ * were last read ([smartReadAt], or the last reconcile).
+ */
+internal data class RefreshReads(val reconcile: Boolean, val snapshots: Boolean, val smart: Boolean, val albums: Boolean) {
     companion object {
-        operator fun invoke(touched: ChangedParts, reconciledAt: Long?, refreshedAt: Long): RefreshReads {
-            val reconcile = touched == ChangedParts.EVERYTHING || reconciledAt == null || refreshedAt - reconciledAt !in 0 until RECONCILE_MILLIS
-            return RefreshReads(reconcile, reconcile || touched.photos, reconcile || touched.albums)
+        @Suppress("LongParameterList")
+        operator fun invoke(touched: ChangedParts, reconciledAt: Long?, refreshedAt: Long, describesPhotos: Boolean = false,
+            newPhotosPending: Boolean = false, smartReadAt: Long? = null): RefreshReads {
+            val reconcile = touched.unknown || reconciledAt == null || refreshedAt - reconciledAt !in 0 until RECONCILE_MILLIS
+            val photos = reconcile || (touched.photos && !describesPhotos)
+            val lastSmart = listOfNotNull(smartReadAt, reconciledAt).maxOrNull()
+            val smartStale = lastSmart == null || refreshedAt - lastSmart !in 0 until SMART_REREAD_MILLIS
+            return RefreshReads(reconcile, photos, photos || (newPhotosPending && smartStale), reconcile || touched.albums)
         }
     }
 }

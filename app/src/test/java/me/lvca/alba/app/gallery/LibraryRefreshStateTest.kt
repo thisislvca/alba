@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -47,6 +48,7 @@ import me.lvca.alba.protocol.network.AppleHttpResponse
 import me.lvca.alba.protocol.network.AppleHttpTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +79,16 @@ class LibraryRefreshStateTest {
         override suspend fun refresh(includeDeviceMedia: Boolean): RefreshSummary {
             val gate = synchronized(gates) { gates.removeFirstOrNull() }
             started.update { it + 1 }
+            gate?.await()
+            return RefreshSummary(0, 0, REFRESHED_AT)
+        }
+
+        /** Quiet checks for changes, gated like refreshes. */
+        val checks = MutableStateFlow(0)
+
+        override suspend fun checkForChanges(): RefreshSummary {
+            val gate = synchronized(gates) { gates.removeFirstOrNull() }
+            checks.update { it + 1 }
             gate?.await()
             return RefreshSummary(0, 0, REFRESHED_AT)
         }
@@ -151,7 +163,62 @@ class LibraryRefreshStateTest {
     }
 
     /**
-     * Coming back to Alba minutes after a refresh finished reads only the phone again; later, iCloud too. Switching apps
+     * On screen, Alba asks iCloud what changed every 45 seconds: a quiet check of the library alone, not the phone. It
+     * never overlaps a refresh, running or finished moments ago, and stops when Alba leaves the screen. Each wait is the
+     * test's to end, so nothing here waits on the wall clock.
+     */
+    @Test fun onScreenAlbaChecksForChangesWithoutOverlappingARefresh() {
+        runBlockingWithMainLooper { (app as JvmAlbaApplication).fixtureAccount.signIn(app.graph.accountManager) }
+        val repository = GatedRefreshes(app.graph.galleryRepository)
+        withViewModel(testDependencies(app.graph).copy(repository = repository)) { vm ->
+            withContext(Dispatchers.Main) { vm.gallery.setDeviceMediaAccess(granted = true, limited = false) }
+            withTimeout(SHORT_WAIT) { vm.account.state.first { !it.isRefreshing && it.lastRefreshedAt != null } }
+            val waits = MutableStateFlow(emptyList<Long>())
+            val ticks = Channel<Unit>()
+            vm.sync.pause = { millis -> waits.update { it + millis }; ticks.receive() }
+            vm.sync.now = { Instant.ofEpochMilli(REFRESHED_AT).plusSeconds(45) }
+            val scans = repository.deviceScans.value
+            val checking = launch(Dispatchers.Main) { vm.sync.checkWhileOnScreen() }
+            suspend fun tick() {
+                val before = waits.value.size
+                ticks.send(Unit)
+                withTimeout(SHORT_WAIT) { waits.first { it.size > before } }
+            }
+
+            withTimeout(SHORT_WAIT) { waits.first { it.isNotEmpty() } }
+            tick()
+            withTimeout(SHORT_WAIT) { repository.checks.first { it == 1 } }
+            withTimeout(SHORT_WAIT) { vm.account.state.first { !it.isRefreshing } }
+            assertEquals("Each wait is the check interval", setOf(LIVE_SYNC_MILLIS), waits.value.toSet())
+            assertEquals("A check is not a refresh", 1, repository.started.value)
+            assertEquals("A check does not read the phone", scans, repository.deviceScans.value)
+
+            // A refresh is running: the check is skipped, as the refresh is one.
+            val running = repository.gate()
+            withContext(Dispatchers.Main) { vm.sync.refresh() }
+            vm.awaitRefreshing(repository, count = 2)
+            tick()
+            assertEquals(1, repository.checks.value)
+            running.complete(Unit)
+            withTimeout(SHORT_WAIT) { vm.account.state.first { !it.isRefreshing } }
+
+            // A refresh finished moments ago: skipped too. Forgetting the finished refresh's job shows whether one started.
+            vm.sync.now = { Instant.ofEpochMilli(REFRESHED_AT).plusSeconds(10) }
+            withContext(Dispatchers.Main) { vm.sync.cancel() }
+            tick()
+            assertNull("No check started", withContext(Dispatchers.Main) { vm.sync.cancel() })
+            assertEquals(1, repository.checks.value)
+
+            // Off screen, no more checks.
+            checking.cancelAndJoin()
+            vm.sync.now = { Instant.ofEpochMilli(REFRESHED_AT).plusSeconds(90) }
+            assertTrue(ticks.trySend(Unit).isFailure)
+            assertEquals(1, repository.checks.value)
+        }
+    }
+
+    /**
+     * Coming back to Alba seconds after a refresh finished reads only the phone again; later, iCloud too. Switching apps
      * started a full refresh each time.
      */
     @Test fun comingBackSoonAfterARefreshReadsOnlyThePhone() {
@@ -163,13 +230,13 @@ class LibraryRefreshStateTest {
             withTimeout(SHORT_WAIT) { vm.account.state.first { !it.isRefreshing && it.lastRefreshedAt != null } }
             assertEquals(1, repository.started.value)
 
-            vm.sync.now = { Instant.ofEpochMilli(REFRESHED_AT).plusSeconds(60) }
+            vm.sync.now = { Instant.ofEpochMilli(REFRESHED_AT).plusSeconds(20) }
             val scans = repository.deviceScans.value
             withContext(Dispatchers.Main) { vm.sync.refresh(unlessRecent = true) }
             withTimeout(SHORT_WAIT) { repository.deviceScans.first { it > scans } }
             assertEquals(1, repository.started.value)
 
-            vm.sync.now = { Instant.ofEpochMilli(REFRESHED_AT).plus(Duration.ofMinutes(10)) }
+            vm.sync.now = { Instant.ofEpochMilli(REFRESHED_AT).plus(Duration.ofSeconds(30)) }
             withContext(Dispatchers.Main) { vm.sync.refresh(unlessRecent = true) }
             withTimeout(SHORT_WAIT) { repository.started.first { it == 2 } }
         }

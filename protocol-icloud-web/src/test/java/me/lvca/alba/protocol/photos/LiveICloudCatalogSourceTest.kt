@@ -152,8 +152,9 @@ class LiveICloudCatalogSourceTest {
     /**
      * A change page says what else it reached, so a refresh reads only that again. Albums, folders and a photo's place
      * in one are `CPLAlbum` and `CPLContainerRelation` records in the same feed as the photos, live or removed; a photo
-     * is its `CPLAsset` (trashed or hidden too) or `CPLMaster`. A tombstone names no type, and a type Alba does not know
-     * may reach anything: both read everything. A page with nothing in it is the one request.
+     * is its `CPLAsset` (trashed or hidden too) or `CPLMaster`, and both together reach both but nothing more. A
+     * tombstone names no type: it removes a photo or an album. A type Alba does not know may reach anything, and reads
+     * everything. A page with nothing in it is the one request.
      */
     @Test fun aChangePageSaysWhatItReached() = runBlocking {
         suspend fun touched(vararg records: String): Pair<ChangedParts, Int> {
@@ -173,12 +174,148 @@ class LiveICloudCatalogSourceTest {
             """{"recordName":"hidden","recordType":"CPLAsset","fields":{"isHidden":{"value":1}}}""",
             """{"recordName":"master","recordType":"CPLMaster","fields":{}}""",
         ).first)
-        assertEquals(ChangedParts.EVERYTHING, touched(
+        assertEquals(ChangedParts.PHOTOS + ChangedParts.ALBUMS, touched(
             """{"recordName":"album","recordType":"CPLAlbum","fields":{}}""",
             """{"recordName":"asset","recordType":"CPLAsset","fields":{"isDeleted":{"value":1}}}""",
         ).first)
-        assertEquals(ChangedParts.EVERYTHING, touched("""{"recordName":"expunged","deleted":true}""").first)
+        assertEquals(ChangedParts.PHOTOS + ChangedParts.ALBUMS, touched("""{"recordName":"expunged","deleted":true}""").first)
         assertEquals(ChangedParts.EVERYTHING, touched("""{"recordName":"memory","recordType":"CPLMemory","fields":{}}""").first)
+    }
+
+    /**
+     * A photo changed on another device costs at most two requests: the change feed, and a lookup of what the feed did
+     * not carry. A new photo's asset and master both come in the feed, so it is the feed alone; a favorite, a hide or a
+     * move to Recently Deleted changes the asset, and only its master is looked up. Each comes back with its own state,
+     * so nothing else (Recently Deleted, Hidden, Favorites) needs reading again.
+     */
+    @Test fun aSinglePhotoChangeCostsAtMostTwoRequests() = runBlocking {
+        val library = Json.parseToJsonElement(PHOTO_PAGE).jsonObject["records"]!!.jsonArray
+        val known = KnownCloudRecords { if (it == "master-1") listOf("asset-1") else emptyList() }
+        suspend fun change(vararg records: String): Pair<me.lvca.alba.engine.source.CloudChanges, Int> {
+            val body = """{"zones":[{"zoneID":{"zoneName":"PrimarySync"},"syncToken":"next","moreComing":false,"records":[
+                ${records.joinToString(",")}]}]}"""
+            val transport = ChangesAndLookupTransport(body, library)
+            val changes = LiveICloudCatalogSource(transport, { SESSION }, clock = { NOW }).changes("saved-token", known)
+            assertTrue(changes.describesPhotos)
+            return changes to transport.requests
+        }
+        fun asset(fields: String) = """{"recordName":"asset-1","recordType":"CPLAsset","recordChangeTag":"asset-tag-2","fields":{
+            "masterRef":{"value":{"recordName":"master-1"}},"assetDate":{"value":1777777777000}$fields}}"""
+
+        assertEquals(1, change().second)
+
+        val (added, addedCost) = change(*library.map { it.toString() }.toTypedArray())
+        assertEquals(1, addedCost)
+        assertEquals(listOf("asset-1"), added.upserts.map { it.assetRecordName })
+
+        val (favorite, favoriteCost) = change(asset(""","isFavorite":{"value":1}"""))
+        assertEquals(2, favoriteCost)
+        assertEquals(true, favorite.upserts.single().isFavorite)
+        assertTrue(favorite.deletedRecordNames.isEmpty())
+
+        val (hidden, hiddenCost) = change(asset(""","isHidden":{"value":1}"""))
+        assertEquals(2, hiddenCost)
+        assertTrue(hidden.upserts.single().isHidden)
+
+        val (trashed, trashedCost) = change(asset(""","isDeleted":{"value":1},"dateExpunged":{"value":${NOW + DAY}}"""))
+        assertEquals(2, trashedCost)
+        assertTrue("Recently Deleted keeps the photo", trashed.deletedRecordNames.isEmpty())
+        assertTrue(trashed.upserts.single().isTrashed)
+        assertEquals(NOW + DAY, trashed.upserts.single().expiresAtEpochMillis)
+        assertEquals(false, trashed.upserts.single().isFavorite)
+
+        // Past its `dateExpunged`, as Recently Deleted leaves it out, or expunged: gone.
+        val (expired, _) = change(asset(""","isDeleted":{"value":1},"dateExpunged":{"value":${NOW - 1}}"""))
+        assertEquals(setOf("asset-1"), expired.deletedRecordNames)
+        assertTrue(expired.upserts.isEmpty())
+        val (expunged, _) = change(asset(""","isDeleted":{"value":1},"isExpunged":{"value":1}"""))
+        assertEquals(setOf("asset-1"), expunged.deletedRecordNames)
+
+        // A master change reads its asset by name, and takes the master from the feed.
+        val (edited, editedCost) = change(library.first { it.jsonObject["recordName"]!!.jsonPrimitive.content == "master-1" }.toString())
+        assertEquals(2, editedCost)
+        assertEquals(listOf("asset-1"), edited.upserts.map { it.assetRecordName })
+    }
+
+    /**
+     * A record iCloud says it no longer has (`NOT_FOUND`) was deleted: the photo is removed, and nothing else is read. It
+     * used to read the whole library again.
+     */
+    @Test fun aPhotoICloudNoLongerHasIsRemovedNotAFullRead() = runBlocking {
+        val known = KnownCloudRecords { if (it == "master-1") listOf("asset-1") else emptyList() }
+        val masterChange = """{"zones":[{"zoneID":{"zoneName":"PrimarySync"},"syncToken":"next","moreComing":false,"records":[
+            {"recordName":"master-1","recordType":"CPLMaster","fields":{}}]}]}"""
+        val missingAsset = ScriptedLookups(masterChange) { _, _ ->
+            """[{"recordName":"asset-1","serverErrorCode":"NOT_FOUND","reason":"Record not found"}]"""
+        }
+        val gone = LiveICloudCatalogSource(missingAsset, { SESSION }).changes("saved-token", known)
+        assertTrue("asset-1" in gone.deletedRecordNames)
+        assertTrue(gone.upserts.isEmpty())
+        assertEquals("next", gone.nextToken)
+
+        // An asset whose master iCloud no longer has is gone with it.
+        val assetChange = masterChange.replace("""{"recordName":"master-1","recordType":"CPLMaster","fields":{}}""",
+            """{"recordName":"asset-1","recordType":"CPLAsset","fields":{"masterRef":{"value":{"recordName":"master-2"}}}}""")
+        val missingMaster = ScriptedLookups(assetChange) { names, _ ->
+            assertEquals(listOf("master-2"), names)
+            """[{"recordName":"master-2","serverErrorCode":"NOT_FOUND"}]"""
+        }
+        assertEquals(setOf("asset-1"), LiveICloudCatalogSource(missingMaster, { SESSION }).changes("saved-token", known).deletedRecordNames)
+    }
+
+    /**
+     * A lookup iCloud answers with any other error, or a photo that does not parse, is read once more, every record
+     * looked up afresh. If that fails too the page is put off, keeping the token, rather than reading the whole library.
+     */
+    @Test fun anIncompletePageIsTriedOnceMoreThenPutOff() = runBlocking {
+        val library = Json.parseToJsonElement(PHOTO_PAGE).jsonObject["records"]!!.jsonArray
+        // The feed's asset has no date, so it does not parse; looked up afresh, it does.
+        val change = """{"zones":[{"zoneID":{"zoneName":"PrimarySync"},"syncToken":"next","moreComing":false,"records":[
+            {"recordName":"asset-1","recordType":"CPLAsset","fields":{"masterRef":{"value":{"recordName":"master-1"}}}}]}]}"""
+        val retried = ScriptedLookups(change) { names, _ -> library.filter { it.jsonObject["recordName"]!!.jsonPrimitive.content in names }.toString() }
+        assertEquals(listOf("asset-1"), LiveICloudCatalogSource(retried, { SESSION }).changes("saved-token", KnownCloudRecords.NONE)
+            .upserts.map { it.assetRecordName })
+        // The feed, the master, then the asset and master afresh.
+        assertEquals(4, retried.requests)
+
+        val failing = ScriptedLookups(change) { names, _ -> names.joinToString(",", "[", "]") {
+            """{"recordName":"$it","serverErrorCode":"INTERNAL_ERROR"}""" } }
+        val error = runCatching { LiveICloudCatalogSource(failing, { SESSION }).changes("saved-token", KnownCloudRecords.NONE) }.exceptionOrNull()
+        assertTrue("$error", error is me.lvca.alba.engine.source.CatalogChangesDeferred)
+    }
+
+    /**
+     * An expired sign-in (HTTP 401 or 421, or CloudKit's AUTHENTICATION_REQUIRED) expires the session so it is renewed;
+     * it never reads the library again. Only a change token iCloud no longer accepts does that.
+     */
+    @Test fun anExpiredSignInRenewsTheSessionInsteadOfReadingTheLibraryAgain() = runBlocking {
+        val cases = listOf(
+            401 to "{}",
+            421 to """{"error":"Misdirected Request"}""",
+            200 to """{"zones":[{"zoneID":{"zoneName":"PrimarySync"},"serverErrorCode":"AUTHENTICATION_REQUIRED"}]}""",
+            401 to """{"serverErrorCode":"AUTHENTICATION_FAILED"}""",
+        )
+        for ((code, body) in cases) {
+            var rejected: AppleSessionSnapshot? = null
+            val source = LiveICloudCatalogSource(ChangesTransport(code, body), { SESSION }, onSessionRejected = { rejected = it })
+            val error = runCatching { source.changes("saved-token", KnownCloudRecords.NONE) }.exceptionOrNull()
+            assertTrue("HTTP $code $body: $error", error is AppleProtocolException)
+            assertEquals("HTTP $code $body", AppleProtocolError.SESSION_EXPIRED, (error as AppleProtocolException).error)
+            assertEquals("HTTP $code $body", SESSION, rejected)
+        }
+    }
+
+    /** Answers changes/zone with [changes], and each records/lookup with [answer] for its names and attempt number. */
+    private class ScriptedLookups(private val changes: String, private val answer: (List<String>, Int) -> String) : FakeAppleTransport() {
+        var requests = 0
+        private var lookups = 0
+        override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
+            requests += 1
+            if (request.url.contains("/changes/zone")) return ok(changes)
+            val names = Json.parseToJsonElement(requireNotNull(request.body)).jsonObject["records"]!!.jsonArray
+                .map { it.jsonObject["recordName"]!!.jsonPrimitive.content }
+            return ok("""{"records":${answer(names, ++lookups)}}""")
+        }
     }
 
     /** Answers changes/zone with [changes], and records/lookup with the named records from [library]. */
@@ -544,6 +681,8 @@ class LiveICloudCatalogSourceTest {
         const val THUMB_URL = "https://p01-content.icloud.com/download/thumb"
         const val FULL_URL = "https://p01-content.icloud.com/download/full"
         val SESSION = testSession(dsid = "123456789")
+        const val NOW = 1_800_000_000_000L
+        const val DAY = 86_400_000L
         val PHOTO_PAGE =
             """
             {

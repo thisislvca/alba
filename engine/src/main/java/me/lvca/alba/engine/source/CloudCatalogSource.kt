@@ -28,28 +28,39 @@ data class RemoteMediaRecord(
     val details: me.lvca.alba.engine.model.MediaDetails = me.lvca.alba.engine.model.MediaDetails(),
     /** For a trashed item, when its trash deletes it for good. */
     val expiresAtEpochMillis: Long? = null,
+    /** Whether the photo is a favorite, when the source read it from the photo's own record; null when it cannot tell. */
+    val isFavorite: Boolean? = null,
 )
 
 /**
  * A page of library changes. [touched] is what else they may have changed: a source that cannot tell says
  * [ChangedParts.EVERYTHING], so Recently Deleted, Hidden and every album are read again.
+ *
+ * A page that [describesPhotos] carries each changed photo's own state: a photo moved to Recently Deleted is an upsert
+ * with [RemoteMediaRecord.isTrashed] and its expiry, a hidden one has [RemoteMediaRecord.isHidden], and every upsert
+ * says [RemoteMediaRecord.isFavorite]. Recently Deleted, Hidden, Favorites, Videos and Live Photos then follow from the
+ * page alone, without reading them again; only the smart albums Apple sorts by a photo's type (Screenshots, Portrait
+ * and the like) wait for a later read when a new photo arrives.
  */
 data class CloudChanges(val upserts: List<RemoteMediaRecord>, val deletedRecordNames: Set<String>,
-    val nextToken: String, val moreComing: Boolean, val touched: ChangedParts = ChangedParts.EVERYTHING)
+    val nextToken: String, val moreComing: Boolean, val touched: ChangedParts = ChangedParts.EVERYTHING,
+    val describesPhotos: Boolean = false)
 
 /**
  * What library changes reached besides the library's own rows. [photos]: a photo changed, so Recently Deleted, Hidden,
  * Favorites and the smart albums may have; Apple works those out from a photo's own fields. [albums]: an album, a
- * folder or a photo's place in one changed.
+ * folder or a photo's place in one changed. [unknown]: something the source cannot place changed, so everything is read
+ * again.
  */
-data class ChangedParts(val photos: Boolean, val albums: Boolean) {
-    operator fun plus(other: ChangedParts) = ChangedParts(photos || other.photos, albums || other.albums)
+data class ChangedParts(val photos: Boolean, val albums: Boolean, val unknown: Boolean = false) {
+    operator fun plus(other: ChangedParts) =
+        ChangedParts(photos || other.photos, albums || other.albums, unknown || other.unknown)
 
     companion object {
         val NOTHING = ChangedParts(photos = false, albums = false)
         val PHOTOS = ChangedParts(photos = true, albums = false)
         val ALBUMS = ChangedParts(photos = false, albums = true)
-        val EVERYTHING = ChangedParts(photos = true, albums = true)
+        val EVERYTHING = ChangedParts(photos = true, albums = true, unknown = true)
     }
 }
 
@@ -81,7 +92,16 @@ fun CollectionSnapshot.only(part: CollectionPart) = CollectionSnapshot(
 
 data class CollectionSnapshot(val collections: List<GalleryCollection>, val members: Map<String, Set<String>>)
 data class SharedCatalogSnapshot(val records: List<RemoteMediaRecord>, val collections: CollectionSnapshot)
-class CatalogResetRequired : Exception("The library needs a fresh snapshot")
+
+/** The saved change token is no longer usable, and the library must be read whole again. [reason] is for diagnostics. */
+class CatalogResetRequired(val reason: me.lvca.alba.engine.model.FullReadReason = me.lvca.alba.engine.model.FullReadReason.TOKEN_RESET) :
+    Exception("The library needs a fresh snapshot")
+
+/**
+ * A page of changes could not be read in full this time, as when iCloud answered a photo's lookup with a temporary
+ * error. The caller keeps the token from before the page, so the next refresh asks for the same changes again.
+ */
+class CatalogChangesDeferred(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * A failure where iCloud asked Alba to slow down: HTTP 429 or 503, or a CloudKit THROTTLED or TRY_AGAIN_LATER error.

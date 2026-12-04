@@ -38,6 +38,13 @@ interface GalleryReader {
     fun observeCollections(): Flow<List<GalleryCollection>>
     suspend fun refreshDevice()
     suspend fun refresh(includeDeviceMedia: Boolean): RefreshSummary
+
+    /**
+     * The quiet check Alba makes every minute or so while on screen: what changed in the iCloud library, without the
+     * phone, which reports its own changes, and with shared albums only every few minutes, as each is read whole.
+     * Joins a refresh already running rather than overlapping it.
+     */
+    suspend fun checkForChanges(): RefreshSummary = refresh(includeDeviceMedia = false)
     suspend fun clearCloudCatalog()
 
     /** The signed-in account's unfinished first library read, or null when there is none. */

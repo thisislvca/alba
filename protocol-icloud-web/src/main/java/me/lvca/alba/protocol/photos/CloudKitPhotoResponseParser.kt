@@ -47,6 +47,8 @@ internal data class CloudPhotoAsset(
     val details: me.lvca.alba.engine.model.MediaDetails = me.lvca.alba.engine.model.MediaDetails(),
     /** When Recently Deleted removes a trashed asset for good: CPLAsset `dateExpunged`, 30 days after the deletion. */
     val expiresAtEpochMillis: Long? = null,
+    /** CPLAsset `isFavorite`. */
+    val isFavorite: Boolean = false,
 )
 
 /** The engine record for this asset, published under [id]. */
@@ -77,6 +79,7 @@ internal fun CloudPhotoAsset.toRemoteMediaRecord(
     isHidden = isHidden,
     details = details,
     expiresAtEpochMillis = expiresAtEpochMillis,
+    isFavorite = isFavorite,
 )
 
 internal data class ParsedCloudPhotoPage(
@@ -186,6 +189,7 @@ internal class CloudKitPhotoResponseParser {
             motionMimeType = if (master.fieldText("resOriginalVidComplFileType") == "public.mpeg-4") "video/mp4" else "video/quicktime",
             mimeType = originalMimeType(master.fieldText("itemType") ?: master.fieldText("resOriginalFileType"), movie),
             isHidden = hidden,
+            isFavorite = asset.fieldText("isFavorite") in setOf("1", "true"),
             details = MediaDetailsParser.parse(asset),
             // CloudKit CPLAsset duration is an INT64 count of milliseconds.
             durationMillis = (asset.field("duration") as? JsonPrimitive)?.longOrNull,

@@ -141,7 +141,11 @@ internal enum class CloudKitFailures {
     SHARED_ALBUMS,
     ;
 
-    fun rejectsSession(code: Int): Boolean = code == 401 || (this == LIBRARY && code == 403)
+    /**
+     * The personal library also answers 421 when the web session's auth cookie is gone, as account validation does
+     * (pyicloud's LOGIN_TOKEN_EXPIRED); renewing the session is the fix, never reading the library again.
+     */
+    fun rejectsSession(code: Int): Boolean = code == 401 || (this == LIBRARY && code in LIBRARY_SESSION_STATUSES)
 
     fun error(code: Int, retryAfterMillis: Long? = null): AppleProtocolException = when {
         this == LIBRARY && code in THROTTLING_STATUSES -> AppleThrottledException(
@@ -168,5 +172,8 @@ internal enum class CloudKitFailures {
     private companion object {
         /** Too Many Requests and Service Unavailable: iCloud is shedding load, so the request can be tried again later. */
         val THROTTLING_STATUSES = setOf(429, 503)
+
+        /** Forbidden and Misdirected Request: besides 401, how the personal library says the web session expired. */
+        val LIBRARY_SESSION_STATUSES = setOf(403, 421)
     }
 }
