@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import me.lvca.alba.engine.source.ChangedParts
+import me.lvca.alba.engine.source.KnownCloudRecords
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
 import me.lvca.alba.protocol.account.PersistedCookie
 import me.lvca.alba.protocol.auth.AppleProtocolError
@@ -147,9 +149,43 @@ class LiveICloudCatalogSourceTest {
         assertEquals("next-token", result.nextToken)
     }
 
+    /**
+     * A change page says what else it reached, so a refresh reads only that again. Albums, folders and a photo's place
+     * in one are `CPLAlbum` and `CPLContainerRelation` records in the same feed as the photos, live or removed; a photo
+     * is its `CPLAsset` (trashed or hidden too) or `CPLMaster`. A tombstone names no type, and a type Alba does not know
+     * may reach anything: both read everything. A page with nothing in it is the one request.
+     */
+    @Test fun aChangePageSaysWhatItReached() = runBlocking {
+        suspend fun touched(vararg records: String): Pair<ChangedParts, Int> {
+            val body = """{"zones":[{"zoneID":{"zoneName":"PrimarySync"},"syncToken":"next","moreComing":false,"records":[
+                ${records.joinToString(",")}]}]}"""
+            val transport = ChangesAndLookupTransport(body, JsonArray(emptyList()))
+            val changes = LiveICloudCatalogSource(transport, { SESSION }).changes("saved-token", KnownCloudRecords.NONE)
+            return changes.touched to transport.requests
+        }
+        assertEquals(ChangedParts.NOTHING to 1, touched())
+        assertEquals(ChangedParts.ALBUMS, touched(
+            """{"recordName":"album","recordType":"CPLAlbum","fields":{"albumNameEnc":{"value":"VHJpcA=="}}}""",
+            """{"recordName":"asset-IN-album","recordType":"CPLContainerRelation","fields":{"isDeleted":{"value":1}}}""",
+        ).first)
+        assertEquals(ChangedParts.PHOTOS, touched(
+            """{"recordName":"trashed","recordType":"CPLAsset","fields":{"isDeleted":{"value":1}}}""",
+            """{"recordName":"hidden","recordType":"CPLAsset","fields":{"isHidden":{"value":1}}}""",
+            """{"recordName":"master","recordType":"CPLMaster","fields":{}}""",
+        ).first)
+        assertEquals(ChangedParts.EVERYTHING, touched(
+            """{"recordName":"album","recordType":"CPLAlbum","fields":{}}""",
+            """{"recordName":"asset","recordType":"CPLAsset","fields":{"isDeleted":{"value":1}}}""",
+        ).first)
+        assertEquals(ChangedParts.EVERYTHING, touched("""{"recordName":"expunged","deleted":true}""").first)
+        assertEquals(ChangedParts.EVERYTHING, touched("""{"recordName":"memory","recordType":"CPLMemory","fields":{}}""").first)
+    }
+
     /** Answers changes/zone with [changes], and records/lookup with the named records from [library]. */
     private class ChangesAndLookupTransport(private val changes: String, private val library: JsonArray) : FakeAppleTransport() {
+        var requests = 0
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
+            requests += 1
             if (request.url.contains("/changes/zone")) return ok(changes)
             assertTrue(request.url, request.url.contains("/records/lookup"))
             val names = Json.parseToJsonElement(requireNotNull(request.body)).jsonObject["records"]!!.jsonArray

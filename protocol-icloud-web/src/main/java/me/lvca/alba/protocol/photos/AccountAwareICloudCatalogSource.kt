@@ -54,6 +54,7 @@ class AccountAwareICloudCatalogSource(
     override suspend fun fetchNewestFirstPage(total: Int, limit: Int) = currentSource().fetchNewestFirstPage(total, limit)
     override suspend fun libraryRecords(assetRecordNames: List<String>) = currentSource().libraryRecords(assetRecordNames)
     override suspend fun collections() = currentSource().collections()
+    override suspend fun collections(part: me.lvca.alba.engine.source.CollectionPart) = currentSource().collections(part)
     override suspend fun openPlayback(mediaId: String, position: Long, length: Long) = currentSource().openPlayback(mediaId, position, length)
 
     override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage =

@@ -4,6 +4,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import me.lvca.alba.engine.model.GalleryQuery
 import me.lvca.alba.engine.model.SmartCollection
+import me.lvca.alba.engine.source.CollectionPart
+import me.lvca.alba.engine.source.plus
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
 import me.lvca.alba.protocol.account.PersistedCookie
 import me.lvca.alba.protocol.network.AppleHttpRequest
@@ -59,6 +61,33 @@ class LiveAlbumsTest {
         val transport = Library(emptyList(), smartSize = 3, removed = setOf("asset-1"))
         val result = LiveICloudCatalogSource(transport, { session }).collections()
         assertEquals(setOf("asset-0", "asset-2"), result.members.getValue(SmartCollection.VIDEOS.id).map { it.substringAfterLast(':') }.toSet())
+    }
+
+    /**
+     * A refresh that knows only one half of the collections changed reads that half: personal albums take a query per
+     * folder level and one per album, Favorites and the smart albums one each, and the two together are the whole read.
+     */
+    @Test fun eachHalfOfTheCollectionsReadsOnlyItsOwnQueries() = runBlocking {
+        val transport = Library(List(ALBUMS) { 20 }, smartSize = 20)
+        val source = LiveICloudCatalogSource(transport, { session })
+
+        val albums = source.collections(CollectionPart.ALBUMS)
+        assertEquals(setOf("CPLAlbumByPositionLive", "CPLContainerRelationLiveByAssetDate"), transport.queries.map { it.type }.toSet())
+        // The top level (Photos' unnamed root folders are not opened), then each album.
+        assertEquals(1 + ALBUMS, transport.queries.size)
+        assertEquals(List(ALBUMS) { "album-$it" }, albums.collections.filterNot { it.isFolder }.map { it.id })
+        transport.queries.clear()
+
+        val smart = source.collections(CollectionPart.SMART)
+        assertEquals(setOf("CPLAssetAndMasterInSmartAlbumByAssetDate", "CPLBurstStackAssetAndMasterByAssetDate"),
+            transport.queries.map { it.type }.toSet())
+        assertEquals(1 + SmartCollection.entries.size, transport.queries.size)
+        assertEquals(SmartCollection.entries.map { it.id }, smart.collections.map { it.id })
+        assertTrue(GalleryQuery.FAVORITES in smart.members)
+        transport.queries.clear()
+
+        assertEquals(albums + smart, source.collections())
+        assertEquals(1 + ALBUMS + 1 + SmartCollection.entries.size, transport.queries.size)
     }
 
     private data class Query(val type: String, val desiredKeys: List<String>?)
@@ -155,6 +184,7 @@ class LiveAlbumsTest {
 
     private companion object {
         const val PAGE = 200
+        const val ALBUMS = 30
         val MEMBERSHIP_QUERIES = setOf("CPLContainerRelationLiveByAssetDate", "CPLAssetAndMasterInSmartAlbumByAssetDate",
             "CPLBurstStackAssetAndMasterByAssetDate")
         val RESOURCES = listOf("resOriginal", "resJPEGMed", "resJPEGThumb", "resJPEGFull", "resVidMed", "resVidSmall", "resOriginalVidCompl")
