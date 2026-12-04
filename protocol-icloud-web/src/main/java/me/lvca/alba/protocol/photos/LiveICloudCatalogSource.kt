@@ -214,12 +214,14 @@ class LiveICloudCatalogSource(
      * What a changed record can reach beyond the library rows. Albums, folders and a photo's place in one are
      * `CPLAlbum` and `CPLContainerRelation` records in the same zone as the photos, so they reach only albums. A photo
      * is a `CPLAsset` (moved to Recently Deleted, hidden, a favorite) or the `CPLMaster` it is made from. A tombstone
-     * names no type: it removes a photo or an album, so albums are read again. Any type Alba does not know may matter in
-     * ways it cannot tell, and is read as everything.
+     * names no type: it removes a photo or an album, so albums are read again. `CPLLibraryInfo` is the library's own
+     * summary record, which iCloud rewrites alongside ordinary edits (a hide, a delete); it holds no photo or album, so
+     * it reaches nothing. Any type Alba does not know may matter in ways it cannot tell, and is read as everything.
      */
     private fun touchedBy(type: String?, record: JsonObject): ChangedParts = when {
         type == "CPLAlbum" || type == "CPLContainerRelation" -> ChangedParts.ALBUMS
         type == "CPLAsset" || type == "CPLMaster" -> ChangedParts.PHOTOS
+        type == "CPLLibraryInfo" -> ChangedParts.NOTHING
         type == null && record.recordName() != null && record.isRemovedFromLibrary() -> ChangedParts.PHOTOS + ChangedParts.ALBUMS
         else -> ChangedParts.EVERYTHING
     }

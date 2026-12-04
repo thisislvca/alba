@@ -153,7 +153,8 @@ class LiveICloudCatalogSourceTest {
      * A change page says what else it reached, so a refresh reads only that again. Albums, folders and a photo's place
      * in one are `CPLAlbum` and `CPLContainerRelation` records in the same feed as the photos, live or removed; a photo
      * is its `CPLAsset` (trashed or hidden too) or `CPLMaster`, and both together reach both but nothing more. A
-     * tombstone names no type: it removes a photo or an album. A type Alba does not know may reach anything, and reads
+     * tombstone names no type: it removes a photo or an album. The library summary (`CPLLibraryInfo`) reaches nothing.
+     * A type Alba does not know may reach anything, and reads
      * everything. A page with nothing in it is the one request.
      */
     @Test fun aChangePageSaysWhatItReached() = runBlocking {
@@ -179,6 +180,11 @@ class LiveICloudCatalogSourceTest {
             """{"recordName":"asset","recordType":"CPLAsset","fields":{"isDeleted":{"value":1}}}""",
         ).first)
         assertEquals(ChangedParts.PHOTOS + ChangedParts.ALBUMS, touched("""{"recordName":"expunged","deleted":true}""").first)
+        // iCloud rewrites its library summary alongside ordinary edits; it must not force a full reconcile.
+        assertEquals(ChangedParts.PHOTOS, touched(
+            """{"recordName":"hidden","recordType":"CPLAsset","fields":{"isHidden":{"value":1}}}""",
+            """{"recordName":"PrimarySync-0000-LI","recordType":"CPLLibraryInfo","fields":{}}""",
+        ).first)
         assertEquals(ChangedParts.EVERYTHING, touched("""{"recordName":"memory","recordType":"CPLMemory","fields":{}}""").first)
     }
 
