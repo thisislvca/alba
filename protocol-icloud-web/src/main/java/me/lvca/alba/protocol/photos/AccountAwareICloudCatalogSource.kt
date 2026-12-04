@@ -51,7 +51,6 @@ class AccountAwareICloudCatalogSource(
     override suspend fun captureSyncToken() = currentSource().captureSyncToken()
     override suspend fun changes(token: String, known: me.lvca.alba.engine.source.KnownCloudRecords) = currentSource().changes(token, known)
     override suspend fun libraryItemCount() = currentSource().libraryItemCount()
-    override suspend fun fetchNewestFirstPage(total: Int, limit: Int) = currentSource().fetchNewestFirstPage(total, limit)
     override suspend fun libraryRecords(assetRecordNames: List<String>) = currentSource().libraryRecords(assetRecordNames)
     override suspend fun collections() = currentSource().collections()
     override suspend fun collections(part: me.lvca.alba.engine.source.CollectionPart) = currentSource().collections(part)

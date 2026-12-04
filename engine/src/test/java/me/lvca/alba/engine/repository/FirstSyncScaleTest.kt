@@ -30,7 +30,7 @@ import org.junit.runner.RunWith
 import java.io.OutputStream
 
 /**
- * A first sync of a large library: the newest photos come first, and the library on screen is read again in a few
+ * A first sync of a large library: the newest photos come first, as iCloud lists them, and the library on screen is read again in a few
  * growing steps rather than after every page.
  *
  * Set ALBA_FIRST_SYNC_ITEMS (for example 20000) to measure a library of that size: the test then prints how long the
@@ -57,24 +57,15 @@ class FirstSyncScaleTest {
 
     @Test
     fun theNewestPhotosShowFromTheFirstPageAndTheLibraryIsReadInAFewSteps() = runBlocking {
-        val run = firstSync(GeneratedLibrary(size, newestFirst = true))
+        val run = firstSync(GeneratedLibrary(size))
 
-        // The newest photo is in the first library shown with any photo in it.
+        // iCloud's main feed lists the newest first, so the newest photo is in the first library shown with any photo.
         val firstShown = run.emissions.first { it.size > 0 }
         assertTrue(firstShown.hasNewest)
         // Every page lands, but the library is read again only as it doubles: a handful of reads for the whole sync.
         assertEquals(size, run.emissions.last().size)
         assertTrue("${run.emissions.map { it.size }} reads", run.emissions.size <= maxReads(size))
-        report("newest first", run)
-    }
-
-    @Test
-    fun aSourceThatCannotReadNewestFirstStillReadsTheWholeLibrary() = runBlocking {
-        val run = firstSync(GeneratedLibrary(size, newestFirst = false))
-
-        assertEquals(size, run.emissions.last().size)
-        assertTrue("${run.emissions.map { it.size }} reads", run.emissions.size <= maxReads(size))
-        report("oldest first", run)
+        report(run)
     }
 
     private class Emission(val nanos: Long, val size: Int, val hasNewest: Boolean)
@@ -99,10 +90,10 @@ class FirstSyncScaleTest {
         Run(shown.await().drop(1), syncNanos)
     }
 
-    private fun report(label: String, run: Run) {
+    private fun report(run: Run) {
         if (System.getenv("ALBA_FIRST_SYNC_ITEMS") == null) return
         val newest = run.emissions.firstOrNull { it.hasNewest }?.nanos
-        println("FirstSyncScale[$label] items=$size newestShownMs=${newest?.div(NANOS_PER_MILLI)} " +
+        println("FirstSyncScale items=$size newestShownMs=${newest?.div(NANOS_PER_MILLI)} " +
             "syncMs=${run.syncNanos / NANOS_PER_MILLI} reads=${run.emissions.size} rowsRead=${run.emissions.sumOf { it.size }}")
     }
 
@@ -114,30 +105,23 @@ class FirstSyncScaleTest {
         return reads
     }
 
-    /**
-     * [count] photos, one an hour, paged oldest first as iCloud's main feed is and, when [newestFirst], also newest
-     * first. Nothing changes while it is read.
-     */
-    private class GeneratedLibrary(val count: Int, private val newestFirst: Boolean) : CloudCatalogSource {
+    /** [count] photos, one an hour, paged newest first as iCloud's main feed is. Nothing changes while it is read. */
+    private class GeneratedLibrary(val count: Int) : CloudCatalogSource {
         override val accountLabel = "account-a"
         private val records = List(count) { i ->
             RemoteMediaRecord("icloud:account-a:asset-$i", "IMG_$i.JPG", HOUR * i, 4, 3, "r$i", 0, 0, assetRecordName = "asset-$i")
-        }
-        val newestId = records.last().id
+        }.asReversed()
+        val newestId = records.first().id
 
         override suspend fun captureSyncToken() = "token"
         override suspend fun libraryItemCount() = count
         override suspend fun changes(token: String, known: KnownCloudRecords) = CloudChanges(emptyList(), emptySet(), "token", false)
         override suspend fun libraryRecords(assetRecordNames: List<String>) = LibraryLookup(emptyList(), emptySet())
-        override suspend fun fetchNewestFirstPage(total: Int, limit: Int) = if (newestFirst) fetchPage("n:0", limit) else null
 
         override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
-            val descending = cursor?.startsWith("n:") == true
-            val start = cursor?.removePrefix("n:")?.toIntOrNull() ?: if (cursor == null) 0 else throw CatalogCursorRejected(cursor)
-            val ordered = if (descending) records.asReversed() else records
+            val start = cursor?.let { it.toIntOrNull() ?: throw CatalogCursorRejected(it) } ?: 0
             val end = minOf(start + limit, count)
-            val next = end.takeIf { it < count }?.let { if (descending) "n:$it" else "$it" }
-            return CloudCatalogPage(ordered.subList(start, end), next, "token")
+            return CloudCatalogPage(records.subList(start, end), end.takeIf { it < count }?.toString(), "token")
         }
 
         override suspend fun writePreview(mediaId: String, output: OutputStream) = error("No downloads")
