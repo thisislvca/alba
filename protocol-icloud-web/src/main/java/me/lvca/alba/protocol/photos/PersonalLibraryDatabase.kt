@@ -3,6 +3,8 @@ package me.lvca.alba.protocol.photos
 import kotlinx.serialization.json.*
 import me.lvca.alba.engine.source.CatalogResetRequired
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
+import me.lvca.alba.protocol.auth.AppleProtocolError
+import me.lvca.alba.protocol.auth.AppleProtocolException
 import me.lvca.alba.protocol.network.AppleClientProfile
 import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.recordType
@@ -17,13 +19,21 @@ internal class PersonalLibraryDatabase(
     fun url(session: AppleSessionSnapshot, path: String): String =
         cloudKit.withSessionQuery(cloudKit.databaseUrl(session, "private", path), session, currentSyncToken = true)
 
-    /** Sends [body] to [path] for the signed-in session. An expired change token surfaces as [CatalogResetRequired]. */
+    /**
+     * Sends [body] to [path] for the signed-in session. An expired change token surfaces as [CatalogResetRequired]; an
+     * expired sign-in (HTTP 401, 403 or 421, or CloudKit's AUTHENTICATION_REQUIRED) expires the session so it is renewed,
+     * and never reads the library again.
+     */
     suspend fun call(path: String, body: JsonObject): JsonObject {
         val session = requireSession()
         cloudKit.bind(session)
         val raw = cloudKit.exchange(session, AppleHttpRequest("POST", url(session, path), HEADERS, body.toString(), oneShot = path == "records/modify"))
-        // CloudKit reports an expired change token as a typed error, sometimes with a non-2xx status.
         val parsed = runCatching { Json.parseToJsonElement(raw.body) as? JsonObject }.getOrNull()
+        if (parsed != null && CloudKitErrors.authenticationRejected(parsed)) {
+            cloudKit.reject(session)
+            throw AppleProtocolException(AppleProtocolError.SESSION_EXPIRED, "The iCloud session expired. Sign in again.")
+        }
+        // CloudKit reports an expired change token as a typed error, sometimes with a non-2xx status.
         if (path == "changes/zone" && (raw.code == 410 || parsed?.let(CloudKitErrors::requiresSyncReset) == true)) throw CatalogResetRequired()
         cloudKit.requireSuccess(session, raw)
         val root = parsed ?: Json.parseToJsonElement(raw.body).jsonObject
