@@ -329,7 +329,7 @@ class LiveICloudCatalogSource(
         val session = requireSession()
         cloudKit.bind(session)
         // Only a cursor of our own that no longer decodes counts as refused; other argument errors stay bugs.
-        val pageCursor = try { PageCursor.decode(cursor) }
+        val (newest, pageCursor) = try { NewestFirstCursor.decodeOrNull(cursor).let { it to if (it == null) PageCursor.decode(cursor) else null } }
         catch (_: IllegalArgumentException) { throw CatalogCursorRejected("The saved page cursor is not valid") }
         // A read resumed in a new process still checks web access and indexing before its first page.
         if (cursor == null || preparedFor != session.dsid) {
@@ -337,7 +337,61 @@ class LiveICloudCatalogSource(
             preparedFor = session.dsid
         }
         if (cursor == null) currentRefreshIds.clear()
+        // A later page that breaks the newest-first order reads the whole library again oldest first; its rows stay.
+        if (newest != null) return newestFirstPage(session, newest, limit) ?: oldestFirstPage(session, PageCursor(0), limit, resumed = true)
+        return oldestFirstPage(session, requireNotNull(pageCursor), limit, resumed = cursor != null)
+    }
 
+    /**
+     * Reads the library newest first: the main feed's index queried `DESCENDING` from the rank of its newest item, the
+     * way pyicloud's `PhotoAlbum` pages a `DESCENDING` album (start at `len - 1`, step down by each page's count).
+     * Apple's own clients are not known to read this index that way, so the answer must prove it: the page is whole and
+     * its dates never rise. Anything else, a refusal included, returns null and the read starts oldest first.
+     */
+    override suspend fun fetchNewestFirstPage(total: Int, limit: Int): CloudCatalogPage? {
+        require(limit in 1..100) { "iCloud page size must be between 1 and 100" }
+        if (total <= 0) return null
+        val session = requireSession()
+        cloudKit.bind(session)
+        preparePhotos(session)
+        preparedFor = session.dsid
+        currentRefreshIds.clear()
+        return newestFirstPage(session, NewestFirstCursor(offset = total - 1, top = total), limit)
+    }
+
+    /**
+     * One page of a newest-first read, or null when the answer does not prove the order. After the oldest item (rank 0)
+     * the read goes on oldest first from the count it started with, which picks up anything the count left out.
+     * Throttling and sign-in errors are thrown as for any page.
+     */
+    private suspend fun newestFirstPage(session: AppleSessionSnapshot, cursor: NewestFirstCursor, limit: Int): CloudCatalogPage? {
+        val response = try {
+            // Sent as a resumed page, so an error CloudKit gives for the query itself is a refusal rather than a failure.
+            sendPage(session, AppleHttpRequest("POST", database.url(session, "records/query"), PersonalLibraryDatabase.HEADERS,
+                photoQueryBody(cursor.offset, limit, cursor.continuationMarker, DESCENDING)), resumed = true)
+        } catch (_: CatalogCursorRejected) { return null }
+        val parsed = parser.parse(response.body)
+        val dates = parsed.photos.map { it.capturedAtEpochMillis }
+        val accumulatedCount = cursor.accumulatedCount + parsed.logicalAssetCount
+        val ordered = dates.zipWithNext().all { (newer, older) -> newer >= older } && dates.all { it <= cursor.floor }
+        // Without a continuation the answer is the whole page: as many items as it asked for, or every one left below.
+        val whole = parsed.continuationMarker != null || accumulatedCount >= minOf(limit, cursor.offset + 1)
+        if (!ordered || !whole || accumulatedCount == 0) return null
+        val namespace = ICloudAccountIdentity.namespace(session)
+        val records = parsed.photos.map { photo -> mapped(photo, namespace).also { currentRefreshIds += it.id } }
+        val floor = dates.lastOrNull() ?: cursor.floor
+        val nextOffset = cursor.offset - accumulatedCount
+        val nextCursor = when {
+            parsed.continuationMarker != null ->
+                cursor.copy(continuationMarker = parsed.continuationMarker, accumulatedCount = accumulatedCount, floor = floor).encode()
+            nextOffset >= 0 -> NewestFirstCursor(nextOffset, cursor.top, floor).encode()
+            // Down to the oldest item. Anything the count left out ranks above it, so the read ends oldest first from there.
+            else -> PageCursor(cursor.top).encode()
+        }
+        return CloudCatalogPage(records, nextCursor, parsed.syncToken ?: "rank:${cursor.top}:${parsed.photos.lastOrNull()?.sourceRevision.orEmpty()}")
+    }
+
+    private suspend fun oldestFirstPage(session: AppleSessionSnapshot, pageCursor: PageCursor, limit: Int, resumed: Boolean): CloudCatalogPage {
         val response = sendPage(session, AppleHttpRequest(
             method = "POST",
             url = database.url(session, "records/query"),
@@ -347,7 +401,7 @@ class LiveICloudCatalogSource(
                 limit = limit,
                 continuationMarker = pageCursor.continuationMarker,
             ),
-        ), resumed = cursor != null)
+        ), resumed = resumed)
         val parsed = parser.parse(response.body)
         val namespace = ICloudAccountIdentity.namespace(session)
         val records = parsed.photos.map { photo -> mapped(photo, namespace).also { currentRefreshIds += it.id } }
@@ -569,6 +623,7 @@ class LiveICloudCatalogSource(
         offset: Int,
         limit: Int,
         continuationMarker: String?,
+        direction: String = ASCENDING,
     ): String = buildJsonObject {
         putJsonObject("query") {
             put("recordType", PHOTO_LIST_RECORD_TYPE)
@@ -578,7 +633,7 @@ class LiveICloudCatalogSource(
                     put("comparator", "EQUALS")
                     putJsonObject("fieldValue") {
                         put("type", "STRING")
-                        put("value", "ASCENDING")
+                        put("value", direction)
                     }
                 })
                 add(buildJsonObject {
@@ -653,9 +708,51 @@ class LiveICloudCatalogSource(
         }
     }
 
+    /**
+     * Where a newest-first read is: [offset] is the ascending rank its next page starts from, stepping down; [top] the
+     * count it started with; [floor] the oldest date read so far, which no later page may go above.
+     */
+    private data class NewestFirstCursor(
+        val offset: Int,
+        val top: Int,
+        val floor: Long = Long.MAX_VALUE,
+        val continuationMarker: String? = null,
+        val accumulatedCount: Int = 0,
+    ) {
+        fun encode(): String {
+            val marker = continuationMarker?.let { Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray()) }.orEmpty()
+            return "$PREFIX$offset:$accumulatedCount:$top:$floor:$marker"
+        }
+
+        companion object {
+            private const val PREFIX = "n:"
+            private const val PARTS = 5
+
+            /** The cursor [value] names, or null for one of an oldest-first read. */
+            fun decodeOrNull(value: String?): NewestFirstCursor? {
+                if (value == null || !value.startsWith(PREFIX)) return null
+                val parts = value.removePrefix(PREFIX).split(':', limit = PARTS)
+                require(parts.size == PARTS) { "Invalid iCloud cursor" }
+                val field = parts.iterator()
+                val offset = requireNotNull(field.next().toIntOrNull()) { "Invalid iCloud cursor" }
+                val accumulatedCount = requireNotNull(field.next().toIntOrNull()) { "Invalid iCloud cursor" }
+                val top = requireNotNull(field.next().toIntOrNull()) { "Invalid iCloud cursor" }
+                val floor = requireNotNull(field.next().toLongOrNull()) { "Invalid iCloud cursor" }
+                require(offset >= 0 && accumulatedCount >= 0 && top > offset) { "Invalid iCloud cursor" }
+                val marker = field.next().takeIf(String::isNotBlank)?.let { encoded ->
+                    runCatching { String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8) }
+                        .getOrElse { throw IllegalArgumentException("Invalid iCloud cursor") }
+                }
+                return NewestFirstCursor(offset, top, floor, marker, accumulatedCount)
+            }
+        }
+    }
+
     private companion object {
         const val SETUP_ENDPOINT = "https://setup.icloud.com/setup/ws/1"
         const val PHOTO_LIST_RECORD_TYPE = "CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted"
+        const val ASCENDING = "ASCENDING"
+        const val DESCENDING = "DESCENDING"
 
         /** CloudKit's words for a query index it has not built yet. */
         private const val INDEX_ERROR = "No index with requested name"

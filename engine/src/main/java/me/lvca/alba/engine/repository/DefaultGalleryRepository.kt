@@ -3,6 +3,7 @@ package me.lvca.alba.engine.repository
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -23,6 +25,8 @@ import me.lvca.alba.engine.database.CatalogItemEntity
 import me.lvca.alba.engine.database.CatalogScanEntity
 import me.lvca.alba.engine.database.CollectionEntity
 import me.lvca.alba.engine.database.CollectionMemberEntity
+import me.lvca.alba.engine.database.DisplayLink
+import me.lvca.alba.engine.database.MediaCacheEntity
 import me.lvca.alba.engine.database.mediaDetails
 import me.lvca.alba.engine.database.retryFailedReads
 import me.lvca.alba.engine.database.toEntity
@@ -73,6 +77,9 @@ class DefaultGalleryRepository(
     private val offlineSetLock = Mutex()
     private val priority = SyncPriority()
 
+    /** Counts edits and phone scans of the catalog, which the library shows at once even while a full read runs. */
+    private val catalogEdits = MutableStateFlow(0L)
+
     private val pacing = RefreshPacing(diagnostics, pause)
 
     override suspend fun accountProfile() = cloudSource.accountProfile()
@@ -108,7 +115,7 @@ class DefaultGalleryRepository(
 
     private suspend fun <T> edit(block: suspend (String) -> T): T = refreshLock.withLock {
         // Wait for shared-album reads before taking the catalog permits, so a slow read never stalls downloads.
-        editLock.withLock { exclusiveCatalog { block(cloudSource.accountLabel) } }
+        editLock.withLock { exclusiveCatalog { try { block(cloudSource.accountLabel) } finally { catalogEdits.update { it + 1 } } } }
     }
 
     // Shared-album reads publish nothing locally, so they skip the refresh lock and catalog permits that made
@@ -342,63 +349,58 @@ class DefaultGalleryRepository(
 
     override suspend fun findMedia(id: String): GalleryMedia? = dao.findById(id)?.let(::toModel)
 
-    override fun observeGallery(): Flow<List<GalleryMedia>> = gallery(dao.observeAll().retryFailedReads("catalog"))
+    override fun observeGallery(): Flow<List<GalleryMedia>> =
+        gallery(catalogInSteps(database, catalogEdits) { sync.scan(cloudSource.accountLabel) }.retryFailedReads("catalog"))
 
     // The same rows as the top of [observeGallery], from a query that reads only them: the first screen of tiles shows
     // while the whole library still loads.
-    override suspend fun newestMedia(limit: Int): List<GalleryMedia> = gallery(flowOf(dao.newest(limit))).first()
+    override suspend fun newestMedia(limit: Int): List<GalleryMedia> = gallery(flowOf(CatalogRead(dao.newest(limit), dao.observeCache().first()))).first()
 
-    private fun gallery(rows: Flow<List<CatalogItemEntity>>): Flow<List<GalleryMedia>> = flow {
+    private fun gallery(reads: Flow<CatalogRead>): Flow<List<GalleryMedia>> = flow {
         // Cache writes do not invalidate catalog metadata. Reuse model conversion
         // and filesystem probes for unchanged records while thumbnails arrive.
         val models = mutableMapOf<String, CachedGalleryModel>()
-        val metadata = combine(rows.distinctUntilChanged(),
+        var metadataFor: Triple<List<CatalogItemEntity>, List<CollectionMemberEntity>, List<DisplayLink>>? = null
+        var metadata: List<GalleryMetadata> = emptyList()
+        // One combine, so a read that brings new rows and new cache rows together is shown once.
+        combine(reads,
             library.observeMembers().retryFailedReads("album members").distinctUntilChanged(),
-            dao.observeDisplayLinks().retryFailedReads("backed-up phone photos").distinctUntilChanged()) { entities, members, links ->
-            val byMedia = members.groupBy { it.mediaId }
-            val byId = entities.associateBy { it.mediaId }
-            val devices = links.filter { it.accountId == cloudSource.writeAccountId }.groupBy { it.cloudId }
-                .mapValues { (_, matches) -> matches.minBy { it.deviceId }.deviceId }
-            entities.map { entity ->
-                val collections = buildSet {
-                    addAll(byMedia[entity.mediaId].orEmpty().filter { member ->
-                        !member.account.startsWith("device:") || (entity.origin == MediaOrigin.DEVICE.name && member.account == "device:" + entity.sourceRevision.substringBefore(':'))
-                    }.map { it.collectionId })
-                    entity.deviceFolderId?.let(::add)
-                    if (!SharedMediaIdentity.isShared(entity.mediaId) && entity.kind == MediaKind.VIDEO.name) add("smart:videos")
-                    if (entity.deviceFolderName.equals("Screenshots", ignoreCase = true)) add("smart:screenshots")
-                }
-                GalleryMetadata(entity, collections, devices[entity.mediaId], devices[entity.mediaId]?.let { byId[it]?.localUri })
+            dao.observeDisplayLinks().retryFailedReads("backed-up phone photos").distinctUntilChanged()) { read, members, links ->
+            val inputs = Triple(read.rows, members, links)
+            if (metadataFor?.let { it.first !== inputs.first || it.second !== members || it.third !== links } != false) {
+                metadata = galleryMetadata(read.rows, members, links, cloudSource.writeAccountId)
+                metadataFor = inputs
+            }
+            models(metadata, read.cache, models)
+        }.distinctUntilChanged().collect { emit(it) }
+    }.flowOn(Dispatchers.IO)
+
+    /** The models of [entries], reusing those in [models] whose row and cached files did not change. */
+    private fun models(entries: List<GalleryMetadata>, cacheRows: List<MediaCacheEntity>,
+        models: MutableMap<String, CachedGalleryModel>): List<GalleryMedia> {
+        val caches = cacheRows.associateBy { it.mediaId }
+        val ids = entries.mapTo(HashSet(entries.size)) { it.entity.mediaId }
+        models.keys.retainAll(ids)
+        // Loading the library converts every row: one listing of the cache folders answers for all their files.
+        val readable = if (entries.size - models.size > BULK_PROBE_ROWS) cache.readableSnapshot() else cache::isReadable
+        return entries.map { entry ->
+            val cached = caches[entry.entity.mediaId]
+            val previous = models[entry.entity.mediaId]
+            if (previous?.metadata == entry && previous.cache == cached) previous.model
+            else {
+                val base = if (previous?.metadata?.entity == entry.entity && previous.cache == cached) previous.model
+                    else toModel(cached?.applyTo(entry.entity) ?: entry.entity, readable)
+                val model = base.copy(collectionIds = entry.collections,
+                    isFavorite = entry.entity.localFavorite || GalleryQuery.FAVORITES in entry.collections,
+                    linkedDeviceId = entry.deviceId, linkedDeviceReference = entry.deviceReference)
+                models[entry.entity.mediaId] = CachedGalleryModel(entry, cached, model)
+                model
             }
         }
-        combine(metadata, dao.observeCache().retryFailedReads("cached files").distinctUntilChanged()) { entries, cacheRows ->
-            val caches = cacheRows.associateBy { it.mediaId }
-            val ids = entries.mapTo(HashSet(entries.size)) { it.entity.mediaId }
-            models.keys.retainAll(ids)
-            // Loading the library converts every row: one listing of the cache folders answers for all their files.
-            val readable = if (entries.size - models.size > BULK_PROBE_ROWS) cache.readableSnapshot() else cache::isReadable
-            entries.map { entry ->
-                val cached = caches[entry.entity.mediaId]
-                val previous = models[entry.entity.mediaId]
-                if (previous?.metadata == entry && previous.cache == cached) previous.model
-                else {
-                    val base = if (previous?.metadata?.entity == entry.entity && previous.cache == cached) previous.model
-                        else toModel(cached?.applyTo(entry.entity) ?: entry.entity, readable)
-                    val model = base.copy(collectionIds = entry.collections,
-                        isFavorite = entry.entity.localFavorite || GalleryQuery.FAVORITES in entry.collections,
-                        linkedDeviceId = entry.deviceId, linkedDeviceReference = entry.deviceReference)
-                    models[entry.entity.mediaId] = CachedGalleryModel(entry, cached, model)
-                    model
-                }
-            }
-        }.collect { emit(it) }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private data class CachedGalleryModel(val metadata: GalleryMetadata,
         val cache: me.lvca.alba.engine.database.MediaCacheEntity?, val model: GalleryMedia)
-
-    private data class GalleryMetadata(val entity: CatalogItemEntity, val collections: Set<String>,
-        val deviceId: String?, val deviceReference: String?)
 
     override fun observeCollections(): Flow<List<GalleryCollection>> = library.observeCollections().retryFailedReads("albums").map { rows ->
         rows.map { it.toModel() }
@@ -471,6 +473,7 @@ class DefaultGalleryRepository(
                     ),
                 )
             }
+            catalogEdits.update { it + 1 }
         }
     }
 
@@ -708,7 +711,7 @@ class DefaultGalleryRepository(
         while (!scan.pagesComplete) {
             checkAccount(account, "Account changed during catalog refresh")
             if (!visitedCursors.add(scan.cursor)) abandonScan(account, "The library repeated a page cursor")
-            val page = try { pacing.throttled { cloudSource.fetchPage(cursor = scan.cursor, limit = PAGE_SIZE) } }
+            val page = try { pacing.throttled { scan.cursor?.let { cloudSource.fetchPage(cursor = it, limit = PAGE_SIZE) } ?: firstPage(scan.totalCount) } }
             catch (rejected: CatalogCursorRejected) {
                 if (!resumed) throw rejected
                 // Refused a second time, as when the process died after a restart and the marker expired again: drop
@@ -733,6 +736,15 @@ class DefaultGalleryRepository(
         keepUnseenRowsThatStillExist(account, scan.scanId)
         return LibraryRead(scan.scanId, scan.scanId, token)
     }
+
+    /**
+     * The first page of a full read: newest first when the library's size is known and the source can prove it reads
+     * that way, so today's photos show within a page of signing in while older years fill in behind. Otherwise the read
+     * starts oldest first, as it always did. Either way the cursor that follows covers the whole library.
+     */
+    private suspend fun firstPage(total: Int?): CloudCatalogPage =
+        total?.takeIf { it > 0 }?.let { cloudSource.fetchNewestFirstPage(it, PAGE_SIZE) }
+            ?: cloudSource.fetchPage(cursor = null, limit = PAGE_SIZE)
 
     /**
      * Looks up by name the account's library rows the read did not see, and keeps those still in the library. Pages
