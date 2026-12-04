@@ -131,14 +131,6 @@ interface LibraryScanSource {
     suspend fun libraryItemCount(): Int? = null
 
     /**
-     * The first page of a full read with the newest items first, for a library of [total] items, so today's photos show
-     * before older years. Its [CloudCatalogPage.nextCursor] continues with `fetchPage` and covers the whole library, as
-     * a read from `fetchPage(null)` does. Null when the source cannot read newest first, or the answer did not prove it
-     * did: the read then starts with `fetchPage(null)` as before.
-     */
-    suspend fun fetchNewestFirstPage(total: Int, limit: Int): CloudCatalogPage? = null
-
-    /**
      * Looks these asset record names up by name rather than by position. A full read pages by position, so an item can
      * shift past a page boundary while it runs; a row the read did not see is removed only when this says it is
      * [LibraryLookup.gone]. Null when the source cannot look items up and its pages never shift.
