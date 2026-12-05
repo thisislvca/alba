@@ -2,6 +2,7 @@
 <resources>
     <string name="account_storage_and_backup">Account, spazio e backup</string>
     <string name="activity">Attività</string>
+    <string name="activity_fast_scroll">Scorri la lista delle attività</string>
     <string name="add_to_album">Aggiungi ad album</string>
     <string name="added">Aggiunta</string>
     <string name="album_created">Creato: %1$s</string>

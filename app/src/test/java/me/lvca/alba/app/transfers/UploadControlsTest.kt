@@ -1,15 +1,18 @@
 package me.lvca.alba.app.transfers
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.lvca.alba.app.R
@@ -119,6 +122,35 @@ class UploadControlsTest {
         compose.onNodeWithText(why).assertDoesNotExist()
         compose.onNodeWithTag("unresolved-info-${unresolved.id.value}").performScrollTo().performClick()
         compose.onNodeWithText(why).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun activityQueueIsLazyAndItsThumbDragsToTheEnd() {
+        val transfers = (0 until 100).map { index ->
+            TransferView(TransferId("bulk-$index"), null, "uploaded-$index.jpg", TransferViewState.VERIFIED, 1, index.toLong())
+        }
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = transfers),
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithText("uploaded-99.jpg").assertDoesNotExist()
+        val rail = compose.onNodeWithTag("activity-fast-scroll")
+        val railBounds = rail.fetchSemanticsNode().boundsInRoot
+        val closeBounds = compose.onNodeWithContentDescription(context.getString(R.string.close_surface))
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("The fast-scroll rail must not cover the close button", railBounds.top >= closeBounds.bottom)
+        val thumbBounds = compose.onNodeWithTag("activity-fast-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        val grip = thumbBounds.center - railBounds.topLeft
+        rail.performTouchInput {
+            down(grip)
+            moveBy(Offset(0f, height.toFloat()), 1_000)
+            up()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("uploaded-99.jpg").assertIsDisplayed()
     }
 
     @Test

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +24,7 @@ import me.lvca.alba.app.R
 import me.lvca.alba.app.messages.localizedStoredMessage
 import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
 import me.lvca.alba.app.ui.designsystem.AlbaListGroup
+import me.lvca.alba.app.ui.designsystem.AlbaListHeader
 import me.lvca.alba.app.ui.designsystem.AlbaListItem
 import me.lvca.alba.app.ui.designsystem.AlbaReveal
 import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
@@ -35,6 +38,21 @@ import me.lvca.alba.engine.model.TransferViewState
  * something holds it back), and Retry as an icon where nothing was sent. An item that may already be in iCloud offers
  * Skip, with why behind the info icon.
  */
+internal fun LazyListScope.transferQueueCard(
+    transfers: List<TransferView>,
+    onContinuePastUnresolved: (TransferId) -> Unit,
+    onRetry: (TransferId) -> Unit = {},
+) {
+    item(key = "transfer-queue-heading") {
+        AlbaListHeader(stringResource(R.string.uploads), Modifier.testTag("transfer-queue"))
+    }
+    itemsIndexed(transfers, key = { _, transfer -> "transfer-${transfer.id.value}" }) { index, transfer ->
+        AlbaListGroup(Modifier.padding(bottom = if (index == transfers.lastIndex) AlbaSpacing.md else AlbaSpacing.xs)) {
+            QueueRow(transfer, onContinuePastUnresolved, onRetry)
+        }
+    }
+}
+
 @Composable
 internal fun TransferQueueCard(
     transfers: List<TransferView>,
