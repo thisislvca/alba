@@ -161,7 +161,7 @@ class FixtureICloudCatalogSource(
         sharedDone += operationId
     }
 
-    override suspend fun sharedAlbums(): me.lvca.alba.engine.source.SharedCatalogSnapshot {
+    override suspend fun sharedAlbums(since: String?): me.lvca.alba.engine.source.SharedCatalogSnapshot {
         val shown = if (includeSharedAlbums) sharedAlbums.toList() else emptyList()
         return me.lvca.alba.engine.source.SharedCatalogSnapshot(shown.flatMap { sharedIds(it.id) }.distinct().map(::record),
             me.lvca.alba.engine.source.CollectionSnapshot(shown, shown.associate { it.id to sharedIds(it.id).toSet() }))

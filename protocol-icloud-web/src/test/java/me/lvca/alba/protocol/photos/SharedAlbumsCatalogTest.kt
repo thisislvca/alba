@@ -77,6 +77,48 @@ class SharedAlbumsCatalogTest {
         assertEquals(3, snapshot.collections.members.values.sumOf { it.size })
     }
 
+    @Test fun aChangeReadReadsOnlyTheAlbumsThatChanged() = runBlocking {
+        val t = Transport(); val s = source(t)
+        val first = s.sharedAlbums(null)
+        assertEquals(3, first.collections.collections.size)
+        assertTrue(first.unchanged.isEmpty())
+        val ids = first.collections.collections.associate { it.shared!!.role to it.id }
+
+        // Nothing changed: no album is looked up or read again.
+        t.requests.clear()
+        val quiet = s.sharedAlbums(first.changeToken)
+        assertEquals(first.collections.collections.map { it.id }.toSet(), quiet.unchanged)
+        assertTrue(quiet.records.isEmpty())
+        assertEquals(0, t.requests.count { it.url.contains("records/") || it.url.contains("webgetasset") })
+
+        // One newer album and the shared stream changed: those two are read, the other kept.
+        t.changedZones += "SharedCollection-private"; t.legacyTag = "v2"
+        val changed = s.sharedAlbums(quiet.changeToken)
+        assertEquals(1, changed.unchanged.size)
+        assertEquals(2, changed.collections.members.size)
+        assertEquals(2, changed.records.size)
+        assertEquals(setOf(ids.getValue(SharedAlbumRole.OWNER), ids.getValue(SharedAlbumRole.VIEWER)), changed.collections.members.keys)
+
+        // A deleted zone's album is neither listed nor kept.
+        t.changedZones.clear(); t.deletedZones += "SharedCollection-shared"
+        val deleted = s.sharedAlbums(changed.changeToken)
+        assertEquals(setOf(ids.getValue(SharedAlbumRole.OWNER), ids.getValue(SharedAlbumRole.VIEWER)), deleted.unchanged)
+        assertTrue(deleted.collections.collections.none { it.id == ids.getValue(SharedAlbumRole.CONTRIBUTOR) })
+    }
+
+    @Test fun aRefusedOrMissingZoneTokenReadsEveryAlbumAgain() = runBlocking {
+        val t = Transport(); val s = source(t)
+        val first = s.sharedAlbums(null)
+        t.refuseZoneToken = true
+        val again = s.sharedAlbums(first.changeToken)
+        assertTrue(again.unchanged.isEmpty())
+        assertEquals(3, again.collections.members.size)
+        assertTrue(s.sharedAlbums("not a token").unchanged.isEmpty())
+        // Without zone tokens there is nothing to read changes after.
+        t.zoneTokens = false; t.refuseZoneToken = false
+        assertEquals("", s.sharedAlbums(null).changeToken)
+    }
+
     @Test fun legacyLimitIsAnExclusiveEndAndAlbumShardComesFromApple() = runBlocking {
         val t = Transport().apply { legacyCount = 201 }
         val snapshot = source(t).sharedAlbums()
@@ -561,6 +603,10 @@ class SharedAlbumsCatalogTest {
         var pendingLegacy = false; var legacyJoined = true; var acceptedModern = false; var loseInviteResponse = false
         var publicShare = false; var pendingRequest = false; var legacyAuthor = "other"
         var responseCode = 200
+
+        /** Whether zone changes carry a token; zones named in [changedZones] or [deletedZones] are reported after one. */
+        var zoneTokens = true; var refuseZoneToken = false; var legacyTag = "v1"
+        val changedZones = mutableSetOf<String>(); val deletedZones = mutableSetOf<String>()
         private fun share(scope: String): JsonObject { val base = Json.parseToJsonElement("""{"recordName":"cloudkit.zoneshare","recordType":"cloudkit.share","fields":{"cloudkit.title":{"value":"Same name"}},"recordChangeTag":"v1","participants":[{"participantId":"owner-participant","type":"OWNER","userIdentity":{"userRecordName":"owner","nameComponents":{"givenName":"Sample","familyName":"Owner"}}}],"currentUserParticipant":{"type":"${if(scope == "private") "OWNER" else "USER"}","acceptanceStatus":"ACCEPTED","permission":"READ_WRITE","customRole":"$customRole"}}""").jsonObject
             return JsonObject(base + buildJsonObject {
                 put("publicPermission", if(publicShare) "READ_WRITE" else "NONE")
@@ -599,6 +645,19 @@ class SharedAlbumsCatalogTest {
                     """"resJPEGMedRes":{"value":{"downloadURL":"$preview","fileChecksum":"preview"}}}}""").jsonObject,
                 Json.parseToJsonElement("""{"recordName":"$assetName","recordType":"CPLAsset","recordChangeTag":"a1","fields":{$date"contributedBy":{"value":"$legacyAuthor"},"masterRef":{"value":{"recordName":"master-$index"}},"duration":{"value":8733}}}""").jsonObject)
         }
+
+        /** The shared zones of [scope] as `changes/database` lists them after [since]: null when it refuses the token. */
+        private fun zoneChanges(scope: String, since: String?): JsonObject? {
+            if (since != null && refuseZoneToken) return null
+            val name = "SharedCollection-$scope"
+            val id = zone(name, if(scope == "private") "owner" else "other")
+            return buildJsonObject { putJsonArray("zones") {
+                if (since == null || name in changedZones) add(buildJsonObject { put("zoneID", id) })
+                if (since != null && name in deletedZones) add(buildJsonObject { put("zoneID", id); put("deleted", true) })
+                if(scope == "private" && since == null) createdZone?.let { add(buildJsonObject { put("zoneID", it) }) }
+            }; put("moreComing", false); if (zoneTokens) put("syncToken", "$scope-token") }
+        }
+
         override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
             requests += request
             if (responseCode !in 200..299) return AppleHttpResponse(responseCode, emptyMap(), "{}")
@@ -622,7 +681,13 @@ class SharedAlbumsCatalogTest {
                     }) } }
                 }
                 path.endsWith("webgetalbumslist") && legacyMigratedTo != null -> migratedAlbumList(legacyMigratedTo!!)
-                path.endsWith("webgetalbumslist") -> Json.parseToJsonElement("""{"albums":[{"albumguid":"legacy","ownerdsid":"other","albumlocation":"$albumHost/other/sharedstreams/","albumctag":"v1","sharingtype":"subscribed","iswebuploadsupported":"1","attributes":{"name":"Same name","allowcontributions":"${if(legacyContributes) 1 else 0}"}}]}""").jsonObject.let { root -> JsonObject(root + ("albums" to JsonArray((if(legacyJoined) root["albums"]!!.jsonArray else emptyList()) + listOfNotNull(createdLegacy)))) }
+                path.endsWith("webgetalbumslist") -> Json.parseToJsonElement(
+                    """{"albums":[{"albumguid":"legacy","ownerdsid":"other","albumlocation":"$albumHost/other/sharedstreams/",""" +
+                        """"albumctag":"$legacyTag","sharingtype":"subscribed","iswebuploadsupported":"1",""" +
+                        """"attributes":{"name":"Same name","allowcontributions":"${if(legacyContributes) 1 else 0}"}}]}""",
+                ).jsonObject.let { root ->
+                    JsonObject(root + ("albums" to JsonArray((if(legacyJoined) root["albums"]!!.jsonArray else emptyList()) + listOfNotNull(createdLegacy))))
+                }
                 path.endsWith("createalbum") -> {
                     legacyCreates++
                     createdLegacy = buildJsonObject { put("albumguid", body.getValue("albumguid")); put("ownerdsid", "owner"); put("albumlocation", "$albumHost/owner/sharedstreams/"); put("sharingtype", "owned"); put("attributes", body.getValue("attributes")) }
@@ -635,10 +700,8 @@ class SharedAlbumsCatalogTest {
                     val start = body["offset"]!!.jsonPrimitive.content.toInt(); val end = body["limit"]!!.jsonPrimitive.content.toInt()
                     buildJsonObject { put("records", JsonArray((start until end).flatMap { pair(if(repeatPage) it % 100 else it, true) })) }
                 }
-                path.endsWith("changes/database") -> buildJsonObject { putJsonArray("zones") {
-                    add(buildJsonObject { put("zoneID", zone("SharedCollection-$scope", if(scope == "private") "owner" else "other")) })
-                    if(scope == "private") createdZone?.let { add(buildJsonObject { put("zoneID", it) }) }
-                }; put("moreComing", false) }
+                path.endsWith("changes/database") -> zoneChanges(scope, body["syncToken"]?.jsonPrimitive?.content)
+                    ?: return AppleHttpResponse(400, emptyMap(), """{"serverErrorCode":"BAD_REQUEST"}""")
                 path.endsWith("zones/list") -> buildJsonObject { putJsonArray("zones") {
                     add(buildJsonObject { put("zoneID", zone("PrimarySync")) }); createdZone?.let { add(buildJsonObject { put("zoneID", it) }) }
                 } }

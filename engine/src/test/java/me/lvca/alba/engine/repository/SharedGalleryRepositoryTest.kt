@@ -69,6 +69,48 @@ class SharedGalleryRepositoryTest {
             assertFalse(java.io.File(path).exists())
         } finally { cache.clearAll(); db.close() }
     }
+    @Test fun aRefreshKeepsSharedAlbumsThatDidNotChangeAndReadsThemAllAgainADayLater() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
+        val cache = MediaFileCache(context, availableBytes = { Long.MAX_VALUE }).also { it.clearAll() }
+        fun photo(id: String) = RemoteMediaRecord(id, "$id.jpg", 1000, 640, 480, "rev-$id", 0, 0)
+        fun album(id: String) = GalleryCollection(id, id, shared = SharedAlbumInfo(SharedAlbumGeneration.MODERN, SharedAlbumRole.VIEWER))
+        val a = "shared:test:private:owner:a"; val b = "shared:test:private:owner:b"
+        val asked = mutableListOf<String?>()
+        var answer: (String?) -> SharedCatalogSnapshot = { SharedCatalogSnapshot(listOf(photo("$a:1"), photo("$b:1")),
+            CollectionSnapshot(listOf(album(a), album(b)), mapOf(a to setOf("$a:1"), b to setOf("$b:1"))), changeToken = "t1") }
+        val source = object : CloudCatalogSource by FakeCloudSource() {
+            override suspend fun sharedAlbums(since: String?) = answer(since).also { asked += since }
+        }
+        var clock = 1_000_000L
+        val repo = DefaultGalleryRepository(db, source, null, cache, now = { clock })
+        suspend fun shared() = repo.observeGallery().first().filter { it.isShared }.map { it.id }.toSet()
+        try {
+            repo.refresh(false)
+            assertEquals(setOf("$a:1", "$b:1"), shared())
+
+            // Only b changed: a is kept as stored, b's photos are replaced.
+            answer = { SharedCatalogSnapshot(listOf(photo("$b:2")), CollectionSnapshot(listOf(album(b)), mapOf(b to setOf("$b:2"))),
+                unchanged = setOf(a), changeToken = "t2") }
+            clock += 60_000; repo.refresh(false)
+            assertEquals("t1", asked.last())
+            assertEquals(setOf("$a:1", "$b:2"), shared())
+            assertEquals(setOf(a, b), repo.observeCollections().first().filter { it.shared != null }.map { it.id }.toSet())
+
+            // An album said to be unchanged that the catalog does not have reads every album again.
+            answer = { since -> if (since == null) SharedCatalogSnapshot(listOf(photo("$a:1")), CollectionSnapshot(listOf(album(a)),
+                mapOf(a to setOf("$a:1"))), changeToken = "t3") else SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()),
+                unchanged = setOf(a, "shared:test:private:owner:unknown"), changeToken = "t9") }
+            clock += 60_000; repo.refresh(false)
+            assertEquals(listOf("t2", null), asked.takeLast(2))
+            assertEquals(setOf("$a:1"), shared())
+
+            // A day after the last whole read, every album is read whole again.
+            clock += RECONCILE_MILLIS; repo.refresh(false)
+            assertEquals(null, asked.last())
+        } finally { cache.clearAll(); db.close() }
+    }
+
     @Test fun directPhoneContributionStagesValidatedOriginalWithoutPersonalBackupProof() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AlbaDatabase::class.java).build()
@@ -109,7 +151,7 @@ class SharedGalleryRepositoryTest {
             return CloudChanges(listOf(record("icloud:test:asset")), emptySet(), "token", false)
         }
         init { library.collections = CollectionSnapshot(listOf(GalleryCollection("personal-album", "Personal")), emptyMap()) }
-        override suspend fun sharedAlbums(): SharedCatalogSnapshot {
+        override suspend fun sharedAlbums(since: String?): SharedCatalogSnapshot {
             if(offline) throw java.io.IOException("offline")
             if(revoked) return SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()))
             return SharedCatalogSnapshot(listOf(record(SHARED)), CollectionSnapshot(listOf(GalleryCollection(ALBUM, "Family",

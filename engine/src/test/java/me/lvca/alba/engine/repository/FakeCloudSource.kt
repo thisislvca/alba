@@ -44,7 +44,7 @@ internal class FakeCloudSource(
 
     override suspend fun recentlyDeleted() = records.filter { it.isTrashed }
     override suspend fun collections() = collections
-    override suspend fun sharedAlbums() = shared
+    override suspend fun sharedAlbums(since: String?) = shared
 
     override suspend fun writePreview(mediaId: String, output: OutputStream) = output.write(preview)
 

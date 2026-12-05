@@ -441,7 +441,7 @@ class IncrementalCollectionsTest {
         /** How many times every shared album was read. */
         var sharedReads = 0
 
-        override suspend fun sharedAlbums(): me.lvca.alba.engine.source.SharedCatalogSnapshot {
+        override suspend fun sharedAlbums(since: String?): me.lvca.alba.engine.source.SharedCatalogSnapshot {
             sharedReads++
             return base.sharedAlbums()
         }

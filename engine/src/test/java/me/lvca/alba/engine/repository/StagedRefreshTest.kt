@@ -129,7 +129,7 @@ class StagedRefreshTest {
         override suspend fun libraryItemCount() = library.records.size
         override suspend fun libraryRecords(assetRecordNames: List<String>) = LibraryLookup(library.records, emptySet())
         override suspend fun changes(token: String, known: KnownCloudRecords) = CloudChanges(emptyList(), emptySet(), token, false)
-        override suspend fun sharedAlbums(): SharedCatalogSnapshot {
+        override suspend fun sharedAlbums(since: String?): SharedCatalogSnapshot {
             beforeShared()
             if (sharedThrottles > 0) { sharedThrottles--; throw Throttled() }
             return library.sharedAlbums()
