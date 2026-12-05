@@ -2,6 +2,7 @@
 
 package me.lvca.alba.app.ui.gallery
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -287,6 +288,8 @@ internal fun GalleryHome(
     val contextAccountLabel = stringResource(R.string.open_icloud_account)
     val signedIn = session.accountState as? ICloudAccountState.SignedIn
     val libraryLoad = session.libraryLoad(gallery)
+    // Fully drawn once photos show, or once there is nothing left to load: what time to full display measures.
+    ReportDrawnWhen { gallery.items.isNotEmpty() || !session.isRefreshing }
     // The first load's line under the large title; Apple's indexing has its own card instead. A refresh shows nothing.
     val headerBar = libraryLoad == LibraryLoad.INITIAL_LOAD && session.libraryPreparing == null
     // The first read of a large library takes a while: the line says how far it is rather than only that it is updating.

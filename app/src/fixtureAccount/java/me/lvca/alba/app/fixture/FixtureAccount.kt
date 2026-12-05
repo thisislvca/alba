@@ -17,14 +17,15 @@ import java.io.File
  * report.
  *
  * [signedIn] starts with the session saved, as for a returning user; otherwise the account is signed out until
- * [signIn].
+ * [signIn]. [generatedItems] adds that many generated photos to its library, to measure a large one.
  */
-class FixtureAccount(context: Context, signedIn: Boolean = false) {
+class FixtureAccount(context: Context, signedIn: Boolean = false, generatedItems: Int = 0) {
     val sessionStore = FixtureSessionStore(FixtureSession.SNAPSHOT.takeIf { signedIn })
     val transport = FixtureAppleTransport()
     val catalog = FixtureICloudCatalogSource(
         includeSharedAlbums = true,
         uploadDirectory = File(context.cacheDir, "fixture-imports").apply { deleteRecursively(); mkdirs() },
+        generatedItems = generatedItems,
     )
 
     /** Runs the graph on this account. No remote protocol status: nothing pauses its edits. */

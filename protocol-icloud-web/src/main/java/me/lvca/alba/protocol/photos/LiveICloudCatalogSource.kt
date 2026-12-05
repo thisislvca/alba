@@ -114,43 +114,116 @@ class LiveICloudCatalogSource(
         downloads[id] = DownloadReferences(photo.previewDownloadUrl, photo.originalDownloadUrl, photo.playbackUrl, photo.motionDownloadUrl, photo.displayDownloadUrl)
         return photo.toRemoteMediaRecord(id, accent(id, 0), accent(id, 1))
     }
-    private suspend fun hydrate(assetNames: Collection<String>, includeTrashed: Boolean = false): List<CloudPhotoAsset> {
-        val assets = database.lookup(assetNames)
-        if (assets.any { it["serverErrorCode"] != null }) throw CatalogResetRequired()
-        val masters = database.lookup(assets.mapNotNull { it.fieldObject("masterRef")?.recordName() })
-        if (masters.any { it["serverErrorCode"] != null }) throw CatalogResetRequired()
+
+    /** Photos read by name, and the asset names iCloud said are gone (`NOT_FOUND`, or made from a master that is). */
+    private class Hydrated(val photos: List<CloudPhotoAsset>, val gone: Set<String>)
+
+    /** A lookup iCloud did not answer in full: a record error other than `NOT_FOUND`, or a photo that did not parse. */
+    private class IncompleteHydrate(message: String) : Exception(message)
+
+    /**
+     * Reads the photos [assetNames] by name: their asset records, then the masters they are made from. Records already
+     * in [feed], the change page that named them, are taken from it instead of being looked up again, so a new photo
+     * (asset and master both in the page) costs no lookup and a favorite or hide (the asset alone) costs one.
+     */
+    private suspend fun hydrate(assetNames: Collection<String>, includeTrashed: Boolean = false,
+        feed: Map<String, JsonObject> = emptyMap()): Hydrated {
+        if (assetNames.isEmpty()) return Hydrated(emptyList(), emptySet())
+        val (assets, goneAssets) = settle(assetNames.toSet(), feed)
+        val (masters, goneMasters) = settle(assets.mapNotNull { it.fieldObject("masterRef")?.recordName() }.toSet(), feed)
+        // An asset whose master is gone for good cannot be shown, and is gone with it.
+        val orphaned = assets.filter { it.fieldObject("masterRef")?.recordName() in goneMasters }.mapNotNull { it.recordName() }.toSet()
+        val live = assets.filter { it.recordName() !in orphaned }
         // Include hidden assets: a change that hides a photo must flag it, not look like a missing record.
-        val parsed = parser.parse(buildJsonObject { put("records", JsonArray(assets + masters)) }.toString(), includeTrashed, includeHidden = true).photos
-        if (parsed.size < assets.count { !it.isRemovedFromLibrary() }) throw CatalogResetRequired()
-        return parsed
+        val parsed = parser.parse(buildJsonObject { put("records", JsonArray(live + masters)) }.toString(), includeTrashed, includeHidden = true).photos
+        val expected = live.count { asset -> !asset.isRemovedFromLibrary() || asset.isHiddenAsset() || (includeTrashed && asset.isTrashedAsset()) }
+        if (parsed.size < expected) throw IncompleteHydrate("${expected - parsed.size} of $expected photos did not parse")
+        return Hydrated(parsed, goneAssets + orphaned)
     }
+
+    /**
+     * The records [names], from [feed] where it has them and looked up otherwise, and the names iCloud said are gone.
+     * Any other record error leaves the answer incomplete.
+     */
+    private suspend fun settle(names: Set<String>, feed: Map<String, JsonObject>): Pair<List<JsonObject>, Set<String>> {
+        val fromFeed = names.mapNotNull { feed[it] }
+        val looked = database.lookup(names - fromFeed.mapNotNull { it.recordName() }.toSet())
+        val gone = mutableSetOf<String>()
+        val found = (fromFeed + looked).filter { record ->
+            when (val code = record.serverErrorCode()) {
+                null -> true
+                NOT_FOUND -> { gone += record.recordName() ?: throw IncompleteHydrate("A missing record named nothing"); false }
+                else -> throw IncompleteHydrate("iCloud could not read a changed record ($code)")
+            }
+        }
+        return found to gone
+    }
+
+    /**
+     * The library changes since [token]. Each changed photo is read whole, a photo in Recently Deleted included, so the
+     * page says what happened to it ([CloudChanges.describesPhotos]) and nothing else needs reading again for it.
+     *
+     * Only a change token iCloud no longer accepts reads the whole library again ([CatalogResetRequired]). A photo iCloud
+     * says is gone (`NOT_FOUND`) is removed. A lookup it did not answer in full is tried once more, every record looked
+     * up afresh; if that fails too the page is put off ([CatalogChangesDeferred]) and the token is kept for next time.
+     */
     override suspend fun changes(token: String, known: KnownCloudRecords): CloudChanges {
         val root = database.call("changes/zone", PrimarySyncZone.changesBody(token, 200))
         val result = root["zones"]!!.jsonArray.single().jsonObject
         result.serverErrorCode()?.let { throw CloudKitErrors.zoneChangesFailure(it, CloudKitErrors.retryAfterMillis(result)) }
         val deleted = mutableSetOf<String>()
         val changedAssets = mutableSetOf<String>()
+        val feed = mutableMapOf<String, JsonObject>()
+        var touched = ChangedParts.NOTHING
         for (element in result["records"]!!.jsonArray) {
             val record = element.jsonObject
-            val name = record.recordName() ?: throw CatalogResetRequired()
+            record.serverErrorCode()?.let { throw CatalogChangesDeferred("iCloud listed a change it could not read ($it)") }
             val type = record.recordType()
-            // A newly hidden asset is still in the library: hydrate it and flag it, rather than removing it.
-            if (record.isRemovedFromLibrary() && !record.isHiddenAsset()) { deleted += name; continue }
+            touched += touchedBy(type, record)
+            // A record with no name cannot be applied; the reconcile its unknown reach starts reads what it might be.
+            val name = record.recordName() ?: continue
+            // A newly hidden asset, or one moved to Recently Deleted, is still a photo: read it and flag it.
+            if (record.isRemovedFromLibrary() && !record.isHiddenAsset() && !record.isTrashedAsset()) { deleted += name; continue }
             when (type) {
-                "CPLAsset" -> changedAssets += name
+                "CPLAsset" -> { changedAssets += name; feed[name] = record }
                 // A master change updates the library assets made from it. A master Alba has no asset for changes
-                // nothing it shows: a new photo's master comes with its asset (here or on a later page), and a photo
-                // in Recently Deleted or Hidden is read whole each refresh. It used to force a full read of the
-                // library, so adding one photo read every photo again.
-                "CPLMaster" -> changedAssets += known.assetRecordNames(name)
-                null -> throw CatalogResetRequired()
+                // nothing it shows: a new photo's master comes with its asset (here or on a later page). It used to
+                // force a full read of the library, so adding one photo read every photo again.
+                "CPLMaster" -> { feed[name] = record; changedAssets += known.assetRecordNames(name) }
             }
         }
-        val hydrated = hydrate(changedAssets - deleted)
-        val present = hydrated.map { it.assetRecordName }.toSet()
-        deleted += changedAssets - present
-        return CloudChanges(hydrated.map(::mapped), deleted,
-            result["syncToken"]!!.jsonPrimitive.content, result["moreComing"]?.jsonPrimitive?.booleanOrNull == true)
+        val names = changedAssets - deleted
+        val hydrated = try { hydrate(names, includeTrashed = true, feed = feed) }
+        catch (_: IncompleteHydrate) {
+            try { hydrate(names, includeTrashed = true) }
+            catch (incomplete: IncompleteHydrate) { throw CatalogChangesDeferred("A page of library changes was incomplete", incomplete) }
+        }
+        val now = clock()
+        // iCloud keeps listing an item for a while after its `dateExpunged`, as Recently Deleted does; it is gone.
+        val (expired, photos) = hydrated.photos.partition { it.isTrashed && (it.expiresAtEpochMillis ?: Long.MAX_VALUE) <= now }
+        val present = photos.map { it.assetRecordName }.toSet()
+        deleted += hydrated.gone + expired.map { it.assetRecordName } + (changedAssets - present)
+        // A master the page removed stays while a photo still made from it is listed, in Recently Deleted for one.
+        deleted -= photos.map { it.masterRecordName }.toSet()
+        return CloudChanges(photos.map(::mapped), deleted,
+            result["syncToken"]!!.jsonPrimitive.content, result["moreComing"]?.jsonPrimitive?.booleanOrNull == true, touched,
+            describesPhotos = true)
+    }
+
+    /**
+     * What a changed record can reach beyond the library rows. Albums, folders and a photo's place in one are
+     * `CPLAlbum` and `CPLContainerRelation` records in the same zone as the photos, so they reach only albums. A photo
+     * is a `CPLAsset` (moved to Recently Deleted, hidden, a favorite) or the `CPLMaster` it is made from. A tombstone
+     * names no type: it removes a photo or an album, so albums are read again. `CPLLibraryInfo` is the library's own
+     * summary record, which iCloud rewrites alongside ordinary edits (a hide, a delete); it holds no photo or album, so
+     * it reaches nothing. Any type Alba does not know may matter in ways it cannot tell, and is read as everything.
+     */
+    private fun touchedBy(type: String?, record: JsonObject): ChangedParts = when {
+        type == "CPLAlbum" || type == "CPLContainerRelation" -> ChangedParts.ALBUMS
+        type == "CPLAsset" || type == "CPLMaster" -> ChangedParts.PHOTOS
+        type == "CPLLibraryInfo" -> ChangedParts.NOTHING
+        type == null && record.recordName() != null && record.isRemovedFromLibrary() -> ChangedParts.PHOTOS + ChangedParts.ALBUMS
+        else -> ChangedParts.EVERYTHING
     }
 
     /**
@@ -175,6 +248,49 @@ class LiveICloudCatalogSource(
     }
 
     override suspend fun collections(): CollectionSnapshot {
+        val albums = collections(CollectionPart.ALBUMS)
+        val smart = collections(CollectionPart.SMART)
+        return CollectionSnapshot(albums.collections + smart.collections, albums.members + smart.members)
+    }
+
+    /**
+     * Membership reads ask only for the fields they use and keep only record names, a page at a time: the full asset
+     * and master records of a large smart album (thousands of Live Photos) do not fit in the app's heap.
+     */
+    override suspend fun collections(part: CollectionPart): CollectionSnapshot = when (part) {
+        CollectionPart.ALBUMS -> personalAlbums()
+        CollectionPart.SMART -> smartAlbums()
+    }
+
+    private fun id(name: String) = "icloud:$accountLabel:$name"
+
+    private suspend fun names(type: String, field: String?, value: String?, keys: List<String>, pick: (JsonObject) -> String?): Set<String> {
+        val found = mutableSetOf<String>()
+        database.queryPages(type, field, value, ranked = true, desiredKeys = keys) { page -> page.mapNotNullTo(found, pick) }
+        return found
+    }
+
+    /** Favorites and the smart albums, a paged query each. */
+    private suspend fun smartAlbums(): CollectionSnapshot {
+        val smart = mutableListOf<GalleryCollection>()
+        val members = mutableMapOf<String, Set<String>>()
+        members[GalleryQuery.FAVORITES] = names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", "FAVORITE", MEMBERSHIP_KEYS) {
+            if (it.recordType() == "CPLAsset") it.recordName()?.let(::id) else null
+        }
+        val pick: (JsonObject) -> String? = { record ->
+            if (record.recordType() == "CPLAsset" && !record.isRemovedFromLibrary()) record.recordName()?.let(::id) else null
+        }
+        for (collection in SmartCollection.entries) {
+            smart += GalleryCollection(collection.id, collection.title, position = collection.ordinal.toLong())
+            members[collection.id] =
+                if (collection == SmartCollection.BURSTS) names("CPLBurstStackAssetAndMasterByAssetDate", null, null, MEMBERSHIP_KEYS, pick)
+                else names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", collection.appleFilter, MEMBERSHIP_KEYS, pick)
+        }
+        return CollectionSnapshot(smart, members)
+    }
+
+    /** Personal albums and folders: a query per folder level, then a paged query per album for what is in it. */
+    private suspend fun personalAlbums(): CollectionSnapshot {
         val albums = mutableListOf<GalleryCollection>()
         val pending = java.util.LinkedList<String?>().apply { add(null) }
         val visited = mutableSetOf<String?>()
@@ -195,31 +311,12 @@ class LiveICloudCatalogSource(
             check(albums.size < 10000)
         }
         val members = mutableMapOf<String, Set<String>>()
-        fun id(name: String) = "icloud:$accountLabel:$name"
-
-        // Membership reads ask only for the fields they use and keep only record names, a page at a time: the full
-        // asset and master records of a large smart album (thousands of Live Photos) do not fit in the app's heap.
-        suspend fun names(type: String, field: String?, value: String?, keys: List<String>, pick: (JsonObject) -> String?): Set<String> {
-            val found = mutableSetOf<String>()
-            database.queryPages(type, field, value, ranked = true, desiredKeys = keys) { page -> page.mapNotNullTo(found, pick) }
-            return found
-        }
         for (album in albums.filterNot { it.isFolder }) {
             members[album.id] = names("CPLContainerRelationLiveByAssetDate", "parentId", album.id, RELATION_KEYS) { it.fieldText("itemId")?.let(::id) }
         }
-        members[GalleryQuery.FAVORITES] = names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", "FAVORITE", MEMBERSHIP_KEYS) {
-            if (it.recordType() == "CPLAsset") it.recordName()?.let(::id) else null
-        }
-        for (smart in SmartCollection.entries) {
-            albums += GalleryCollection(smart.id, smart.title, position = smart.ordinal.toLong())
-            val pick: (JsonObject) -> String? = { record ->
-                if (record.recordType() == "CPLAsset" && !record.isRemovedFromLibrary()) record.recordName()?.let(::id) else null
-            }
-            members[smart.id] = if (smart == SmartCollection.BURSTS) names("CPLBurstStackAssetAndMasterByAssetDate", null, null, MEMBERSHIP_KEYS, pick)
-                else names("CPLAssetAndMasterInSmartAlbumByAssetDate", "smartAlbum", smart.appleFilter, MEMBERSHIP_KEYS, pick)
-        }
         return CollectionSnapshot(albums, members)
     }
+
     override suspend fun accountProfile(): CloudAccountProfile {
         val session = requireSession()
         cloudKit.bind(session)
@@ -268,7 +365,8 @@ class LiveICloudCatalogSource(
 
     private suspend fun freshReferences(mediaId: String): DownloadReferences {
         require(mediaId.startsWith("icloud:$accountLabel:")) { "Media belongs to another account" }
-        val photo = try { hydrate(listOf(mediaId.substringAfterLast(':')), includeTrashed = true).singleOrNull() }
+        val photo = try { hydrate(listOf(mediaId.substringAfterLast(':')), includeTrashed = true).photos.singleOrNull() }
+        catch (_: IncompleteHydrate) { null }
         catch (_: CatalogResetRequired) { null }
         if (photo == null) throw AppleProtocolException(AppleProtocolError.PHOTOS_UNAVAILABLE, "Media is no longer available")
         mapped(photo)
@@ -358,7 +456,7 @@ class LiveICloudCatalogSource(
         if (names.isEmpty()) return
         cloudKit.bind(requireSession())
         names.chunked(PREPARE_LOOKUP_LIMIT).forEach { chunk ->
-            try { hydrate(chunk).forEach { mapped(it) } } catch (_: CatalogResetRequired) { }
+            try { hydrate(chunk).photos.forEach { mapped(it) } } catch (_: IncompleteHydrate) { }
         }
     }
 
@@ -678,3 +776,7 @@ class LiveICloudCatalogSource(
 /** A hidden asset that is otherwise live: [isRemovedFromLibrary] counts it as removed, but it belongs in Hidden. */
 private fun JsonObject.isHiddenAsset(): Boolean = recordType() == "CPLAsset" && fieldFlag("isHidden") &&
     this["deleted"]?.jsonPrimitive?.booleanOrNull != true && !fieldFlag("isDeleted") && !fieldFlag("isExpunged")
+
+/** An asset in Recently Deleted: deleted, but neither expunged nor a tombstone, so it can still be restored. */
+private fun JsonObject.isTrashedAsset(): Boolean = recordType() == "CPLAsset" && fieldFlag("isDeleted") &&
+    this["deleted"]?.jsonPrimitive?.booleanOrNull != true && !fieldFlag("isExpunged")

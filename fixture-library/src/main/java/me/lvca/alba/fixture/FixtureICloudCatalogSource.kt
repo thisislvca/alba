@@ -19,22 +19,30 @@ import kotlin.math.roundToInt
  * The fixture account's iCloud library: bundled photos and a video ([FixtureMedia]), albums, shared albums with sample
  * people and invitations, Recently Deleted and Hidden. Edits change it for the life of the instance; nothing reaches
  * Apple. Shared uploads and copies are real bytes kept in [uploadDirectory].
+ *
+ * [generatedItems] adds that many older photos for measuring a large library (the benchmark build's first sync, or a
+ * JVM measurement): deterministic, about one every three hours going back from the oldest sample, each showing one of
+ * the bundled photos, so no new assets are needed. They are in no album.
+ *
+ * Like iCloud's main feed, [fetchPage] reads the library newest first.
  */
 class FixtureICloudCatalogSource(
     private val includeSharedAlbums: Boolean = false,
     private val openPhoto: (Int) -> java.io.InputStream = FixtureMedia::photo,
     private val openVideo: () -> java.io.InputStream = FixtureMedia::video,
     private val uploadDirectory: File? = null,
+    generatedItems: Int = 0,
 ) : CloudCatalogSource {
     override val accountLabel: String = "demo-library"
 
-    private val fixtures = fixtureRecords()
+    private val baseFixtures = fixtureRecords()
+    private val fixtures = baseFixtures + generatedRecords(generatedItems)
     private val recordsById = fixtures.associateBy(FixtureRecord::recordId).toMutableMap()
     private val extraRecords = java.util.concurrent.ConcurrentHashMap<String, RemoteMediaRecord>()
     private val imported = java.util.concurrent.ConcurrentHashMap<String, FixtureImportedMedia>()
     private val importLock = Mutex()
     private val hidden = mutableSetOf(HIDDEN_SAMPLE)
-    private fun personalRecords() = fixtures.map { it.toRemoteRecord().let { record -> if (record.id in hidden) record.copy(isHidden = true) else record } } +
+    private fun personalRecords() = fixtures.map { it.remote.let { record -> if (record.id in hidden) record.copy(isHidden = true) else record } } +
         extraRecords.values.filter { it.id.startsWith("fixture:") }
     private fun record(id: String) = extraRecords[id] ?: requireFixture(id).toRemoteRecord().copy(id = id)
     private fun sharedIds(id: String) = (sharedFixtures.keys + extraRecords.keys).filter { it.startsWith("$id:") }
@@ -235,9 +243,9 @@ class FixtureICloudCatalogSource(
         me.lvca.alba.engine.model.GalleryCollection("demo:coast", "By the sea", "demo:journeys"),
         me.lvca.alba.engine.model.GalleryCollection("demo:days", "Everyday", position = 1))
     private val members = mutableMapOf(
-        "demo:coast" to fixtures.filter { it.scene == Scene.COAST }.map { it.recordId }.toSet(),
-        "demo:days" to fixtures.filter { it.scene != Scene.COAST }.map { it.recordId }.toSet(),
-        me.lvca.alba.engine.model.GalleryQuery.FAVORITES to fixtures.filter { it.index % 3 == 1 }.map { it.recordId }.toSet())
+        "demo:coast" to baseFixtures.filter { it.scene == Scene.COAST }.map { it.recordId }.toSet(),
+        "demo:days" to baseFixtures.filter { it.scene != Scene.COAST }.map { it.recordId }.toSet(),
+        me.lvca.alba.engine.model.GalleryQuery.FAVORITES to baseFixtures.filter { it.index % 3 == 1 }.map { it.recordId }.toSet())
     override suspend fun collections(): me.lvca.alba.engine.source.CollectionSnapshot {
         val smart = me.lvca.alba.engine.model.SmartCollection.entries
         val smartMembers = smart.associate { collection -> collection.id to fixtures.filter {
@@ -323,11 +331,11 @@ class FixtureICloudCatalogSource(
 
     override suspend fun fetchPage(cursor: String?, limit: Int): CloudCatalogPage {
         require(limit in 1..100) { "Fixture page size must be between 1 and 100" }
-        val offset = cursor?.toIntOrNull() ?: 0
-        // Like iCloud's main feed, the library pages leave Hidden out.
-        val all = personalRecords().filterNot { it.isHidden }
+        val offset = cursor?.let { it.toIntOrNull() ?: -1 } ?: 0
+        // Like iCloud's main feed, the library pages leave Hidden out, and list the newest first.
+        val all = personalRecords().filterNot { it.isHidden }.sortedByDescending { it.capturedAtEpochMillis }
         if (offset !in 0..all.size) throw me.lvca.alba.engine.source.CatalogCursorRejected("Invalid fixture cursor: $cursor")
-        val page = all.drop(offset).take(limit)
+        val page = all.subList(offset, minOf(all.size, offset + limit))
         listed += page.map { it.id }
         val nextOffset = offset + page.size
         return CloudCatalogPage(
@@ -400,6 +408,9 @@ class FixtureICloudCatalogSource(
     ) {
         val recordId: String = "fixture:icloud:${index.toString().padStart(4, '0')}"
 
+        /** [toRemoteRecord], made once: a generated library lists every record on each page. */
+        val remote: RemoteMediaRecord by lazy { toRemoteRecord() }
+
         fun toRemoteRecord(): RemoteMediaRecord = RemoteMediaRecord(
             id = recordId,
             fileName = fileName,
@@ -430,6 +441,26 @@ class FixtureICloudCatalogSource(
         const val CHANGE_TOKEN = "fixture-catalog-pexels-v6"
         const val TRASH_DAYS = 30L
         const val HIDDEN_SAMPLE = "fixture:icloud:0023"
+
+        /** Generated photos are numbered from here, past every sample's index. */
+        private const val FIRST_GENERATED = 1_000
+        private const val BUNDLED_PHOTOS = 18
+        private const val GENERATED_STEP_MINUTES = 197L
+        private val OLDEST_SAMPLE: Instant = Instant.parse("2026-05-15T08:24:00Z")
+
+        /** [count] older photos, the same on every run: see the class's description. */
+        fun generatedRecords(count: Int): List<FixtureRecord> = List(count) { i ->
+            val image = 1 + i % BUNDLED_PHOTOS
+            val wide = i % 2 == 0
+            val accents = GENERATED_ACCENTS[i % GENERATED_ACCENTS.size]
+            FixtureRecord(FIRST_GENERATED + i, "IMG_G%05d.JPG".format(i),
+                OLDEST_SAMPLE.minus(java.time.Duration.ofMinutes(GENERATED_STEP_MINUTES * (i + 1))).toString(),
+                if (wide) 960 else 640, if (wide) 640 else 960, accents.first, accents.second,
+                Scene.entries[i % Scene.entries.size], imageIndex = image)
+        }
+
+        private val GENERATED_ACCENTS = listOf(0xFFE89362 to 0xFF4D7D8C, 0xFFF4C876 to 0xFF607D68,
+            0xFF6E7A9E to 0xFF18243B, 0xFFC9D8D1 to 0xFF687D75, 0xFFF3B4A2 to 0xFF6F8F70)
         private const val BURST = "demo-burst-coast"
 
         // Sample places for the fixture's location details. They are public landmarks, not anyone's home.

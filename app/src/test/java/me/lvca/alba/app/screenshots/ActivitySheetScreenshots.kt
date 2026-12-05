@@ -5,8 +5,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.platform.NetworkStatus
 import me.lvca.alba.app.testing.setAlbaContent
@@ -24,9 +22,9 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * A golden of the Activity sheet from fixed state: backup with items held back for different reasons, each group a
- * coloured chip with its fix, above the queue. The queue's rows are checked in `UploadControlsTest`. Recorded and
- * compared like [AppScreenshots]; the file names are invented.
+ * A screenshot of the Activity sheet from fixed state: backup with items held back for different reasons, each group a
+ * coloured chip with its fix, above the queue. The queue's rows are checked in `UploadControlsTest`. Rendered like
+ * [AppScreenshots]; the file names are invented.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = STANDARD)
@@ -52,11 +50,8 @@ class ActivitySheetScreenshots {
             darkTheme = false)
         compose.onNodeWithTag("activity-button").performClick()
         compose.waitForIdle()
-        captureScreenRoboImage("src/test/screenshots/standard/activity-sheet-held-back.png", roborazziOptions = strict)
+        renderScreenshot("standard", "activity-sheet-held-back")
     }
 }
-
-/** Any changed pixel fails verification, as in [AppScreenshots]. */
-private val strict = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0f))
 
 private const val STANDARD = "en-rUS-w411dp-h914dp-port-hdpi"

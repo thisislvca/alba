@@ -3,6 +3,7 @@ package me.lvca.alba.engine.repository
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -23,6 +25,8 @@ import me.lvca.alba.engine.database.CatalogItemEntity
 import me.lvca.alba.engine.database.CatalogScanEntity
 import me.lvca.alba.engine.database.CollectionEntity
 import me.lvca.alba.engine.database.CollectionMemberEntity
+import me.lvca.alba.engine.database.DisplayLink
+import me.lvca.alba.engine.database.MediaCacheEntity
 import me.lvca.alba.engine.database.mediaDetails
 import me.lvca.alba.engine.database.retryFailedReads
 import me.lvca.alba.engine.database.toEntity
@@ -73,7 +77,16 @@ class DefaultGalleryRepository(
     private val offlineSetLock = Mutex()
     private val priority = SyncPriority()
 
+    /** Counts edits and phone scans of the catalog, which the library shows at once even while a full read runs. */
+    private val catalogEdits = MutableStateFlow(0L)
+
+    /** When this process last read every shared album in full, for [checkForChanges]. */
+    @Volatile private var sharedAlbumsReadAt: Long? = null
+
     private val pacing = RefreshPacing(diagnostics, pause)
+    private val changeFeed = ChangeFeed(cloudSource, pacing, diagnostics, sync, library,
+        checkAccount = { checkAccount(it, "Account changed during sync") },
+        write = { account, block -> writeLocked(account) { block() } }, writeRecords = ::writeRecords)
 
     override suspend fun accountProfile() = cloudSource.accountProfile()
     override suspend fun storageUsage() = cloudSource.storageUsage()
@@ -108,7 +121,7 @@ class DefaultGalleryRepository(
 
     private suspend fun <T> edit(block: suspend (String) -> T): T = refreshLock.withLock {
         // Wait for shared-album reads before taking the catalog permits, so a slow read never stalls downloads.
-        editLock.withLock { exclusiveCatalog { block(cloudSource.accountLabel) } }
+        editLock.withLock { exclusiveCatalog { try { block(cloudSource.accountLabel) } finally { catalogEdits.update { it + 1 } } } }
     }
 
     // Shared-album reads publish nothing locally, so they skip the refresh lock and catalog permits that made
@@ -342,63 +355,58 @@ class DefaultGalleryRepository(
 
     override suspend fun findMedia(id: String): GalleryMedia? = dao.findById(id)?.let(::toModel)
 
-    override fun observeGallery(): Flow<List<GalleryMedia>> = gallery(dao.observeAll().retryFailedReads("catalog"))
+    override fun observeGallery(): Flow<List<GalleryMedia>> =
+        gallery(catalogInSteps(database, catalogEdits) { sync.scan(cloudSource.accountLabel) }.retryFailedReads("catalog"))
 
     // The same rows as the top of [observeGallery], from a query that reads only them: the first screen of tiles shows
     // while the whole library still loads.
-    override suspend fun newestMedia(limit: Int): List<GalleryMedia> = gallery(flowOf(dao.newest(limit))).first()
+    override suspend fun newestMedia(limit: Int): List<GalleryMedia> = gallery(flowOf(CatalogRead(dao.newest(limit), dao.observeCache().first()))).first()
 
-    private fun gallery(rows: Flow<List<CatalogItemEntity>>): Flow<List<GalleryMedia>> = flow {
+    private fun gallery(reads: Flow<CatalogRead>): Flow<List<GalleryMedia>> = flow {
         // Cache writes do not invalidate catalog metadata. Reuse model conversion
         // and filesystem probes for unchanged records while thumbnails arrive.
         val models = mutableMapOf<String, CachedGalleryModel>()
-        val metadata = combine(rows.distinctUntilChanged(),
+        var metadataFor: Triple<List<CatalogItemEntity>, List<CollectionMemberEntity>, List<DisplayLink>>? = null
+        var metadata: List<GalleryMetadata> = emptyList()
+        // One combine, so a read that brings new rows and new cache rows together is shown once.
+        combine(reads,
             library.observeMembers().retryFailedReads("album members").distinctUntilChanged(),
-            dao.observeDisplayLinks().retryFailedReads("backed-up phone photos").distinctUntilChanged()) { entities, members, links ->
-            val byMedia = members.groupBy { it.mediaId }
-            val byId = entities.associateBy { it.mediaId }
-            val devices = links.filter { it.accountId == cloudSource.writeAccountId }.groupBy { it.cloudId }
-                .mapValues { (_, matches) -> matches.minBy { it.deviceId }.deviceId }
-            entities.map { entity ->
-                val collections = buildSet {
-                    addAll(byMedia[entity.mediaId].orEmpty().filter { member ->
-                        !member.account.startsWith("device:") || (entity.origin == MediaOrigin.DEVICE.name && member.account == "device:" + entity.sourceRevision.substringBefore(':'))
-                    }.map { it.collectionId })
-                    entity.deviceFolderId?.let(::add)
-                    if (!SharedMediaIdentity.isShared(entity.mediaId) && entity.kind == MediaKind.VIDEO.name) add("smart:videos")
-                    if (entity.deviceFolderName.equals("Screenshots", ignoreCase = true)) add("smart:screenshots")
-                }
-                GalleryMetadata(entity, collections, devices[entity.mediaId], devices[entity.mediaId]?.let { byId[it]?.localUri })
+            dao.observeDisplayLinks().retryFailedReads("backed-up phone photos").distinctUntilChanged()) { read, members, links ->
+            val inputs = Triple(read.rows, members, links)
+            if (metadataFor?.let { it.first !== inputs.first || it.second !== members || it.third !== links } != false) {
+                metadata = galleryMetadata(read.rows, members, links, cloudSource.writeAccountId)
+                metadataFor = inputs
+            }
+            models(metadata, read.cache, models)
+        }.distinctUntilChanged().collect { emit(it) }
+    }.flowOn(Dispatchers.IO)
+
+    /** The models of [entries], reusing those in [models] whose row and cached files did not change. */
+    private fun models(entries: List<GalleryMetadata>, cacheRows: List<MediaCacheEntity>,
+        models: MutableMap<String, CachedGalleryModel>): List<GalleryMedia> {
+        val caches = cacheRows.associateBy { it.mediaId }
+        val ids = entries.mapTo(HashSet(entries.size)) { it.entity.mediaId }
+        models.keys.retainAll(ids)
+        // Loading the library converts every row: one listing of the cache folders answers for all their files.
+        val readable = if (entries.size - models.size > BULK_PROBE_ROWS) cache.readableSnapshot() else cache::isReadable
+        return entries.map { entry ->
+            val cached = caches[entry.entity.mediaId]
+            val previous = models[entry.entity.mediaId]
+            if (previous?.metadata == entry && previous.cache == cached) previous.model
+            else {
+                val base = if (previous?.metadata?.entity == entry.entity && previous.cache == cached) previous.model
+                    else toModel(cached?.applyTo(entry.entity) ?: entry.entity, readable)
+                val model = base.copy(collectionIds = entry.collections,
+                    isFavorite = entry.entity.localFavorite || GalleryQuery.FAVORITES in entry.collections,
+                    linkedDeviceId = entry.deviceId, linkedDeviceReference = entry.deviceReference)
+                models[entry.entity.mediaId] = CachedGalleryModel(entry, cached, model)
+                model
             }
         }
-        combine(metadata, dao.observeCache().retryFailedReads("cached files").distinctUntilChanged()) { entries, cacheRows ->
-            val caches = cacheRows.associateBy { it.mediaId }
-            val ids = entries.mapTo(HashSet(entries.size)) { it.entity.mediaId }
-            models.keys.retainAll(ids)
-            // Loading the library converts every row: one listing of the cache folders answers for all their files.
-            val readable = if (entries.size - models.size > BULK_PROBE_ROWS) cache.readableSnapshot() else cache::isReadable
-            entries.map { entry ->
-                val cached = caches[entry.entity.mediaId]
-                val previous = models[entry.entity.mediaId]
-                if (previous?.metadata == entry && previous.cache == cached) previous.model
-                else {
-                    val base = if (previous?.metadata?.entity == entry.entity && previous.cache == cached) previous.model
-                        else toModel(cached?.applyTo(entry.entity) ?: entry.entity, readable)
-                    val model = base.copy(collectionIds = entry.collections,
-                        isFavorite = entry.entity.localFavorite || GalleryQuery.FAVORITES in entry.collections,
-                        linkedDeviceId = entry.deviceId, linkedDeviceReference = entry.deviceReference)
-                    models[entry.entity.mediaId] = CachedGalleryModel(entry, cached, model)
-                    model
-                }
-            }
-        }.collect { emit(it) }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private data class CachedGalleryModel(val metadata: GalleryMetadata,
         val cache: me.lvca.alba.engine.database.MediaCacheEntity?, val model: GalleryMedia)
-
-    private data class GalleryMetadata(val entity: CatalogItemEntity, val collections: Set<String>,
-        val deviceId: String?, val deviceReference: String?)
 
     override fun observeCollections(): Flow<List<GalleryCollection>> = library.observeCollections().retryFailedReads("albums").map { rows ->
         rows.map { it.toModel() }
@@ -471,6 +479,7 @@ class DefaultGalleryRepository(
                     ),
                 )
             }
+            catalogEdits.update { it + 1 }
         }
     }
 
@@ -503,6 +512,9 @@ class DefaultGalleryRepository(
     override suspend fun refresh(includeDeviceMedia: Boolean): RefreshSummary =
         priority.shared(includeDeviceMedia) { device -> syncLock.withLock { refreshUnderSyncLock(device) } }.summary
 
+    override suspend fun checkForChanges(): RefreshSummary =
+        priority.shared(includeDeviceMedia = false) { device -> syncLock.withLock { refreshUnderSyncLock(device, check = true) } }.summary
+
     /**
      * Reads the library into the catalog page by page, never holding it in memory, then replaces what Recently Deleted,
      * Hidden and albums list, and removes the rows the read no longer saw. Shared albums come last, published on their
@@ -513,7 +525,7 @@ class DefaultGalleryRepository(
      * reads what edits change (albums, favorites, Recently Deleted, Hidden) again under that lock, so a page fetched
      * before an edit cannot undo it for long.
      */
-    private suspend fun refreshUnderSyncLock(includeDeviceMedia: Boolean): RefreshSummary {
+    private suspend fun refreshUnderSyncLock(includeDeviceMedia: Boolean, check: Boolean = false): RefreshSummary {
         val refreshedAt = now()
         val deviceRecords = refreshLock.withLock {
             val records = if (includeDeviceMedia && deviceSource != null) deviceSource.scanImages() else emptyList()
@@ -524,7 +536,10 @@ class DefaultGalleryRepository(
         retainPreviewPaths()
         val libraryRead = pacing.library { syncLibrary(account) }
         val hiddenComplete = refreshLock.withLock { publishRefresh(account, libraryRead, refreshedAt) }
-        val sharedAlbumsAvailable = refreshLock.withLock { refreshSharedAlbums(account) }
+        // A quiet check reads shared albums, each read whole, only when they were last read a while ago.
+        val sharedDue = !check || sharedAlbumsReadAt?.let { refreshedAt - it in 0 until SHARED_CHECK_MILLIS } != true
+        val sharedAlbumsAvailable = !sharedDue || refreshLock.withLock { refreshSharedAlbums(account) }
+            .also { if (it) sharedAlbumsReadAt = refreshedAt }
         return RefreshSummary(
             cloudItemCount = sync.cloudCount(),
             deviceItemCount = deviceRecords.size,
@@ -536,18 +551,31 @@ class DefaultGalleryRepository(
 
     /**
      * Publishes the library read with Recently Deleted, Hidden and albums, keeping the account's last shared albums as
-     * they are until [refreshSharedAlbums] replaces them. Returns whether Hidden was read in full.
+     * they are until [refreshSharedAlbums] replaces them. Returns whether Hidden was read in full, or was last time.
+     * These take dozens of requests, so only what the change feed may have changed and could not say itself is read
+     * (see [RefreshReads]); a full read, a feed that reached something unknown, or a day since the last reconcile reads
+     * all of them, for what a feed may miss.
      */
     private suspend fun publishRefresh(account: String, libraryRead: LibraryRead, refreshedAt: Long): Boolean {
-        val trash = pacing.traced(RefreshStep.RECENTLY_DELETED, { it.size }) { pacing.throttled(it) { cloudSource.recentlyDeleted() } }
-        val hiddenRead = hiddenSnapshot(account)
-        val personalCollections = pacing.traced(RefreshStep.ALBUMS, { it.collections.size }) { pacing.throttled(it) { cloudSource.collections() } }
+        val reconcileScope = "icloud:$account:reconciled"
+        val smartScope = "icloud:$account:smart"
+        // New photos whose place in the smart albums sorted by type is still to read: the time stands for "pending".
+        val pendingScope = "icloud:$account:smart-pending"
+        val newPhotosPending = libraryRead.newPhotos || dao.checkpoint(pendingScope) != null
+        val reads = RefreshReads(libraryRead.touched,
+            dao.checkpoint(reconcileScope)?.refreshedAtEpochMillis, refreshedAt, libraryRead.describesPhotos, newPhotosPending,
+            dao.checkpoint(smartScope)?.refreshedAtEpochMillis)
+        val trash = if (!reads.snapshots) emptyList()
+            else pacing.traced(RefreshStep.RECENTLY_DELETED, { it.size }) { pacing.throttled(it) { cloudSource.recentlyDeleted() } }
+        val hiddenRead = if (reads.snapshots) hiddenSnapshot(account) else null
+        val personalCollections = if (!reads.smart && !reads.albums) null else pacing.traced(RefreshStep.ALBUMS, { it.collections.size }) {
+            pacing.throttled(it) { cloudSource.changedCollections(library, account, albums = reads.albums, smart = reads.smart) }
+        }
         val shared = storedSharedAlbums(account)
         // The library rows are in the catalog already. These snapshots are small and replace their rows whole; Hidden
         // comes after Recently Deleted so the Hidden album's own reading wins for a photo in both.
-        val snapshots = (trash + hiddenRead.records + shared.records).associateBy { it.id }.values.toList()
-        val collections = CollectionSnapshot(personalCollections.collections + shared.collections.collections,
-            personalCollections.members + shared.collections.members)
+        val snapshots = (trash + hiddenRead?.records.orEmpty() + shared.records).associateBy { it.id }.values.toList()
+        val collections = personalCollections?.let { it + shared.collections }
         checkAccount(account, StoredMessage.ACCOUNT_CHANGED_DURING_REFRESH.code)
 
         pacing.traced(RefreshStep.PUBLISH) { exclusiveCatalog {
@@ -555,7 +583,8 @@ class DefaultGalleryRepository(
             database.withTransaction {
                 // A finished read removes every row it did not see and could not find by name, as a snapshot did.
                 libraryRead.completedScanId?.let { sync.unstampOutsideScan(it) }
-                sync.unstampSnapshots()
+                // Recently Deleted rows are replaced whole when read; unread, they keep their stamps and stay.
+                if (reads.snapshots) sync.unstampSnapshots() else sync.unstampWithPrefix(sharedPrefix(account))
                 // Downloads continue during network sync. Read their current paths only once
                 // publication owns the catalog, so refresh cannot discard a finished download.
                 writeRecords(snapshots, libraryRead.stamp)
@@ -567,14 +596,23 @@ class DefaultGalleryRepository(
                 sync.deleteScan(account)
                 // A read under any other account is over: this one replaced its rows.
                 sync.deleteOtherScans(account)
-                library.clearMembers()
-                library.clearCollections()
-                library.putCollections(collections.collections.map { it.toEntity(account) })
-                val present = collections.members.values.flatten().distinct().chunked(SQLITE_BIND_CHUNK_SIZE)
-                    .flatMapTo(HashSet()) { sync.existingIds(it) }
-                library.putMembers(collections.members.flatMap { (id, members) ->
-                    members.filter { it in present }.map { CollectionMemberEntity(account, id, it) }
-                })
+                if (collections != null) {
+                    library.clearMembers()
+                    library.clearCollections()
+                    library.putCollections(collections.collections.map { it.toEntity(account) })
+                    val present = collections.members.values.flatten().distinct().chunked(SQLITE_BIND_CHUNK_SIZE)
+                        .flatMapTo(HashSet()) { sync.existingIds(it) }
+                    library.putMembers(collections.members.flatMap { (id, members) ->
+                        members.filter { it in present }.map { CollectionMemberEntity(account, id, it) }
+                    })
+                }
+                // An incomplete Hidden read is no reconcile: the next refresh reads everything again.
+                if (hiddenRead?.complete == false) sync.deleteCheckpoint(reconcileScope)
+                else if (reads.reconcile) dao.upsertCheckpoint(CatalogCheckpointEntity(reconcileScope, "", refreshedAt))
+                if (reads.smart) {
+                    dao.upsertCheckpoint(CatalogCheckpointEntity(smartScope, "", refreshedAt))
+                    sync.deleteCheckpoint(pendingScope)
+                } else if (newPhotosPending) dao.upsertCheckpoint(CatalogCheckpointEntity(pendingScope, "", refreshedAt))
             }
 
             cache.pruneTo(sync.cloudCachePaths().toSet())
@@ -583,7 +621,7 @@ class DefaultGalleryRepository(
             cache.forgetOfflineThumbnails()
             forgetCached(cache.trimCache())
         } }
-        return hiddenRead.complete
+        return hiddenRead?.complete ?: true
     }
 
     /** This account's last shared albums as the catalog stores them, with their cached bytes. */
@@ -658,23 +696,28 @@ class DefaultGalleryRepository(
      * How the library rows got into the catalog this refresh. [stamp] marks the rows seen; [completedScanId] is set
      * when a full read finished, so publishing removes every row it did not see.
      */
-    private class LibraryRead(val stamp: String, val completedScanId: String?, val changeToken: String)
+    private class LibraryRead(val stamp: String, val completedScanId: String?, val changeToken: String,
+        val touched: ChangedParts = ChangedParts.EVERYTHING, val describesPhotos: Boolean = false, val newPhotos: Boolean = false)
 
     /**
      * Brings the library rows up to date: continues an unfinished full read, applies changes since the saved token, or
-     * starts a full read when there is no token or iCloud no longer accepts it.
+     * starts a full read when there is no token or iCloud no longer accepts it. Only that reads the whole library again;
+     * a sign-in that expired fails the refresh and keeps the token, so the refresh after signing in again goes on from it.
      */
     private suspend fun syncLibrary(account: String): LibraryRead {
         if (sync.scan(account) == null) {
             val checkpoint = dao.checkpoint("icloud:$account")?.changeToken?.takeUnless { it.startsWith("rank:") }
             if (checkpoint != null) {
                 val stamp = UUID.randomUUID().toString()
-                try { return LibraryRead(stamp, null, applyChanges(checkpoint, stamp, account)) }
-                catch (_: CatalogResetRequired) { /* Read the whole library again, below. */ }
-            }
+                try {
+                    val changes = changeFeed.apply(checkpoint, stamp, account)
+                    return LibraryRead(stamp, null, changes.token, changes.touched, changes.describesPhotos, changes.newPhotos)
+                } catch (reset: CatalogResetRequired) { diagnostics.fullRead(reset.reason) }
+            } else diagnostics.fullRead(FullReadReason.NO_CHANGE_TOKEN)
         }
         return try { readLibrary(account) }
         catch (_: CatalogResetRequired) {
+            diagnostics.fullRead(FullReadReason.TOKEN_RESET_DURING_READ)
             // The token captured before the read expired while it ran: read once more from the first page. A first
             // load stays one, although its first pass stored rows.
             val initialLoad = writeLocked(account) { sync.scan(account)?.initialLoad.also { sync.deleteScan(account) } }
@@ -717,7 +760,7 @@ class DefaultGalleryRepository(
             }
             if (page == null) visitedCursors.clear()
         }
-        val token = scan.catchUpToken?.let { applyChanges(it, scan.scanId, account) }.orEmpty()
+        val token = scan.catchUpToken?.let { changeFeed.apply(it, scan.scanId, account).token }.orEmpty()
         keepUnseenRowsThatStillExist(account, scan.scanId)
         return LibraryRead(scan.scanId, scan.scanId, token)
     }
@@ -782,26 +825,6 @@ class DefaultGalleryRepository(
             checkAccount(account, "Account changed before publishing page")
             database.withTransaction { block() }
         }
-    }
-
-    /** Applies library changes since [start] to the catalog a page at a time, and returns the token after them. */
-    private suspend fun applyChanges(start: String, stamp: String, account: String): String {
-        var token = start
-        val visited = mutableSetOf<String>()
-        val known = KnownCloudRecords { master -> sync.assetRecordNames(master) }
-        do {
-            checkAccount(account, "Account changed during sync")
-            check(visited.add(token)) { "Repeated change cursor" }
-            val page = pacing.throttled { cloudSource.changes(token, known) }
-            writeLocked(account) {
-                page.deletedRecordNames.toList().chunked(DELETED_NAMES_CHUNK).forEach { names ->
-                    sync.unstampRecords(names, names, names)
-                }
-                writeRecords(page.upserts, stamp)
-            }
-            token = page.nextToken
-        } while (page.moreComing)
-        return token
     }
 
     /** Writes [records] stamped [stamp], keeping the cached files of rows whose resources did not change. */
@@ -1070,8 +1093,8 @@ class DefaultGalleryRepository(
         const val LOOKUP_CHUNK = 200
         const val LOOKUP_PACE_MILLIS = 250L
 
-        /** Deleted names bind three times in one statement (asset, master, media id), within SQLite's 999 limit. */
-        const val DELETED_NAMES_CHUNK = 300
+        /** How often [checkForChanges] reads shared albums again. */
+        const val SHARED_CHECK_MILLIS = 15 * 60_000L
         const val MEDIA_LOCK_STRIPES = 64
         const val RECENTLY_DELETED_DAYS = 30L
         const val DAY_MILLIS = 86_400_000L

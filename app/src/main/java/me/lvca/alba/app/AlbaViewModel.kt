@@ -203,6 +203,18 @@ class AlbaViewModel(
                 if (running) catalogSync.schedule(expedited = true)
             }
         }
+        // A verified account's library refreshes every few hours while Alba is closed; signing out stops it, as does
+        // [cancelCloudWork] on an account switch, until the next account is verified. An account waiting for its code
+        // keeps the schedule, and its work waits for the sign-in.
+        viewModelScope.launch {
+            dependencies.accountManager.state.collect { state ->
+                when {
+                    state is ICloudAccountState.SignedIn && state.status == SessionStatus.VERIFIED -> catalogSync.keepFresh(true)
+                    state == ICloudAccountState.SignedOut -> catalogSync.keepFresh(false)
+                    else -> Unit
+                }
+            }
+        }
         // The offline set fills in the background whenever a signed-in library has thumbnails left to save.
         offlinePhotos.keepFilling(viewModelScope, accountReady, dependencies.repository::observeOfflineThumbnails)
         // Each finished refresh also rechecks invitations, for the badge on the invitations inbox.

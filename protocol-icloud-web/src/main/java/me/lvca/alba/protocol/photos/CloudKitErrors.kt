@@ -37,6 +37,13 @@ internal object CloudKitErrors {
     /** True when CloudKit rejected the request as a whole, which it can do with a 2xx status. */
     fun rejectedRequest(root: JsonObject): Boolean = root.serverErrorCode() != null || root.array("errors").isNotEmpty()
 
+    /**
+     * True when CloudKit refused the request, or a zone in it, because the web session is no longer signed in. Record
+     * errors are left out: they are about one record, not the session.
+     */
+    fun authenticationRejected(root: JsonObject): Boolean =
+        (sequenceOf(root) + root.entries("errors") + root.entries("zones")).any { it.serverErrorCode() in AUTHENTICATION_CODES }
+
     /** True when CloudKit no longer accepts the saved change token and the catalog must be rebuilt. */
     fun requiresSyncReset(root: JsonObject): Boolean = serverErrorCodes(root).any { it in SYNC_TOKEN_RESET_CODES }
 
@@ -87,6 +94,9 @@ internal object CloudKitErrors {
 
     /** Codes CloudKit Web Services uses for a request it may accept later. */
     private val THROTTLE_CODES = setOf("THROTTLED", "TRY_AGAIN_LATER", "ZONE_BUSY")
+
+    /** CloudKit Web Services' codes for a request that needs a signed-in session. */
+    private val AUTHENTICATION_CODES = setOf("AUTHENTICATION_REQUIRED", "AUTHENTICATION_FAILED")
     private const val MILLIS_PER_SECOND = 1_000L
     private val CLIENT_ERRORS = 400..499
 
