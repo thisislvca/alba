@@ -210,7 +210,10 @@ class DefaultGalleryRepository(
 
     /** Reads only the shared albums from Apple and counts them; the catalog is not touched. */
     override suspend fun sharedAlbumCounts() = readShared {
-        val snapshot = cloudSource.sharedAlbums()
+        val account = cloudSource.accountLabel
+        // Read-only: the albums changed since the last refresh, the rest as stored, and the token stays the refresh's.
+        val checkpoint = dao.checkpoint("icloud:$account:shared")
+        val snapshot = currentSharedAlbums(account, checkpoint?.takeIf { now() - it.refreshedAtEpochMillis in 0 until RECONCILE_MILLIS }?.changeToken)
         val byId = snapshot.records.associateBy { it.id }
         snapshot.collections.collections.map { album ->
             val members = snapshot.collections.members[album.id].orEmpty().mapNotNull(byId::get)
@@ -633,14 +636,9 @@ class DefaultGalleryRepository(
     private suspend fun refreshSharedAlbums(account: String, refreshedAt: Long): Boolean {
         val scope = "icloud:$account:shared"
         val checkpoint = dao.checkpoint(scope)
-        val since = checkpoint?.takeIf { refreshedAt - it.refreshedAtEpochMillis in 0 until RECONCILE_MILLIS }?.changeToken?.ifBlank { null }
+        val since = checkpoint?.takeIf { refreshedAt - it.refreshedAtEpochMillis in 0 until RECONCILE_MILLIS }?.changeToken
         val shared = try {
-            pacing.traced(RefreshStep.SHARED_ALBUMS, { it.records.size }) { pacing.throttled(it) {
-                val read = cloudSource.sharedAlbums(since)
-                if (read.unchanged.isEmpty()) read
-                // Albums kept as stored that the catalog no longer has are read whole, with every other album.
-                else read.keeping(library.storedSharedAlbums(sync, sharedPrefix(account), account)) ?: cloudSource.sharedAlbums(null)
-            } }
+            pacing.traced(RefreshStep.SHARED_ALBUMS, { it.records.size }) { pacing.throttled(it) { currentSharedAlbums(account, since) } }
         }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) {
@@ -677,6 +675,16 @@ class DefaultGalleryRepository(
     }
 
     private fun sharedPrefix(account: String) = "shared:$account:"
+
+    /**
+     * The shared albums now: those changed since [since] read, the rest as the catalog stores them. Albums kept as stored
+     * that the catalog no longer has are read whole, with every other album.
+     */
+    private suspend fun currentSharedAlbums(account: String, since: String?): SharedCatalogSnapshot {
+        val read = cloudSource.sharedAlbums(since?.ifBlank { null })
+        return if (read.unchanged.isEmpty()) read
+        else read.keeping(library.storedSharedAlbums(sync, sharedPrefix(account), account)) ?: cloudSource.sharedAlbums(null)
+    }
 
     /** Upgrades old preview paths even if the upcoming network refresh is offline, a page of rows at a time. */
     private suspend fun retainPreviewPaths() {
