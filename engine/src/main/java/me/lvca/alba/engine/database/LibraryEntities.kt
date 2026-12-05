@@ -16,7 +16,8 @@ data class CollectionEntity(val account: String, val collectionId: String, val n
 data class CollectionMemberEntity(val account: String, val collectionId: String, val mediaId: String)
 @Entity(tableName = "batch_items", primaryKeys = ["batchId", "mediaId"])
 data class BatchItemEntity(val batchId: String, val mediaId: String, val account: String,
-    val action: String, val state: String, val message: String?, val createdAt: Long)
+    val action: String, val state: String, val message: String?, val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val activityDismissed: Boolean = false)
 @Entity(tableName = "upload_checkpoints")
 data class UploadCheckpointEntity(@PrimaryKey val attemptId: String, val phase: String,
     val sealedPayload: ByteArray, val updatedAt: Long)
@@ -46,26 +47,32 @@ interface LibraryDao {
     @Upsert suspend fun putCollections(items: List<CollectionEntity>)
     @Upsert suspend fun putMembers(items: List<CollectionMemberEntity>)
     @Transaction @Query("SELECT * FROM batch_items ORDER BY createdAt, batchId, mediaId") fun observeBatches(): Flow<List<BatchItemEntity>>
-    @Query("SELECT * FROM batch_items WHERE state IN ('WAITING', 'RUNNING') AND (:localOnly = 0 OR action = 'REMOVE_CACHE') ORDER BY createdAt, mediaId LIMIT :limit")
+    @Query("UPDATE batch_items SET activityDismissed = 1 WHERE account = :account")
+    suspend fun dismissActivityBatches(account: String): Int
+    @Query("SELECT * FROM batch_items WHERE state IN ('WAITING', 'RUNNING') AND (:localOnly = 0 OR action = 'REMOVE_CACHE') ORDER BY createdAt, batchId, mediaId LIMIT :limit")
     suspend fun pendingBatches(limit: Int = Int.MAX_VALUE, localOnly: Boolean = false): List<BatchItemEntity>
+    @Query("SELECT * FROM batch_items WHERE batchId = :id ORDER BY mediaId")
+    suspend fun batchItems(id: String): List<BatchItemEntity>
+    @Query("SELECT COALESCE(MAX(createdAt), 0) FROM batch_items")
+    suspend fun latestBatchCreatedAt(): Long
     @Query("SELECT * FROM batch_items WHERE batchId = :id AND state = 'FAILED'") suspend fun failedBatch(id: String): List<BatchItemEntity>
     @Upsert suspend fun putBatches(items: List<BatchItemEntity>)
     @Query("UPDATE batch_items SET state = 'RUNNING', message = NULL WHERE batchId = :id AND mediaId = :media AND state IN ('WAITING', 'RUNNING')")
     suspend fun startBatchItem(id: String, media: String): Int
-    @Query("UPDATE batch_items SET state = :state, message = :message WHERE batchId = :id AND mediaId = :media AND state IN ('WAITING', 'RUNNING')")
+    @Query("UPDATE batch_items SET state = :state, message = :message, activityDismissed = 0 WHERE batchId = :id AND mediaId = :media AND state IN ('WAITING', 'RUNNING')")
     suspend fun finishPendingBatch(id: String, media: String, state: String, message: String?)
-    @Query("UPDATE batch_items SET state = 'CANCELED', message = NULL WHERE batchId = :id AND account = :account AND action IN ('KEEP_OFFLINE', 'SAVE_TO_PHONE') AND state IN ('WAITING', 'RUNNING')")
+    @Query("UPDATE batch_items SET state = 'CANCELED', message = NULL, activityDismissed = 0 WHERE batchId = :id AND account = :account AND action IN ('KEEP_OFFLINE', 'SAVE_TO_PHONE') AND state IN ('WAITING', 'RUNNING')")
     suspend fun cancelDownloadBatch(id: String, account: String): Int
-    @Query("UPDATE batch_items SET state = 'STOPPED', message = 'Transfer canceled' WHERE state IN ('WAITING', 'RUNNING')")
+    @Query("UPDATE batch_items SET state = 'STOPPED', message = 'Transfer canceled', activityDismissed = 0 WHERE state IN ('WAITING', 'RUNNING')")
     suspend fun stopPendingBatches(): Int
-    @Query("UPDATE batch_items SET state = 'FAILED', message = :message WHERE batchId = :id AND state = 'WAITING'")
+    @Query("UPDATE batch_items SET state = 'FAILED', message = :message, activityDismissed = 0 WHERE batchId = :id AND state = 'WAITING'")
     suspend fun failWaitingBatch(id: String, message: String)
     @Query("SELECT * FROM upload_checkpoints WHERE attemptId = :id") suspend fun checkpoint(id: String): UploadCheckpointEntity?
     @Upsert suspend fun putCheckpoint(value: UploadCheckpointEntity)
 }
 
 internal fun BatchItemEntity.toModel() = me.lvca.alba.engine.model.BatchItem(batchId, mediaId, account, action,
-    me.lvca.alba.engine.model.BatchItemState.fromStored(state), message, createdAt)
+    me.lvca.alba.engine.model.BatchItemState.fromStored(state), message, createdAt, activityDismissed)
 
 internal fun CollectionEntity.toModel() = me.lvca.alba.engine.model.GalleryCollection(collectionId, name, parentId, isFolder, position,
     sharedGeneration?.let { me.lvca.alba.engine.model.SharedAlbumInfo(

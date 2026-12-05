@@ -3,10 +3,14 @@ package me.lvca.alba.app.ui.transfers
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,24 +37,106 @@ import me.lvca.alba.engine.model.TransferId
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.TransferViewState
 
+internal enum class ActivityUploadCategory(val tag: String) {
+    IN_PROGRESS("in-progress"),
+    SUCCESSFUL("successful"),
+    FAILED("failed"),
+}
+
+private val ActivityInProgressStates = setOf(
+    TransferViewState.WAITING,
+    TransferViewState.UPLOADING,
+    TransferViewState.CHECKING_ICLOUD,
+)
+
+private val ActivityFailedStates = setOf(
+    TransferViewState.UNRESOLVED,
+    TransferViewState.SKIPPED,
+    TransferViewState.NEEDS_SIGN_IN,
+    TransferViewState.NEEDS_ATTENTION,
+    TransferViewState.UNSUPPORTED,
+)
+
 /**
  * What is moving, one row per item: its thumbnail and name, its status in a few words (or a coloured reason chip when
  * something holds it back), and Retry as an icon where nothing was sent. An item that may already be in iCloud offers
  * Skip, with why behind the info icon.
  */
 internal fun LazyListScope.transferQueueCard(
-    transfers: List<TransferView>,
+    allTransfers: List<TransferView>,
+    category: ActivityUploadCategory,
+    onCategoryChange: (ActivityUploadCategory) -> Unit,
     onContinuePastUnresolved: (TransferId) -> Unit,
     onRetry: (TransferId) -> Unit = {},
+    onOpenMedia: (String) -> Unit,
+    onOpenTransfer: (TransferView) -> Unit,
+    onRequestPreview: (String) -> Unit,
 ) {
+    val transfers = allTransfers.filter { it.state.inActivityCategory(category) }
     item(key = "transfer-queue-heading") {
         AlbaListHeader(stringResource(R.string.uploads), Modifier.testTag("transfer-queue"))
     }
-    itemsIndexed(transfers, key = { _, transfer -> "transfer-${transfer.id.value}" }) { index, transfer ->
-        AlbaListGroup(Modifier.padding(bottom = if (index == transfers.lastIndex) AlbaSpacing.md else AlbaSpacing.xs)) {
-            QueueRow(transfer, onContinuePastUnresolved, onRetry)
+    item(key = "activity-upload-categories") {
+        UploadCategorySelector(allTransfers, category, onCategoryChange)
+    }
+    if (transfers.isEmpty()) {
+        item(key = "activity-upload-category-empty") {
+            Text(
+                stringResource(R.string.no_uploads_in_category),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = AlbaSpacing.lg, vertical = AlbaSpacing.md)
+                    .testTag("activity-upload-category-empty"),
+            )
+        }
+    } else {
+        itemsIndexed(transfers, key = { _, transfer -> "transfer-${transfer.id.value}" }) { index, transfer ->
+            AlbaListGroup(Modifier.padding(bottom = if (index == transfers.lastIndex) AlbaSpacing.md else AlbaSpacing.xs)) {
+                QueueRow(transfer, onContinuePastUnresolved, onRetry, onOpenMedia, onOpenTransfer, onRequestPreview)
+            }
         }
     }
+}
+
+@Composable
+private fun UploadCategorySelector(
+    transfers: List<TransferView>,
+    selected: ActivityUploadCategory,
+    onSelect: (ActivityUploadCategory) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow(
+        Modifier.fillMaxWidth().padding(vertical = AlbaSpacing.xs).testTag("activity-upload-categories"),
+    ) {
+        ActivityUploadCategory.entries.forEachIndexed { index, category ->
+            SegmentedButton(
+                selected = selected == category,
+                onClick = { onSelect(category) },
+                shape = SegmentedButtonDefaults.itemShape(index, ActivityUploadCategory.entries.size),
+                modifier = Modifier.testTag("activity-upload-category-${category.tag}"),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(category.labelResource()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        transfers.count { it.state.inActivityCategory(category) }.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.testTag("activity-upload-count-${category.tag}"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun ActivityUploadCategory.labelResource(): Int = when (this) {
+    ActivityUploadCategory.IN_PROGRESS -> R.string.activity_uploads_in_progress
+    ActivityUploadCategory.SUCCESSFUL -> R.string.activity_uploads_successful
+    ActivityUploadCategory.FAILED -> R.string.activity_uploads_failed
+}
+
+private fun TransferViewState.inActivityCategory(category: ActivityUploadCategory): Boolean = when (category) {
+    ActivityUploadCategory.IN_PROGRESS -> this in ActivityInProgressStates
+    ActivityUploadCategory.SUCCESSFUL -> this == TransferViewState.VERIFIED
+    ActivityUploadCategory.FAILED -> this in ActivityFailedStates
 }
 
 @Composable
@@ -62,17 +148,25 @@ internal fun TransferQueueCard(
 ) {
     AlbaListGroup(Modifier.padding(bottom = AlbaSpacing.md).testTag("transfer-queue"),
         title = title ?: stringResource(R.string.uploads)) {
-        transfers.forEach { transfer -> QueueRow(transfer, onContinuePastUnresolved, onRetry) }
+        transfers.forEach { transfer -> QueueRow(transfer, onContinuePastUnresolved, onRetry, null, null, null) }
     }
 }
 
 @Composable
-private fun QueueRow(transfer: TransferView, onContinuePastUnresolved: (TransferId) -> Unit, onRetry: (TransferId) -> Unit) {
+private fun QueueRow(
+    transfer: TransferView,
+    onContinuePastUnresolved: (TransferId) -> Unit,
+    onRetry: (TransferId) -> Unit,
+    onOpenMedia: ((String) -> Unit)?,
+    onOpenTransfer: ((TransferView) -> Unit)?,
+    onRequestPreview: ((String) -> Unit)?,
+) {
     val unresolved = transfer.state == TransferViewState.UNRESOLVED
     var why by rememberSaveable(transfer.id.value) { mutableStateOf(false) }
     AlbaListItem(Modifier.testTag("transfer-row-${transfer.id.value}"), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.sm)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AlbaSpacing.md)) {
-            TransferThumbnail(transfer)
+            TransferThumbnail(transfer, onOpenMedia = onOpenMedia, onOpenTransfer = onOpenTransfer,
+                onRequestPreview = onRequestPreview)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaSpacing.xs)) {
                 Text(transfer.displayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)

@@ -108,7 +108,8 @@ internal fun ActivityFastScroll(state: LazyListState, modifier: Modifier = Modif
                 },
         ) {
             Box(
-                Modifier.align(Alignment.TopCenter).offset { IntOffset(0, thumbOffset) }.size(48.dp)
+                Modifier.align(Alignment.TopEnd).offset { IntOffset(0, thumbOffset) }
+                    .size(width = 16.dp, height = 48.dp)
                     .testTag("activity-fast-scroll-thumb"),
             ) {
                 Surface(

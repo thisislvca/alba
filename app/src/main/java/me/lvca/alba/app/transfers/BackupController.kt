@@ -151,6 +151,9 @@ internal class BackupController(
     /** Items waiting out a retry backoff start now. */
     fun retryWaitingNow() = backupWork(R.string.message_could_not_finish_pending_photo_work) { photos.backup.retryWaitingNow() }
 
+    /** Hides current Activity entries without stopping transfers or removing backup proofs. */
+    fun clearActivity() = backupWork(R.string.message_could_not_finish_pending_photo_work) { photos.backup.clearActivity() }
+
     /** Removes stopped items that sent nothing from the list. */
     fun dismissFailed(transferIds: List<TransferId>) =
         backupWork(R.string.message_could_not_finish_pending_photo_work) { photos.backup.dismissFailed(transferIds) }

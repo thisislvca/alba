@@ -67,7 +67,7 @@ internal class UploadInvoker(
     data class Round(val invoked: Int, val staged: Int)
 
     /**
-     * Starts as many uploads at once as the account's free write slots allow, up to [MAX_UPLOADS_IN_FLIGHT], and while
+     * Starts as many uploads at once as the account's free write slots allow, up to [maxConcurrentUploads], and while
      * they upload calls [stageNext] to queue the items after them, so the next pass can start at once. [stageNext] is
      * also asked for an item when nothing is queued yet. Each upload is leased here, one after another, so no two take
      * the same item. A failure of one upload never cancels the others: it is rethrown once all have finished. Automatic
@@ -78,13 +78,15 @@ internal class UploadInvoker(
         allowManual: Boolean,
         allowAutomatic: Boolean,
         maxAutomaticBytes: Long = Long.MAX_VALUE,
+        maxConcurrentUploads: Int = MAX_UPLOADS_IN_FLIGHT,
         stageNext: suspend () -> Int,
     ): Round = supervisorScope {
+        require(maxConcurrentUploads in 1..MAX_UPLOADS_IN_FLIGHT)
         // A remote pause leaves every item queued as it is; nothing is sent, so nothing needs checking afterwards.
         if (isProtocolPaused()) return@supervisorScope Round(0, 0)
         var staged = 0
         val uploads = mutableListOf<Deferred<Int>>()
-        val free = freeSlots(binding)
+        val free = freeSlots(binding, maxConcurrentUploads)
 
         // Stages items until one can start now; a large item staged first waits for a long run, so a few more are tried.
         suspend fun stageUntilLeasable(): Leased? {
@@ -101,7 +103,7 @@ internal class UploadInvoker(
             uploads += async { upload(binding, leased) }
         }
         // While those upload, prepare what comes next, a few items ahead at most.
-        while (uploads.isNotEmpty() && aheadOfUploads(binding, maxAutomaticBytes) < MAX_UPLOADS_IN_FLIGHT) {
+        while (uploads.isNotEmpty() && aheadOfUploads(binding, maxAutomaticBytes) < maxConcurrentUploads) {
             val more = stageNext()
             staged += more
             if (more == 0) break
@@ -112,8 +114,14 @@ internal class UploadInvoker(
     }
 
     /** Write slots the account has free for new uploads now; none while iCloud storage is full. */
-    suspend fun freeSlots(binding: AccountBinding): Int =
-        if (isStoragePaused(binding.accountId)) 0 else (MAX_UPLOADS_IN_FLIGHT - transferDao.countWriteSlots(binding.accountId)).coerceAtLeast(0)
+    suspend fun freeSlots(
+        binding: AccountBinding,
+        maxConcurrentUploads: Int = MAX_UPLOADS_IN_FLIGHT,
+    ): Int {
+        require(maxConcurrentUploads in 1..MAX_UPLOADS_IN_FLIGHT)
+        return if (isStoragePaused(binding.accountId)) 0
+        else (maxConcurrentUploads - transferDao.countWriteSlots(binding.accountId)).coerceAtLeast(0)
+    }
 
     /** Automatic items queued and not taken by an upload yet: how far discovery is ahead of the uploads. */
     private suspend fun aheadOfUploads(binding: AccountBinding, maxAutomaticBytes: Long): Int =

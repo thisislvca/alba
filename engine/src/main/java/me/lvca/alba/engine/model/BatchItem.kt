@@ -28,4 +28,5 @@ data class BatchItem(
     val status: BatchItemState,
     val message: String?,
     val createdAt: Long,
+    val activityDismissed: Boolean = false,
 )

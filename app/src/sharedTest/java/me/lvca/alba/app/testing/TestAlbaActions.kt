@@ -60,6 +60,7 @@ internal fun testAlbaActions(
     continuePastUnresolved: (TransferId) -> Unit = {},
     moveVerifiedPhotoToTrash: (String) -> Unit = {},
     openAccount: () -> Unit = {},
+    requestPreview: (String) -> Unit = {},
     openHidden: () -> Unit = {},
     setHidden: (List<String>, Boolean) -> Unit = { _, _ -> },
     expandBurst: (String, Boolean) -> Unit = { _, _ -> },
@@ -72,6 +73,7 @@ internal fun testAlbaActions(
     openPermissions: () -> Unit = {},
     retryAfterStorageFull: () -> Unit = {},
     retryWaitingNow: () -> Unit = {},
+    clearActivity: () -> Unit = {},
     dismissFailedTransfers: (List<TransferId>) -> Unit = {},
     checkICloudNow: () -> Unit = {},
     enableAutomaticBackup: () -> Unit = {},
@@ -96,11 +98,13 @@ internal fun testAlbaActions(
     val onSignIn = signIn; val onCloseAccount = closeAccount
     val onRequestDevicePhotos = requestDevicePhotos; val onPickUpload = pickUpload; val onContinue = continuePastUnresolved
     val onMoveVerifiedPhotoToTrash = moveVerifiedPhotoToTrash; val onOpenAccount = openAccount
+    val onRequestPreview = requestPreview
     val onOpenHidden = openHidden; val onSetHidden = setHidden; val onExpandBurst = expandBurst
     val onRetry = retryTransfer; val onRetryAll = retryAllTransfers; val onCancelUploads = cancelUploads; val onFreeUp = freeUpSpace
     val onSettings = setBackupSettings; val onOpenBackup = openBackup; val onOpenPermissions = openPermissions; val onRetryStorage = retryAfterStorageFull
     val onEnableBackup = enableAutomaticBackup
     val onRetryWaitingNow = retryWaitingNow; val onDismissFailed = dismissFailedTransfers; val onCheckICloudNow = checkICloudNow
+    val onClearActivity = clearActivity
     val onSignOut = signOut; val onSendCodeBySms = sendCodeBySms; val onResend = resendTwoFactor
     val onCancelTwoFactor = cancelTwoFactor; val onConfirmMixedTrash = confirmMixedTrash
     val onUseElsewhere = useElsewhere; val onIncludeExisting = includeExistingInBackup; val onRefresh = refresh
@@ -115,6 +119,7 @@ internal fun testAlbaActions(
         override fun openPermissions() = onOpenPermissions()
         override fun retryAfterStorageFull() = onRetryStorage()
         override fun retryWaitingNow() = onRetryWaitingNow()
+        override fun clearActivity() = onClearActivity()
         override fun dismissFailedTransfers(transferIds: List<TransferId>) = onDismissFailed(transferIds)
         override fun checkICloudNow() = onCheckICloudNow()
         override fun includeExistingInBackup() = onIncludeExisting()
@@ -154,7 +159,7 @@ internal fun testAlbaActions(
         override fun selectAllShown() = Unit
         override fun clearSelection() = Unit
         override fun openMedia(mediaId: String) = Unit
-        override fun requestPreview(mediaId: String) = Unit
+        override fun requestPreview(mediaId: String) = onRequestPreview(mediaId)
         override fun prefetchPreviews(mediaIds: List<String>) = Unit
         override fun refresh() = onRefresh()
         override fun openAccount() = onOpenAccount()

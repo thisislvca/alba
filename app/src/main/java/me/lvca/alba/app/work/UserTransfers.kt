@@ -82,7 +82,7 @@ internal suspend fun runUserTransfers(app: AlbaApplication) {
         }
         try {
             while (graph.batches.runPending()) currentCoroutineContext().ensureActive()
-            // Uploads already have a durable journal and are invoked one at a time.
+            // Uploads use the durable journal and the per-account concurrency cap.
             graph.photos.runUserUploads()
         } finally {
             progress.cancel()

@@ -59,7 +59,7 @@ private const val MAX_BACKOFF_WAIT_MILLIS = 60_000L
 class DefaultPhotoCompanion(
     private val database: AlbaDatabase,
     private val originals: ExactOriginalSource,
-    staging: UploadStagingStore,
+    private val staging: UploadStagingStore,
     private val protocol: ICloudPhotoProtocol,
     private val scheduler: WakeupScheduler,
     private val now: () -> Long = System::currentTimeMillis,
@@ -113,9 +113,12 @@ class DefaultPhotoCompanion(
     override suspend fun hasPendingUserUploads(): Boolean =
         accountDao.findActiveAccount()?.let { transferDao.countPendingManualTransfers(it.accountId) > 0 } ?: false
 
-    override suspend fun runUserUploads() {
+    override suspend fun runUserUploads() = runUserUploads(MAX_UPLOADS_IN_FLIGHT)
+
+    override suspend fun runUserUploads(maxConcurrentUploads: Int) {
+        require(maxConcurrentUploads in 1..MAX_UPLOADS_IN_FLIGHT)
         while (true) {
-            val summary = wake(WakeReason.USER_TRANSFER)
+            val summary = wake(WakeReason.USER_TRANSFER, maxConcurrentUploads)
             val account = accountDao.findActiveAccount() ?: return
             if (transferDao.countPendingManualTransfers(account.accountId) == 0) return
             // iCloud is full: stop here rather than retrying; the queue resumes when the user tries again.
@@ -127,7 +130,7 @@ class DefaultPhotoCompanion(
             }
             if (held.any { it.state == TransferState.SENDING }) throw java.io.IOException("Upload interrupted; waiting for the transfer runner to retry")
             val checking = held.filter { it.state in RECONCILABLE_STATES }
-            if (checking.isNotEmpty() && (held.size >= MAX_UPLOADS_IN_FLIGHT || summary.invokedTransfers == 0)) {
+            if (checking.isNotEmpty() && (held.size >= maxConcurrentUploads || summary.invokedTransfers == 0)) {
                 // Verification may temporarily hold write slots. Keep the platform
                 // job alive for the queued manual files without replaying those uploads.
                 val due = checking.minOf { it.reconciliationDueAtEpochMillis ?: now() }
@@ -174,7 +177,9 @@ class DefaultPhotoCompanion(
         runSuspendCatching { scheduler.scheduleSoon() }
     }
 
-    override suspend fun wake(reason: WakeReason): WakeSummary = maintenanceGate.withLock {
+    override suspend fun wake(reason: WakeReason): WakeSummary = wake(reason, MAX_UPLOADS_IN_FLIGHT)
+
+    private suspend fun wake(reason: WakeReason, maxConcurrentUploads: Int): WakeSummary = maintenanceGate.withLock {
         val allowManual = reason == WakeReason.USER_REQUESTED || reason == WakeReason.USER_TRANSFER
         val allowAutomatic = reason != WakeReason.USER_TRANSFER
         // A large automatic item uploads only in a long run on an unmetered network; any other run would cut it off.
@@ -198,14 +203,14 @@ class DefaultPhotoCompanion(
         advanceMotionParts(binding, allowAttach)
 
         // Whether another upload could start now: a write slot is free, iCloud has space and uploads are not paused.
-        suspend fun mayStartUpload() = !uploadsPaused && invoker.freeSlots(binding) > 0
-        // Up to three uploads at once; discovery stages the next items while they upload. Nothing new is staged while
-        // no upload could start: it could not upload anyway.
+        suspend fun mayStartUpload() = !uploadsPaused && invoker.freeSlots(binding, maxConcurrentUploads) > 0
+        // The per-run cap limits concurrent uploads; discovery stages the next items while they upload. Nothing new is
+        // staged while no upload could start: it could not upload anyway.
         val round = if (uploadsPaused) {
             UploadInvoker.Round(0, 0)
         } else {
             diagnostics.traced(BackupPhase.ROUND) {
-                invoker.runRound(binding, allowManual, allowAutomatic, maxAutomaticBytes) {
+                invoker.runRound(binding, allowManual, allowAutomatic, maxAutomaticBytes, maxConcurrentUploads) {
                     if (allowAutomatic) intake.discoverAndStageAutomatic(binding) else 0
                 }
             }
@@ -273,6 +278,14 @@ class DefaultPhotoCompanion(
                 transferDao.deleteUnattemptedSource(source.stagedSourceId)
             }
             removed
+        }
+
+        override suspend fun clearActivity() {
+            val accountId = accountDao.findActiveAccount()?.accountId ?: return
+            database.withTransaction {
+                transferDao.dismissActivityTransfers(accountId)
+                database.libraryDao().dismissActivityBatches(accountId)
+            }
         }
 
         override suspend fun retryWaitingNow(): Int {
@@ -369,6 +382,10 @@ class DefaultPhotoCompanion(
             alreadyInICloud = row.state == TransferState.VERIFIED && row.message == StoredMessage.ALREADY_IN_ICLOUD.code,
             failureReason = row.failureReasonView(),
             nextTryAtEpochMillis = row.notBeforeEpochMillis?.takeIf { row.state == TransferState.READY && row.automaticRetries > 0 },
+            previewReference = staging.previewReference(row.ownedFileToken)
+                ?: row.contentUri?.takeIf { it.startsWith("content://") },
+            mimeType = row.mimeType,
+            activityDismissed = row.activityDismissedStateVersion == row.stateVersion,
         )
         // A Live Photo is backed up once both its still and its motion are in iCloud. Until then the still, though
         // verified, shows as still going; when the motion could not be attached, it says so, with Retry.

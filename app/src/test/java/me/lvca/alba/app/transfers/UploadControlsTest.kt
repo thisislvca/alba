@@ -1,23 +1,32 @@
 package me.lvca.alba.app.transfers
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.lvca.alba.app.R
 import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.gallery.GalleryState
+import me.lvca.alba.app.testing.GalleryStateActions
 import me.lvca.alba.app.testing.openViewerDetails
 import me.lvca.alba.app.testing.setAlbaContent
 import me.lvca.alba.engine.model.GalleryMedia
@@ -34,6 +43,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class UploadControlsTest {
@@ -74,6 +85,7 @@ class UploadControlsTest {
         )
 
         compose.onNodeWithTag("activity-button").performClick()
+        selectActivityCategory("failed")
         compose.onNodeWithTag("upload-picker-button").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("transfer-queue").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("selected.jpg").assertIsDisplayed()
@@ -98,6 +110,7 @@ class UploadControlsTest {
         )
 
         compose.onNodeWithTag("activity-button").performClick()
+        selectActivityCategory("failed")
         compose.onNodeWithTag("transfer-queue").performScrollTo()
         compose.onNodeWithTag("transfer-thumbnail-${waiting.id.value}", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("transfer-reason-${waiting.id.value}", useUnmergedTree = true)
@@ -106,6 +119,233 @@ class UploadControlsTest {
         compose.onNodeWithTag("retry-transfer-${waiting.id.value}").performScrollTo()
             .assertContentDescriptionEquals(context.getString(R.string.retry)).performClick()
         compose.runOnIdle { assertEquals(waiting.id, retried) }
+    }
+
+    @Test
+    fun activitySeparatesInProgressSuccessfulAndFailedUploads() {
+        val transfers = TransferViewState.entries.map { state ->
+            transfer(mediaId = null, state = state).copy(id = TransferId(state.name), displayName = state.name)
+        }
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = transfers),
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithTag("activity-upload-count-in-progress", useUnmergedTree = true).assertTextEquals("3")
+        listOf(TransferViewState.WAITING, TransferViewState.UPLOADING, TransferViewState.CHECKING_ICLOUD).forEach {
+            compose.onNodeWithTag("transfer-row-${it.name}").performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithTag("transfer-row-${TransferViewState.VERIFIED.name}").assertDoesNotExist()
+
+        selectActivityCategory("successful")
+        compose.onNodeWithTag("activity-upload-count-successful", useUnmergedTree = true).assertTextEquals("1")
+        compose.onNodeWithTag("transfer-row-${TransferViewState.VERIFIED.name}").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("transfer-row-${TransferViewState.WAITING.name}").assertDoesNotExist()
+
+        selectActivityCategory("failed")
+        compose.onNodeWithTag("activity-upload-count-failed", useUnmergedTree = true).assertTextEquals("5")
+        listOf(
+            TransferViewState.UNRESOLVED,
+            TransferViewState.SKIPPED,
+            TransferViewState.NEEDS_SIGN_IN,
+            TransferViewState.NEEDS_ATTENTION,
+            TransferViewState.UNSUPPORTED,
+        ).forEach {
+            compose.onNodeWithTag("activity-scroll").performScrollToNode(hasTestTag("transfer-row-${it.name}"))
+            compose.onNodeWithTag("transfer-row-${it.name}").assertIsDisplayed()
+        }
+        compose.onNodeWithTag("transfer-row-${TransferViewState.VERIFIED.name}").assertDoesNotExist()
+    }
+
+    @Test
+    fun activityClearExplainsThatItDoesNotStopUploadsAndInvokesTheClearAction() {
+        var cleared = false
+        val queued = transfer(null, TransferViewState.UPLOADING)
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = listOf(queued)),
+            onClearActivity = { cleared = true },
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithTag("clear-activity").performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.clear_activity_message)).assertIsDisplayed()
+        compose.onNodeWithTag("clear-activity-confirm").performClick()
+
+        compose.runOnIdle { assertTrue(cleared) }
+    }
+
+    @Test
+    fun clearedActivityEntriesAreHiddenWithoutChangingTheTransferQueue() {
+        val cleared = transfer(null, TransferViewState.VERIFIED).copy(activityDismissed = true)
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = listOf(cleared)),
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithTag("activity-empty").assertIsDisplayed()
+        compose.onNodeWithTag("transfer-row-${cleared.id.value}").assertDoesNotExist()
+    }
+
+    @Test
+    fun tappingAnActivityThumbnailOpensThatMediaAndDismissesTheSheet() {
+        val media = deviceMedia()
+        val queued = transfer(media.id, TransferViewState.VERIFIED)
+        val gallery = GalleryStateActions(GalleryState(items = listOf(media), deviceMediaAccess = true))
+        compose.setAlbaContent(
+            gallery.state,
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            gallery,
+            transfers = TransferState(queue = listOf(queued)),
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        selectActivityCategory("successful")
+        compose.onNodeWithTag("transfer-thumbnail-${queued.id.value}", useUnmergedTree = true)
+            .performScrollTo().assertContentDescriptionEquals(context.getString(R.string.open_activity_media, media.fileName))
+            .performClick()
+
+        compose.onNodeWithTag("viewer-photo-viewport").assertIsDisplayed()
+        compose.onAllNodesWithTag("activity-fast-scroll").assertCountEquals(0)
+    }
+
+    @Test
+    fun tappingAPickerThumbnailOpensItsPreviewAfterTheActivitySheetCloses() {
+        val preview = File(context.cacheDir, "activity-preview.png")
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        try {
+            FileOutputStream(preview).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            bitmap.recycle()
+        }
+        val queued = transfer(mediaId = null, state = TransferViewState.VERIFIED).copy(
+            previewReference = preview.absolutePath,
+            mimeType = "image/png",
+        )
+        try {
+            compose.setAlbaContent(
+                GalleryState(deviceMediaAccess = true),
+                SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+                TransferState(queue = listOf(queued)),
+            )
+
+            compose.onNodeWithTag("activity-button").performClick()
+            selectActivityCategory("successful")
+            compose.onNodeWithTag("transfer-thumbnail-${queued.id.value}", useUnmergedTree = true)
+                .performScrollTo().performClick()
+
+            compose.onNodeWithTag("transfer-preview").assertIsDisplayed()
+            compose.onNodeWithTag("transfer-preview-image").assertIsDisplayed()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithContentDescription(queued.displayName).fetchSemanticsNodes().isNotEmpty()
+            }
+        } finally {
+            preview.delete()
+        }
+    }
+
+    @Test
+    fun activityPreviewsKeepThreeOpenedThumbnailsWhenTheirSourcesAreGone() {
+        val colors = listOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE)
+        val sources = mutableListOf<File>()
+        val mediaItems = colors.mapIndexed { index, color ->
+            val preview = File(context.cacheDir, "activity-preview-$index.png")
+            val original = File(context.cacheDir, "activity-original-$index.png")
+            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(color)
+                FileOutputStream(preview).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                FileOutputStream(original).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally {
+                bitmap.recycle()
+            }
+            sources += listOf(preview, original)
+            deviceMedia().copy(
+                id = "device:external:$index",
+                fileName = "selected-$index.png",
+                previewReference = preview.absolutePath,
+                originalReference = original.absolutePath,
+                sourceRevision = "revision-$index",
+            )
+        }
+        val gallery = GalleryStateActions(GalleryState(items = mediaItems, deviceMediaAccess = true))
+        val transfers = mediaItems.mapIndexed { index, media ->
+            transfer(mediaId = null, state = TransferViewState.VERIFIED).copy(
+                id = TransferId("activity-$index"),
+                mediaId = media.id,
+                displayName = media.fileName,
+            )
+        }
+
+        fun hasColor(tag: String, color: Int): Boolean {
+            val pixel = compose.onNodeWithTag(tag, useUnmergedTree = true)
+                .captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
+            return when (color) {
+                android.graphics.Color.RED -> pixel.red > .9f && pixel.green < .1f && pixel.blue < .1f
+                android.graphics.Color.GREEN -> pixel.green > .8f && pixel.red < .1f && pixel.blue < .1f
+                else -> pixel.blue > .9f && pixel.red < .1f && pixel.green < .1f
+            }
+        }
+
+        try {
+            compose.setAlbaContent(
+                gallery.state,
+                SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+                gallery,
+                TransferState(queue = transfers),
+            )
+
+            mediaItems.forEachIndexed { index, media ->
+                val viewerTag = "viewer-image-${media.id}"
+                compose.onNodeWithTag("activity-button").performClick()
+                selectActivityCategory("successful")
+                compose.onNodeWithTag("transfer-thumbnail-${transfers[index].id.value}", useUnmergedTree = true)
+                    .performScrollTo().performClick()
+                compose.onNodeWithTag(viewerTag).assertIsDisplayed()
+                compose.waitUntil(5_000) { hasColor(viewerTag, colors[index]) }
+                File(requireNotNull(media.previewReference)).delete()
+                File(requireNotNull(media.originalReference)).delete()
+                compose.onNodeWithTag("floating-viewer-back").performClick()
+            }
+
+            compose.onNodeWithTag("activity-button").performClick()
+            selectActivityCategory("successful")
+            transfers.forEachIndexed { index, transfer ->
+                val tag = "transfer-thumbnail-${transfer.id.value}"
+                compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo()
+                compose.waitUntil(5_000) { hasColor(tag, colors[index]) }
+            }
+        } finally {
+            sources.forEach(File::delete)
+        }
+    }
+
+    @Test
+    fun visibleActivityRowRequestsAMissingICloudPreview() {
+        val media = deviceMedia().copy(
+            id = "icloud:1",
+            origin = MediaOrigin.ICLOUD,
+            availability = MediaAvailability.CLOUD_ONLY,
+        )
+        val queued = transfer(media.id, TransferViewState.VERIFIED)
+        val requestedPreviews = mutableListOf<String>()
+        compose.setAlbaContent(
+            GalleryState(catalogItems = listOf(media), deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = listOf(queued)),
+            onRequestPreview = { requestedPreviews += it },
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        selectActivityCategory("successful")
+        compose.onNodeWithTag("transfer-thumbnail-${queued.id.value}", useUnmergedTree = true).assertExists()
+
+        compose.runOnIdle { assertTrue(media.id in requestedPreviews) }
     }
 
     @Test
@@ -118,6 +358,7 @@ class UploadControlsTest {
         )
 
         compose.onNodeWithTag("activity-button").performClick()
+        selectActivityCategory("failed")
         val why = context.getString(R.string.unresolved_item_explanation)
         compose.onNodeWithText(why).assertDoesNotExist()
         compose.onNodeWithTag("unresolved-info-${unresolved.id.value}").performScrollTo().performClick()
@@ -136,6 +377,7 @@ class UploadControlsTest {
         )
 
         compose.onNodeWithTag("activity-button").performClick()
+        selectActivityCategory("successful")
         compose.onNodeWithText("uploaded-99.jpg").assertDoesNotExist()
         val rail = compose.onNodeWithTag("activity-fast-scroll")
         val railBounds = rail.fetchSemanticsNode().boundsInRoot
@@ -143,6 +385,7 @@ class UploadControlsTest {
             .fetchSemanticsNode().boundsInRoot
         assertTrue("The fast-scroll rail must not cover the close button", railBounds.top >= closeBounds.bottom)
         val thumbBounds = compose.onNodeWithTag("activity-fast-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        assertTrue("The fast-scroll thumb should sit at the rail's right edge", railBounds.right - thumbBounds.right <= 1f)
         val grip = thumbBounds.center - railBounds.topLeft
         rail.performTouchInput {
             down(grip)
@@ -151,6 +394,27 @@ class UploadControlsTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("uploaded-99.jpg").assertIsDisplayed()
+    }
+
+    @Test
+    fun pullingActivityDownAtTopAndBottomDoesNotDismissTheSheet() {
+        val transfers = (0 until 30).map { index ->
+            TransferView(TransferId("pull-$index"), null, "upload-$index.jpg", TransferViewState.VERIFIED, 1, index.toLong())
+        }
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = transfers),
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        selectActivityCategory("successful")
+        compose.onNodeWithTag("activity-scroll").performTouchInput { swipeDown() }
+        compose.onNodeWithTag("activity-scroll").assertIsDisplayed()
+        compose.onNodeWithTag("activity-scroll").performScrollToNode(hasTestTag("activity-open-backup"))
+        compose.onNodeWithTag("activity-scroll").performTouchInput { swipeDown() }
+
+        compose.onNodeWithTag("activity-scroll").assertIsDisplayed()
     }
 
     @Test
@@ -173,6 +437,10 @@ class UploadControlsTest {
     }
 
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun selectActivityCategory(category: String) {
+        compose.onNodeWithTag("activity-upload-category-$category").performScrollTo().performClick()
+    }
 
     private fun deviceMedia() = GalleryMedia(
         id = "device:external:1",

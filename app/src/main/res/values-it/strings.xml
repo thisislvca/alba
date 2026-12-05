@@ -3,6 +3,10 @@
     <string name="account_storage_and_backup">Account, spazio e backup</string>
     <string name="activity">Attività</string>
     <string name="activity_fast_scroll">Scorri la lista delle attività</string>
+    <string name="clear_activity">Cancella tutto</string>
+    <string name="clear_activity_confirm">Cancella tutto</string>
+    <string name="clear_activity_message">Viene cancellata solo la cronologia delle attività. I caricamenti continuano, i nuovi aggiornamenti di stato possono ricomparire e i dati del backup restano intatti.</string>
+    <string name="clear_activity_title">Cancellare le attività?</string>
     <string name="add_to_album">Aggiungi ad album</string>
     <string name="added">Aggiunta</string>
     <string name="album_created">Creato: %1$s</string>
@@ -12,6 +16,7 @@
     <string name="all_photos">Tutte le foto</string>
     <string name="any_date">Qualsiasi</string>
     <string name="app_name">Alba</string>
+    <string name="open_activity_media">Apri %1$s</string>
     <string name="brand_name">Alba</string>
     <string name="apple_account">Account Apple</string>
     <string name="apple_did_not_provide_a_photos_service_for_this_account">Apple non ha reso disponibile Foto di iCloud per questo account</string>
@@ -22,7 +27,7 @@
     <string name="backups">Backup</string>
     <string name="batch_done">%1$s · %2$,d di %3$,d completati</string>
     <string name="batch_item_progress">%1$s · %2$s</string>
-    <string name="batch_queued">%1$s · %2$,d di %3$,d in attesa</string>
+    <string name="batch_queued">%1$s · %2$,d di %3$,d in coda</string>
     <string name="browse_by_date">Sfoglia per data</string>
     <string name="bursts">Sequenze</string>
     <string name="cancel">Annulla</string>
@@ -343,7 +348,11 @@
     <string name="upload_result_unresolved">Caricamento non confermato</string>
     <string name="upload_to_icloud">Carica su iCloud</string>
     <string name="uploading">Caricamento</string>
+    <string name="activity_uploads_in_progress">In corso</string>
+    <string name="activity_uploads_successful">Completati</string>
+    <string name="activity_uploads_failed">Non riusciti</string>
     <string name="uploads">Caricamenti</string>
+    <string name="no_uploads_in_category">Nessun caricamento in questa categoria</string>
     <string name="uploads_and_activity">Caricamenti e attività</string>
     <string name="uploads_downloads_and_backup">Caricamenti, download e backup</string>
     <string name="uses_the_capture_date_when_the_added_date_is_unavailable">Usa la data di scatto quando la data di aggiunta non è disponibile.</string>

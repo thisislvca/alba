@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.lvca.alba.engine.database.TransferState
 import me.lvca.alba.engine.model.TransferViewState
+import me.lvca.alba.engine.model.UserSelectedPhoto
 import me.lvca.alba.engine.model.WakeReason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,6 +44,33 @@ class ParallelUploadTest : BackupHarness() {
         assertTrue(photos.observeTransfers().first().all { it.state == TransferViewState.VERIFIED })
         assertEquals(4, icloud.registrations)
         assertEquals("Each verified by its receipt", 0, icloud.downloads)
+    }
+
+    @Test
+    fun temporaryUserUploadLimitSupportsOneAndTwoConcurrentUploads() = runBlocking {
+        val photos = enrolled()
+        (1L..4L).forEach { id ->
+            val item = phone.add(id)
+            photos.uploadSelected(UserSelectedPhoto(item.contentUri, item.fileName))
+        }
+
+        withTimeout(TIMEOUT_MILLIS) { photos.runUserUploads(1) }
+        assertEquals(1, icloud.maxInFlight)
+        assertEquals(4, icloud.registrations)
+
+        (5L..8L).forEach { id ->
+            val item = phone.add(id)
+            photos.uploadSelected(UserSelectedPhoto(item.contentUri, item.fileName))
+        }
+        icloud.maxInFlight = 0
+        val twoInFlight = CompletableDeferred<Unit>()
+        icloud.hold = twoInFlight
+        icloud.onInFlight = { if (it == 2) twoInFlight.complete(Unit) }
+
+        withTimeout(TIMEOUT_MILLIS) { photos.runUserUploads(2) }
+
+        assertEquals(2, icloud.maxInFlight)
+        assertEquals(8, icloud.registrations)
     }
 
     @Test

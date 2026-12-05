@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.material3.MaterialTheme
@@ -108,10 +109,12 @@ import me.lvca.alba.app.ui.shared.SharedContributionPicker
 import me.lvca.alba.app.ui.shared.SharedInvitations
 import me.lvca.alba.app.ui.shared.sharedContributionCandidates
 import me.lvca.alba.app.ui.transfers.ActivityFastScroll
+import me.lvca.alba.app.ui.transfers.ActivityUploadCategory
 import me.lvca.alba.app.ui.transfers.BackupHero
 import me.lvca.alba.app.ui.transfers.BackupHeroAction
 import me.lvca.alba.app.ui.transfers.BatchProgress
 import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
+import me.lvca.alba.app.ui.transfers.TransferMediaPreview
 import me.lvca.alba.app.ui.transfers.failureGroups
 import me.lvca.alba.app.ui.transfers.transferQueueCard
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
@@ -197,6 +200,8 @@ internal fun GalleryHome(
     var level by rememberSaveable { mutableStateOf(GridLevel.DAY) }
     var albumLevel by rememberSaveable { mutableStateOf(GridLevel.COMPACT) }
     var sheet by rememberSaveable(stateSaver = GallerySheet.Saver) { mutableStateOf(null) }
+    var transferPreview by remember { mutableStateOf<TransferView?>(null) }
+    var confirmClearActivity by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var permissionDismissed by rememberSaveable { mutableStateOf(false) }
     var limitedNoteDismissed by rememberSaveable { mutableStateOf(false) }
@@ -728,16 +733,25 @@ internal fun GalleryHome(
             confirmButton = { TextButton(enabled = canEdit, onClick = { actions.deleteAlbum(id); sheet = null }) { Text(stringResource(R.string.delete_album)) } },
             dismissButton = { TextButton(onClick = { sheet = null }) { Text(stringResource(R.string.cancel)) } })
     }
-    if (sheet == GallerySheet.Activity) AlbaBottomSheet(onDismissRequest = { sheet = null }) {
-        ProvideMediaLookup(gallery.catalogItems) {
-            AlbaLazySheetBody(stringResource(R.string.activity), dismiss = { sheet = null },
-                subtitle = stringResource(R.string.uploads_downloads_and_backup),
-                overlay = { state ->
-                    ActivityFastScroll(
-                        state,
-                        Modifier.align(Alignment.CenterEnd).padding(top = 96.dp, end = AlbaSpacing.xl),
-                    )
-                }) {
+    if (sheet == GallerySheet.Activity) {
+        val activityListState = rememberLazyListState()
+        var activityUploadCategory by rememberSaveable { mutableStateOf(ActivityUploadCategory.IN_PROGRESS) }
+        val activityQueue = transfers.queue.filterNot { it.activityDismissed }
+        val activityBatches = transfers.batches.filterNot { it.activityDismissed }
+        AlbaBottomSheet(onDismissRequest = { sheet = null }, sheetGesturesEnabled = false) {
+            ProvideMediaLookup(gallery.catalogItems) {
+                AlbaLazySheetBody(
+                    stringResource(R.string.activity),
+                    dismiss = { sheet = null },
+                    state = activityListState,
+                    subtitle = stringResource(R.string.uploads_downloads_and_backup),
+                    overlay = { state ->
+                        ActivityFastScroll(
+                            state,
+                            Modifier.align(Alignment.CenterEnd).padding(top = 96.dp),
+                        )
+                    },
+                ) {
             // Backup first, as in Google Photos: its status and the one action that helps, then what moved recently.
             item(key = "activity-backup") {
                 BackupHero(backupStatus(transfers, session.accountState, session.network, session.charging), transfers,
@@ -754,23 +768,42 @@ internal fun GalleryHome(
                         }
                     })
             }
-            if (transfers.queue.isEmpty() && transfers.batches.isEmpty()) {
+            if (activityQueue.isNotEmpty() || activityBatches.isNotEmpty()) {
+                item(key = "activity-clear-all") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(
+                            onClick = { confirmClearActivity = true },
+                            modifier = Modifier.testTag("clear-activity"),
+                        ) {
+                            Text(stringResource(R.string.clear_activity))
+                        }
+                    }
+                }
+            }
+            if (activityQueue.isEmpty() && activityBatches.isEmpty()) {
                 item(key = "activity-empty") {
                     Text(stringResource(R.string.no_transfers_yet), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = AlbaSpacing.lg, vertical = AlbaSpacing.md).testTag("activity-empty"))
                 }
             }
-            if (transfers.queue.isNotEmpty()) {
-                transferQueueCard(transfers.queue, actions::continuePastUnresolved, onRetry = actions::retryTransfer)
+            if (activityQueue.isNotEmpty()) {
+                transferQueueCard(activityQueue, activityUploadCategory, {
+                    activityUploadCategory = it
+                    activityListState.requestScrollToItem(0)
+                },
+                    actions::continuePastUnresolved, onRetry = actions::retryTransfer,
+                    onOpenMedia = { mediaId -> sheet = null; actions.openMedia(mediaId) },
+                    onOpenTransfer = { transfer -> sheet = null; transferPreview = transfer },
+                    onRequestPreview = actions::requestPreview)
             }
-            if (transfers.batches.isNotEmpty()) {
+            if (activityBatches.isNotEmpty()) {
                 item(key = "activity-batches") {
-                    BatchProgress(transfers.batches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch,
+                    BatchProgress(activityBatches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch,
                         modifier = Modifier.padding(bottom = AlbaSpacing.md))
                 }
             }
-            if (transfers.queue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) }) {
+            if (activityQueue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) }) {
                 item(key = "activity-cancel-uploads") {
                     OutlinedButton(onClick = actions::cancelUploads,
                         modifier = Modifier.fillMaxWidth().padding(bottom = AlbaSpacing.md).testTag("cancel-uploads")) {
@@ -792,8 +825,35 @@ internal fun GalleryHome(
                     Text(stringResource(R.string.account_storage_and_backup))
                 }
             }
+                }
             }
         }
+    }
+    if (confirmClearActivity) {
+        AlertDialog(
+            onDismissRequest = { confirmClearActivity = false },
+            title = { Text(stringResource(R.string.clear_activity_title)) },
+            text = { Text(stringResource(R.string.clear_activity_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearActivity = false
+                        actions.clearActivity()
+                    },
+                    modifier = Modifier.testTag("clear-activity-confirm"),
+                ) {
+                    Text(stringResource(R.string.clear_activity_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearActivity = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+    transferPreview?.let { transfer ->
+        TransferMediaPreview(transfer, actions::openPlayback) { transferPreview = null }
     }
     if (sheet == GallerySheet.SharedPicker && collection?.shared != null) {
         val generation = requireNotNull(collection.shared).generation

@@ -26,8 +26,10 @@ internal fun ComposeContentTestRule.setAlbaContent(
     darkTheme: Boolean = false,
     onRetry: (TransferId) -> Unit = {},
     mediaWork: MediaWork = MediaWork(),
+    onRequestPreview: (String) -> Unit = {},
+    onClearActivity: () -> Unit = {},
 ) = setAlbaContent(gallery, { session }, transfers, onPhotos, onPick, onTrash, onContinue, onOpenAccount, darkTheme, onRetry,
-    mediaWork)
+    mediaWork, onRequestPreview, onClearActivity)
 
 /** As above, with a [session] read on each composition, for tests that change it while the UI is shown. */
 internal fun ComposeContentTestRule.setAlbaContent(
@@ -42,6 +44,8 @@ internal fun ComposeContentTestRule.setAlbaContent(
     darkTheme: Boolean = false,
     onRetry: (TransferId) -> Unit = {},
     mediaWork: MediaWork = MediaWork(),
+    onRequestPreview: (String) -> Unit = {},
+    onClearActivity: () -> Unit = {},
 ) {
     setContent {
         AlbaTheme(darkTheme = darkTheme) {
@@ -56,7 +60,8 @@ internal fun ComposeContentTestRule.setAlbaContent(
                 diagnostics = DiagnosticsConsent(),
                 actions = testAlbaActions(requestDevicePhotos = onPhotos, pickUpload = onPick,
                     continuePastUnresolved = onContinue, moveVerifiedPhotoToTrash = onTrash,
-                    openAccount = onOpenAccount, retryTransfer = onRetry),
+                    openAccount = onOpenAccount, retryTransfer = onRetry, requestPreview = onRequestPreview,
+                    clearActivity = onClearActivity),
             )
         }
     }
@@ -66,13 +71,18 @@ internal fun ComposeContentTestRule.setAlbaContent(
  * Shows the production app UI for [gallery], which the test's [actions] change as the view model would, for tests that
  * select photos, open them or move between collections.
  */
-internal fun ComposeContentTestRule.setAlbaContent(gallery: State<GalleryState>, session: SessionState, actions: AlbaActions) {
+internal fun ComposeContentTestRule.setAlbaContent(
+    gallery: State<GalleryState>,
+    session: SessionState,
+    actions: AlbaActions,
+    transfers: TransferState = TransferState(),
+) {
     setContent {
         AlbaTheme(darkTheme = false) {
             AlbaApp(
                 gallery = gallery.value,
                 session = session,
-                transfers = TransferState(),
+                transfers = transfers,
                 phoneStorage = PhoneStorageState(),
                 mediaWork = MediaWork(),
                 previewRetryVersion = 0,

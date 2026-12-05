@@ -47,8 +47,10 @@ class StagedOriginalUnavailableException(message: String) : IllegalArgumentExcep
 class UploadStagingStore(
     context: Context,
     private val availableBytes: (() -> Long)? = null,
+    private val previewUri: (File) -> String? = { null },
 ) {
-    private val root = File(context.applicationContext.filesDir, "upload_staging").apply {
+    private val appContext = context.applicationContext
+    private val root = File(appContext.filesDir, "upload_staging").apply {
         check(isDirectory || mkdirs()) { "Could not create private upload staging" }
     }
     private val canonicalRoot = root.canonicalFile
@@ -153,6 +155,12 @@ class UploadStagingStore(
     fun deleteOwned(ownedFileToken: String): Boolean {
         val file = ownedTokenFile(ownedFileToken) ?: return false
         return !file.exists() || file.delete()
+    }
+
+    fun previewReference(ownedFileToken: String?): String? {
+        val file = ownedFileToken?.let(::ownedTokenFile) ?: return null
+        if (!file.isFile || !file.canRead()) return null
+        return previewUri(file)
     }
 
     fun sweepOrphans(

@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,12 +69,12 @@ internal fun AlbaSheetBody(
 internal fun AlbaLazySheetBody(
     title: String,
     dismiss: () -> Unit,
+    state: LazyListState,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     overlay: @Composable BoxScope.(androidx.compose.foundation.lazy.LazyListState) -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    val state = rememberLazyListState()
     Box(modifier.fillMaxWidth()) {
         LazyColumn(
             state = state,

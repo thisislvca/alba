@@ -4,6 +4,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.platform.NetworkStatus
@@ -49,6 +50,8 @@ class ActivitySheetScreenshots {
                 includesExisting = true), queue = queue),
             darkTheme = false)
         compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithTag("activity-scroll").performScrollToNode(hasTestTag("activity-upload-category-failed"))
+        compose.onNodeWithTag("activity-upload-category-failed").performClick()
         compose.waitForIdle()
         renderScreenshot("standard", "activity-sheet-held-back")
     }

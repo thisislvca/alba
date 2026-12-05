@@ -898,6 +898,7 @@ private class AlbaRootActions(
     override fun retryTransfer(transferId: TransferId) = platform.beforeTransfer(PendingTransfer.Retry(transferId.value))
     override fun retryAllTransfers() = platform.beforeTransfer(PendingTransfer.RetryAll)
     override fun retryWaitingNow() = transfers.backup.retryWaitingNow()
+    override fun clearActivity() = transfers.backup.clearActivity()
     override fun dismissFailedTransfers(transferIds: List<TransferId>) = transfers.backup.dismissFailed(transferIds)
     override fun checkICloudNow() = viewModel.sync.refresh()
     override fun checkUncertain(transferId: TransferId) = transfers.backup.checkUncertain(transferId)
