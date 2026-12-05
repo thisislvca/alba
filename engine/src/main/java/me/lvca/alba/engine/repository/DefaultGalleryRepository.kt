@@ -210,7 +210,10 @@ class DefaultGalleryRepository(
 
     /** Reads only the shared albums from Apple and counts them; the catalog is not touched. */
     override suspend fun sharedAlbumCounts() = readShared {
-        val snapshot = cloudSource.sharedAlbums()
+        val account = cloudSource.accountLabel
+        // Read-only: the albums changed since the last refresh, the rest as stored, and the token stays the refresh's.
+        val checkpoint = dao.checkpoint("icloud:$account:shared")
+        val snapshot = currentSharedAlbums(account, checkpoint?.takeIf { now() - it.refreshedAtEpochMillis in 0 until RECONCILE_MILLIS }?.changeToken)
         val byId = snapshot.records.associateBy { it.id }
         snapshot.collections.collections.map { album ->
             val members = snapshot.collections.members[album.id].orEmpty().mapNotNull(byId::get)
@@ -538,7 +541,7 @@ class DefaultGalleryRepository(
         val hiddenComplete = refreshLock.withLock { publishRefresh(account, libraryRead, refreshedAt) }
         // A quiet check reads shared albums, each read whole, only when they were last read a while ago.
         val sharedDue = !check || sharedAlbumsReadAt?.let { refreshedAt - it in 0 until SHARED_CHECK_MILLIS } != true
-        val sharedAlbumsAvailable = !sharedDue || refreshLock.withLock { refreshSharedAlbums(account) }
+        val sharedAlbumsAvailable = !sharedDue || refreshLock.withLock { refreshSharedAlbums(account, refreshedAt) }
             .also { if (it) sharedAlbumsReadAt = refreshedAt }
         return RefreshSummary(
             cloudItemCount = sync.cloudCount(),
@@ -571,7 +574,7 @@ class DefaultGalleryRepository(
         val personalCollections = if (!reads.smart && !reads.albums) null else pacing.traced(RefreshStep.ALBUMS, { it.collections.size }) {
             pacing.throttled(it) { cloudSource.changedCollections(library, account, albums = reads.albums, smart = reads.smart) }
         }
-        val shared = storedSharedAlbums(account)
+        val shared = library.storedSharedAlbums(sync, sharedPrefix(account), account)
         // The library rows are in the catalog already. These snapshots are small and replace their rows whole; Hidden
         // comes after Recently Deleted so the Hidden album's own reading wins for a photo in both.
         val snapshots = (trash + hiddenRead?.records.orEmpty() + shared.records).associateBy { it.id }.values.toList()
@@ -624,32 +627,26 @@ class DefaultGalleryRepository(
         return hiddenRead?.complete ?: true
     }
 
-    /** This account's last shared albums as the catalog stores them, with their cached bytes. */
-    private suspend fun storedSharedAlbums(account: String): SharedCatalogSnapshot {
-        val previous = library.observeCollections().first().filter { it.account == account && it.sharedGeneration != null }
-        // No shared albums yet: nothing to keep, and the refresh reads no more of the catalog for them.
-        if (previous.isEmpty()) return SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()))
-        val collectionIds = previous.map { it.collectionId }.toSet()
-        val records = sync.cloudItemsWithPrefix(sharedPrefix(account)).map(::toRemote)
-        val recordIds = records.map { it.id }.toSet()
-        val members = library.observeMembers().first().filter { it.account == account && it.collectionId in collectionIds && it.mediaId in recordIds }
-        return SharedCatalogSnapshot(records, CollectionSnapshot(previous.map { it.toModel() },
-            members.groupBy { it.collectionId }.mapValues { (_, rows) -> rows.map { it.mediaId }.toSet() }))
-    }
-
     /**
-     * Reads every shared album and replaces the account's shared albums with them. Returns false when they could not be
-     * read: an optional service outage must not fail the refresh, so the last shared albums stay, with their cached bytes.
+     * Reads the shared albums that changed since the last read, keeps the rest as stored, and replaces the account's
+     * shared albums with the result. Every album is read whole when there is no usable token, and a day after the last
+     * whole read, for what the change list may miss. Returns false when they could not be read: an optional service
+     * outage must not fail the refresh, so the last shared albums stay, with their cached bytes.
      */
-    private suspend fun refreshSharedAlbums(account: String): Boolean {
+    private suspend fun refreshSharedAlbums(account: String, refreshedAt: Long): Boolean {
+        val scope = "icloud:$account:shared"
+        val checkpoint = dao.checkpoint(scope)
+        val since = checkpoint?.takeIf { refreshedAt - it.refreshedAtEpochMillis in 0 until RECONCILE_MILLIS }?.changeToken
         val shared = try {
-            pacing.traced(RefreshStep.SHARED_ALBUMS, { it.records.size }) { pacing.throttled(it) { cloudSource.sharedAlbums() } }
+            pacing.traced(RefreshStep.SHARED_ALBUMS, { it.records.size }) { pacing.throttled(it) { currentSharedAlbums(account, since) } }
         }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) {
             checkAccount(account, "Account changed during shared refresh")
             return false
         }
+        // A whole read starts the day again; a read of changes keeps the time of the last whole read.
+        val wholeReadAt = if (shared.unchanged.isEmpty()) refreshedAt else checkpoint?.refreshedAtEpochMillis ?: refreshedAt
         checkAccount(account, StoredMessage.ACCOUNT_CHANGED_DURING_REFRESH.code)
         pacing.traced(RefreshStep.PUBLISH_SHARED) { exclusiveCatalog {
             checkAccount(account, "Account changed before publishing shared albums")
@@ -667,6 +664,8 @@ class DefaultGalleryRepository(
                 library.putMembers(shared.collections.members.flatMap { (id, members) ->
                     members.filter { it in present }.map { CollectionMemberEntity(account, id, it) }
                 })
+                if (shared.changeToken.isBlank()) sync.deleteCheckpoint(scope)
+                else dao.upsertCheckpoint(CatalogCheckpointEntity(scope, shared.changeToken, wholeReadAt))
                 gone
             }
             // Only photos that left a shared album can free cached bytes, so the catalog is read again only then.
@@ -676,6 +675,16 @@ class DefaultGalleryRepository(
     }
 
     private fun sharedPrefix(account: String) = "shared:$account:"
+
+    /**
+     * The shared albums now: those changed since [since] read, the rest as the catalog stores them. Albums kept as stored
+     * that the catalog no longer has are read whole, with every other album.
+     */
+    private suspend fun currentSharedAlbums(account: String, since: String?): SharedCatalogSnapshot {
+        val read = cloudSource.sharedAlbums(since?.ifBlank { null })
+        return if (read.unchanged.isEmpty()) read
+        else read.keeping(library.storedSharedAlbums(sync, sharedPrefix(account), account)) ?: cloudSource.sharedAlbums(null)
+    }
 
     /** Upgrades old preview paths even if the upcoming network refresh is offline, a page of rows at a time. */
     private suspend fun retainPreviewPaths() {
@@ -847,7 +856,7 @@ class DefaultGalleryRepository(
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) {
             checkAccount(account, "Account changed during hidden refresh")
-            HiddenRead(sync.hiddenCloudItems("icloud:$account:").map(::toRemote), false)
+            HiddenRead(sync.hiddenCloudItems("icloud:$account:").map { it.toRemote() }, false)
         }
 
     override suspend fun ensureViewer(mediaId: String): Unit = priority.foreground {
@@ -997,11 +1006,6 @@ class DefaultGalleryRepository(
         }
         } }
     }
-
-    private fun toRemote(it: CatalogItemEntity) = RemoteMediaRecord(it.mediaId, it.fileName, it.capturedAtEpochMillis,
-        it.width, it.height, it.sourceRevision, it.accentStartArgb, it.accentEndArgb,
-        MediaKind.valueOf(it.kind), it.mimeType, it.durationMillis, it.masterRecordName, it.assetRecordName, it.resourceFingerprint, it.motionMimeType, it.addedAtEpochMillis,
-        byteCount = it.byteCount, isHidden = it.isHidden, details = it.mediaDetails)
 
     private fun catalogEntity(record: RemoteMediaRecord, existing: CatalogItemEntity?, scanId: String) =
         CatalogItemEntity(
