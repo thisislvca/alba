@@ -1,13 +1,19 @@
 package me.lvca.alba.engine.repository
 
 import kotlinx.coroutines.flow.first
+import me.lvca.alba.engine.database.CatalogItemEntity
+import me.lvca.alba.engine.database.CatalogSyncDao
 import me.lvca.alba.engine.database.LibraryDao
+import me.lvca.alba.engine.database.mediaDetails
 import me.lvca.alba.engine.database.toModel
 import me.lvca.alba.engine.model.GalleryQuery
+import me.lvca.alba.engine.model.MediaKind
 import me.lvca.alba.engine.source.ChangedParts
 import me.lvca.alba.engine.source.CollectionPart
 import me.lvca.alba.engine.source.CollectionSnapshot
 import me.lvca.alba.engine.source.CollectionsSource
+import me.lvca.alba.engine.source.RemoteMediaRecord
+import me.lvca.alba.engine.source.SharedCatalogSnapshot
 import me.lvca.alba.engine.source.plus
 
 /** How often a refresh reads Recently Deleted, Hidden and every album whole, even when the change feed says nothing. */
@@ -67,3 +73,41 @@ internal suspend fun LibraryDao.storedCollections(account: String, part: Collect
     return CollectionSnapshot(stored.map { it.toModel() },
         members.groupBy { it.collectionId }.mapValues { (_, rows) -> rows.map { it.mediaId }.toSet() })
 }
+
+/**
+ * This read with the albums it left [SharedCatalogSnapshot.unchanged] filled in from [stored], the shared albums as the
+ * catalog stores them: their members and photos, and the album too unless this read lists it afresh. Null when [stored]
+ * no longer has one of them, and only a whole read can say what it holds.
+ */
+internal fun SharedCatalogSnapshot.keeping(stored: SharedCatalogSnapshot): SharedCatalogSnapshot? {
+    val storedById = stored.collections.collections.associateBy { it.id }
+    if (!storedById.keys.containsAll(unchanged)) return null
+    val listed = collections.collections.mapTo(HashSet()) { it.id }
+    val members = stored.collections.members.filterKeys { it in unchanged }
+    val kept = members.values.flatten().toSet()
+    return copy(
+        records = records + stored.records.filter { it.id in kept },
+        collections = CollectionSnapshot(
+            collections.collections + unchanged.filter { it !in listed }.map { storedById.getValue(it) },
+            collections.members + members,
+        ),
+    )
+}
+
+/** The shared albums of [account] as the catalog stores them, with their photos (ids under [prefix]) and members. */
+internal suspend fun LibraryDao.storedSharedAlbums(sync: CatalogSyncDao, prefix: String, account: String): SharedCatalogSnapshot {
+    val previous = observeCollections().first().filter { it.account == account && it.sharedGeneration != null }
+    // No shared albums yet: nothing to keep, and the refresh reads no more of the catalog for them.
+    if (previous.isEmpty()) return SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()))
+    val collectionIds = previous.map { it.collectionId }.toSet()
+    val records = sync.cloudItemsWithPrefix(prefix).map { it.toRemote() }
+    val recordIds = records.map { it.id }.toSet()
+    val members = observeMembers().first().filter { it.account == account && it.collectionId in collectionIds && it.mediaId in recordIds }
+    return SharedCatalogSnapshot(records, CollectionSnapshot(previous.map { it.toModel() },
+        members.groupBy { it.collectionId }.mapValues { (_, rows) -> rows.map { it.mediaId }.toSet() }))
+}
+
+internal fun CatalogItemEntity.toRemote() = RemoteMediaRecord(mediaId, fileName, capturedAtEpochMillis,
+    width, height, sourceRevision, accentStartArgb, accentEndArgb,
+    MediaKind.valueOf(kind), mimeType, durationMillis, masterRecordName, assetRecordName, resourceFingerprint, motionMimeType, addedAtEpochMillis,
+    byteCount = byteCount, isHidden = isHidden, details = mediaDetails)

@@ -4,6 +4,9 @@ import kotlinx.serialization.json.*
 import me.lvca.alba.engine.model.*
 import me.lvca.alba.engine.source.*
 import me.lvca.alba.protocol.account.AppleSessionSnapshot
+import me.lvca.alba.protocol.auth.AppleProtocolError
+import me.lvca.alba.protocol.auth.AppleProtocolException
+import me.lvca.alba.protocol.auth.AppleSharedAlbumsThrottledException
 import me.lvca.alba.protocol.network.*
 import me.lvca.alba.protocol.photos.SharedAlbumJournal.Companion.data
 import me.lvca.alba.protocol.text
@@ -62,13 +65,31 @@ internal class SharedAlbumsCatalog(
         return discover().firstOrNull { it.collection.id == id } ?: error("Shared album is no longer available.")
     }
 
-    suspend fun snapshot(): SharedCatalogSnapshot = connection.exclusive {
+    /**
+     * The shared albums that changed since [since], a token an earlier read returned, read whole; every album when it is
+     * null or no longer usable. Newer albums are found changed through each database's zone changes, shared streams
+     * through their album tag. The albums left [SharedCatalogSnapshot.unchanged] are not read, and the caller keeps what
+     * it stored for them.
+     */
+    suspend fun changes(since: String?): SharedCatalogSnapshot = connection.exclusive {
         val current = connection.bound()
-        val found = discover()
+        val previous = since?.let(SharedChangeToken::decode)
+        // A token iCloud no longer takes reads every album again.
+        val incremental = previous?.let { modernChanges(it) }
+        val modernRead = incremental ?: requireNotNull(modernChanges(null))
+        val tags = if (incremental != null) previous.legacy else emptyMap<String, String>()
+        val modernZones = modernRead.known.values.toSet()
+        // A legacy album Apple migrated is listed by both services; show it once, from its CloudKit zone, as Photos does.
+        val older = legacy.discover().filterNot { it.migratedZone != null && it.migratedZone in modernZones }
+        check(modernRead.known.size + older.size <= 10000) { "Too many shared albums." }
+        val unchangedLegacy = older.filter { it.ctag != null && tags[it.collection.id] == it.ctag }.mapTo(HashSet()) { it.collection.id }
+        val changedIds = modernRead.changed.mapTo(HashSet()) { it.collection.id }
+        val unchanged = modernRead.known.keys.filterTo(HashSet()) { it !in changedIds } + unchangedLegacy
+
         val records = mutableListOf<RemoteMediaRecord>()
         val members = mutableMapOf<String, Set<String>>()
         val loaded = mutableMapOf<String, CloudPhotoAsset>()
-        for (album in found) {
+        for (album in older.filter { it.collection.id !in unchangedLegacy } + modernRead.changed) {
             val items = backend(album).readAlbum(album)
             val mapped = items.map { photo ->
                 val id = ids.photo(album, photo.assetRecordName)
@@ -81,9 +102,69 @@ internal class SharedAlbumsCatalog(
             members[album.collection.id] = mapped.map { it.id }.toSet()
         }
         connection.checkSession(current)
-        photos.clear(); photos.putAll(loaded)
-        SharedCatalogSnapshot(records, CollectionSnapshot(found.map { it.collection }, members))
+
+        val present = modernRead.known.keys + older.map { it.collection.id }
+        albums.keys.retainAll(present)
+        (older + modernRead.changed).forEach { albums[it.collection.id] = it }
+        // Photos of albums read again, or gone, are replaced; those of unchanged albums keep their download URLs.
+        photos.keys.removeAll { ids.albumOfPhoto(it).let { album -> album !in present || album in members } }
+        photos.putAll(loaded)
+        val token = modernRead.tokens?.let { databases ->
+            SharedChangeToken(databases, modernRead.known, older.mapNotNull { album -> album.ctag?.let { album.collection.id to it } }.toMap())
+        }
+        SharedCatalogSnapshot(records, CollectionSnapshot((older + modernRead.changed).map { it.collection }, members),
+            unchanged, token?.encode().orEmpty())
     }
+
+    /**
+     * The newer albums: every one read whole when [previous] is null, otherwise those whose zones changed since its
+     * tokens. Null when iCloud refuses those tokens.
+     */
+    private suspend fun modernChanges(previous: SharedChangeToken?): ModernChanges? {
+        // Without CloudKit there are no newer albums to ask about.
+        if (connection.bound().webservices["ckdatabasews"] == null) return ModernChanges(emptyMap(), emptyList(), emptyMap())
+        val known = previous?.modern.orEmpty().toMutableMap()
+        val changed = mutableListOf<SharedAlbumRecord>()
+        val tokens = mutableMapOf<String, String>()
+        var complete = true
+        for (scope in ModernSharedAlbums.SCOPES) {
+            val zones = if (previous == null) modern.zoneChanges(scope, null)
+                else zoneChangesAfter(scope, previous.databases[scope] ?: return null) ?: return null
+            zones.deleted.forEach { known.remove(it) }
+            for (zone in zones.changed) {
+                val id = modern.albumId(scope, zone)
+                known.remove(id)
+                modern.album(scope, zone)?.let { changed += it; known[id] = it.zone }
+            }
+            val next = zones.syncToken
+            if (next == null) complete = false else tokens[scope] = next
+        }
+        return ModernChanges(known, changed, tokens.takeIf { complete })
+    }
+
+    /** The zones in [scope] that changed after [token], or null when iCloud refuses the token. */
+    private suspend fun zoneChangesAfter(scope: String, token: String): ModernSharedAlbums.ZoneChanges? {
+        val read = runCatching { modern.zoneChanges(scope, token) }
+        val error = read.exceptionOrNull() ?: return read.getOrThrow()
+        if (error is CancellationException || !refusesToken(error)) throw error
+        return null
+    }
+
+    /**
+     * Whether [error] says iCloud would not read changes after a token. A signed-out session, a busy iCloud or no network
+     * is no refused token: the read fails as a whole read would.
+     */
+    private fun refusesToken(error: Throwable) = when (error) {
+        is java.io.IOException, is AppleSharedAlbumsThrottledException -> false
+        is AppleProtocolException -> error.error != AppleProtocolError.SESSION_EXPIRED
+        else -> error is IllegalStateException
+    }
+
+    /**
+     * Every newer album by ID, with its zone name; those of them read again; and each database's token, null when one
+     * gave none.
+     */
+    private class ModernChanges(val known: Map<String, String>, val changed: List<SharedAlbumRecord>, val tokens: Map<String, String>?)
 
     /**
      * The photo [mediaId]: the cached one, unless it is [stale], whose download URL Apple refused, or there is none, when

@@ -32,45 +32,54 @@ internal class ModernSharedAlbums(
     private val parser = CloudKitPhotoResponseParser()
 
     override suspend fun discover(): List<SharedAlbumRecord> {
-        val current = connection.bound()
-        if (current.webservices["ckdatabasews"] == null) return emptyList()
-        val result = mutableListOf<SharedAlbumRecord>()
+        if (connection.bound().webservices["ckdatabasews"] == null) return emptyList()
         // Albums this account owns live in its private database, subscribed ones in the shared database.
-        for (scope in listOf("private", "shared")) {
-            for (zone in sharedZones(scope)) {
-                val share = lookupShare(scope, zone) ?: continue
-                val name = zone.text("zoneName")!!
-                val owner = requireNotNull(zone.text("ownerRecordName")) { "Shared zone has no owner." }
-                val participants = share.array("participants")
-                val user = share.obj("currentUserParticipant")
-                    ?: participants.map { it.jsonObject }.firstOrNull { it.text("isCurrentUser") == "true" }
-                // Private zones belong to this account; subscribed zones fail closed if role data is absent.
-                val role = when {
-                    user?.text("type") == "OWNER" || (user == null && scope == "private") -> SharedAlbumRole.OWNER
-                    user?.text("acceptanceStatus") == "ACCEPTED" && user.text("type") == "ADMINISTRATOR" -> SharedAlbumRole.MANAGER
-                    user?.text("acceptanceStatus") == "ACCEPTED" && user.text("permission") == "READ_WRITE" && user.text("customRole") == "commenter" -> SharedAlbumRole.COMMENTER
-                    user?.text("acceptanceStatus") == "ACCEPTED" && user.text("permission") == "READ_WRITE" -> SharedAlbumRole.CONTRIBUTOR
-                    else -> SharedAlbumRole.VIEWER
-                }
-                val owned = role == SharedAlbumRole.OWNER
-                val info = SharedAlbumInfo(SharedAlbumGeneration.MODERN, role, participantCount = participants.size,
-                    webUrl = share.text("shortGUID")?.let { sharedAlbumWebUrl(current, "sharedalbums/sc,", it) },
-                    ownerName = if (owned) null else SharedParticipants.ownerName(share),
-                    sharedWith = if (owned) SharedParticipants.joined(participants.map { it.jsonObject }) else emptyList(),
-                    expiresAt = SharedParticipants.expiry(share),
-                    createdAt = share.obj("created")?.text("timestamp")?.toLongOrNull()?.takeIf { it > 0 })
-                result += SharedAlbumRecord(GalleryCollection(ids.album(scope, owner, name),
-                    share.field("cloudkit.title")?.jsonPrimitive?.contentOrNull ?: name, shared = info), scope, owner, name)
-            }
-        }
-        return result
+        return SCOPES.flatMap { scope -> zoneChanges(scope, null).changed.mapNotNull { album(scope, it) } }
     }
 
-    /** The zone IDs of the shared-album zones in [scope], read through all change pages. */
-    private suspend fun sharedZones(scope: String): Collection<JsonObject> {
+    /** The ID [zone], a CloudKit zone ID in [scope], has as an album. */
+    fun albumId(scope: String, zone: JsonObject): String =
+        ids.album(scope, requireNotNull(zone.text("ownerRecordName")) { "Shared zone has no owner." }, zone.text("zoneName")!!)
+
+    /**
+     * The album in [zone], a CloudKit zone ID in [scope], or null when the zone is not shared or no longer accessible.
+     */
+    suspend fun album(scope: String, zone: JsonObject): SharedAlbumRecord? {
+        val current = connection.bound()
+        val share = lookupShare(scope, zone) ?: return null
+        val name = zone.text("zoneName")!!
+        val owner = requireNotNull(zone.text("ownerRecordName")) { "Shared zone has no owner." }
+        val participants = share.array("participants")
+        val user = share.obj("currentUserParticipant")
+            ?: participants.map { it.jsonObject }.firstOrNull { it.text("isCurrentUser") == "true" }
+        // Private zones belong to this account; subscribed zones fail closed if role data is absent.
+        val role = when {
+            user?.text("type") == "OWNER" || (user == null && scope == "private") -> SharedAlbumRole.OWNER
+            user?.text("acceptanceStatus") == "ACCEPTED" && user.text("type") == "ADMINISTRATOR" -> SharedAlbumRole.MANAGER
+            user?.text("acceptanceStatus") == "ACCEPTED" && user.text("permission") == "READ_WRITE" && user.text("customRole") == "commenter" -> SharedAlbumRole.COMMENTER
+            user?.text("acceptanceStatus") == "ACCEPTED" && user.text("permission") == "READ_WRITE" -> SharedAlbumRole.CONTRIBUTOR
+            else -> SharedAlbumRole.VIEWER
+        }
+        val owned = role == SharedAlbumRole.OWNER
+        val info = SharedAlbumInfo(SharedAlbumGeneration.MODERN, role, participantCount = participants.size,
+            webUrl = share.text("shortGUID")?.let { sharedAlbumWebUrl(current, "sharedalbums/sc,", it) },
+            ownerName = if (owned) null else SharedParticipants.ownerName(share),
+            sharedWith = if (owned) SharedParticipants.joined(participants.map { it.jsonObject }) else emptyList(),
+            expiresAt = SharedParticipants.expiry(share),
+            createdAt = share.obj("created")?.text("timestamp")?.toLongOrNull()?.takeIf { it > 0 })
+        return SharedAlbumRecord(GalleryCollection(ids.album(scope, owner, name),
+            share.field("cloudkit.title")?.jsonPrimitive?.contentOrNull ?: name, shared = info), scope, owner, name)
+    }
+
+    /**
+     * The shared-album zones in [scope] that changed after [syncToken], read through all change pages: every zone when it
+     * is null. A zone's records, its share included, changing marks it changed.
+     */
+    suspend fun zoneChanges(scope: String, syncToken: String?): ZoneChanges {
         val zones = linkedMapOf<String, JsonObject>()
+        val deleted = linkedSetOf<String>()
         val tokens = mutableSetOf<String>()
-        var token: String? = null
+        var token: String? = syncToken
         do {
             val root = connection.ck(scope, "changes/database", buildJsonObject { token?.let { put("syncToken", it) } })
             for (entry in requireNotNull(root["zones"] as? JsonArray) { "Incomplete shared zone list." }) {
@@ -78,15 +87,21 @@ internal class ModernSharedAlbums(
                 val id = zone["zoneID"]?.jsonObject ?: continue
                 val name = id.text("zoneName") ?: continue
                 if (!name.startsWith(ZONE_PREFIX)) continue
-                val key = "${id.text("ownerRecordName")}:$name"
-                if (zone.text("deleted") in setOf("true", "1")) zones.remove(key) else zones[key] = id
+                val key = albumId(scope, id)
+                if (zone.text("deleted") in setOf("true", "1")) { zones.remove(key); deleted += key } else { zones[key] = id; deleted -= key }
             }
             val more = root.text("moreComing") == "true"
-            token = if (more) requireNotNull(root.text("syncToken")) else null
-            if (token != null) check(tokens.add(token) && tokens.size < 1000) { "Repeated shared zone cursor." }
-        } while (token != null)
-        return zones.values
+            token = root.text("syncToken")
+            if (more) check(token != null && tokens.add(token) && tokens.size < 1000) { "Repeated shared zone cursor." }
+        } while (more)
+        return ZoneChanges(zones.values, deleted, token)
     }
+
+    /**
+     * Zones in a scope that changed, by zone ID, the albums of zones that were deleted, and the token to ask after: null
+     * when iCloud gave none, and only a whole read can follow.
+     */
+    class ZoneChanges(val changed: Collection<JsonObject>, val deleted: Set<String>, val syncToken: String?)
 
     /** The zone's share record, or null when the zone is not shared or, unless [creating], no longer accessible. */
     suspend fun lookupShare(scope: String, zone: JsonObject, creating: Boolean = false): JsonObject? {
@@ -464,6 +479,7 @@ internal class ModernSharedAlbums(
     companion object {
         /** Every modern shared album zone is named with this prefix. */
         const val ZONE_PREFIX = "SharedCollection-"
+        val SCOPES = listOf("private", "shared")
         private const val SHARE_RECORD = "cloudkit.zoneshare"
         private const val ACTIVITY_PAGE = 25
 

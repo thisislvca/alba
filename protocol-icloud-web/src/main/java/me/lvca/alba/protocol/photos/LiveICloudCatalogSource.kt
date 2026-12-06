@@ -87,7 +87,7 @@ class LiveICloudCatalogSource(
         shared.contribute(id, mediaIds, operationId, caption)
     override suspend fun uploadSharedPhoto(albumId: String, fileName: String, source: OneShotUploadSource, operationId: String, caption: String) =
         shared.upload(albumId, fileName, source, operationId, caption)
-    override suspend fun sharedAlbums() = shared.snapshot()
+    override suspend fun sharedAlbums(since: String?) = shared.changes(since)
     override suspend fun createSharedAlbum(name: String, operationId: String, generation: me.lvca.alba.engine.model.SharedAlbumGeneration) = shared.create(name, operationId, generation)
     private val parser = CloudKitPhotoResponseParser()
     private val json = Json { ignoreUnknownKeys = true }

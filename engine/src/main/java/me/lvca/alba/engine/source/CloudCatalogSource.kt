@@ -91,7 +91,18 @@ fun CollectionSnapshot.only(part: CollectionPart) = CollectionSnapshot(
 )
 
 data class CollectionSnapshot(val collections: List<GalleryCollection>, val members: Map<String, Set<String>>)
-data class SharedCatalogSnapshot(val records: List<RemoteMediaRecord>, val collections: CollectionSnapshot)
+
+/**
+ * Shared albums as read. Albums in [unchanged] were not read again because they have not changed since the token the
+ * read was given: the caller keeps the members and photos it stored for them, and the stored album too unless
+ * [collections] lists it afresh. [changeToken] is for the next read; blank when the source cannot read only changes.
+ */
+data class SharedCatalogSnapshot(
+    val records: List<RemoteMediaRecord>,
+    val collections: CollectionSnapshot,
+    val unchanged: Set<String> = emptySet(),
+    val changeToken: String = "",
+)
 
 /** The saved change token is no longer usable, and the library must be read whole again. [reason] is for diagnostics. */
 class CatalogResetRequired(val reason: me.lvca.alba.engine.model.FullReadReason = me.lvca.alba.engine.model.FullReadReason.TOKEN_RESET) :
@@ -197,7 +208,12 @@ interface CloudCatalogSource : me.lvca.alba.engine.model.SharedAlbumOperations, 
      */
     suspend fun uploadSharedPhoto(albumId: String, fileName: String, source: me.lvca.alba.engine.model.OneShotUploadSource,
         operationId: String, caption: String = ""): Boolean = error("Shared upload is unavailable")
-    suspend fun sharedAlbums(): SharedCatalogSnapshot = SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()))
+
+    /**
+     * The shared albums that changed since [since], a [SharedCatalogSnapshot.changeToken] from an earlier read, or every
+     * album when it is null or no longer usable.
+     */
+    suspend fun sharedAlbums(since: String? = null): SharedCatalogSnapshot = SharedCatalogSnapshot(emptyList(), CollectionSnapshot(emptyList(), emptyMap()))
 
     /** Returns false when the post was made without its [caption]. */
     suspend fun contributeToSharedAlbum(id: String, mediaIds: List<String>, operationId: String, caption: String = ""): Boolean =

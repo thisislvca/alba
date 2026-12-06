@@ -33,7 +33,7 @@ class AccountAwareICloudCatalogSource(
         operationId: String,
         caption: String,
     ) = currentSource().uploadSharedPhoto(albumId, fileName, source, operationId, caption)
-    override suspend fun sharedAlbums() = currentSource().sharedAlbums()
+    override suspend fun sharedAlbums(since: String?) = currentSource().sharedAlbums(since)
     override suspend fun createSharedAlbum(name: String, operationId: String, generation: me.lvca.alba.engine.model.SharedAlbumGeneration) = currentSource().createSharedAlbum(name, operationId, generation)
     override suspend fun recentlyDeleted() = currentSource().recentlyDeleted()
     override suspend fun hiddenMedia() = currentSource().hiddenMedia()
