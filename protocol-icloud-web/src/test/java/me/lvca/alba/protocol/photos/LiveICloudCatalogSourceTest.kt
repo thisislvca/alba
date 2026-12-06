@@ -92,6 +92,22 @@ class LiveICloudCatalogSourceTest {
         }
     }
 
+    @Test fun aReadPageThatGetsNoAnswerIsAskedOnceMore() = runBlocking {
+        var unanswered = 1
+        val asked = mutableListOf<AppleHttpRequest>()
+        val transport = object : FakeAppleTransport() {
+            override suspend fun execute(request: AppleHttpRequest): AppleHttpResponse {
+                asked += request
+                if (unanswered-- > 0) throw java.net.SocketTimeoutException("timeout")
+                return ok("""{"records":[]}""")
+            }
+        }
+        val source = LiveICloudCatalogSource(transport, { SESSION })
+        assertTrue(source.collections(me.lvca.alba.engine.source.CollectionPart.ALBUMS).collections.isEmpty())
+        assertEquals(2, asked.size)
+        // A write is never sent twice: TrashAndMembershipTest.droppedResponseIsNotRetriedAndAUserRetryReadsTheNewStateFirst.
+    }
+
     @Test fun throttlingSaysHowLongToWaitSoALibraryReadCanBackOff() = runBlocking {
         val body = """{"zones":[{"zoneID":{"zoneName":"PrimarySync"},"serverErrorCode":"THROTTLED","retryAfter":12}]}"""
         val zone = runCatching { LiveICloudCatalogSource(ChangesTransport(200, body), { SESSION })

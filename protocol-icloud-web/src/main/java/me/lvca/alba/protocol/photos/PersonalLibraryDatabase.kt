@@ -8,6 +8,7 @@ import me.lvca.alba.protocol.auth.AppleProtocolException
 import me.lvca.alba.protocol.network.AppleClientProfile
 import me.lvca.alba.protocol.network.AppleHttpRequest
 import me.lvca.alba.protocol.recordType
+import java.io.IOException
 
 /** The catalog's requests to the personal library's PrimarySync zone in the private CloudKit database. */
 internal class PersonalLibraryDatabase(
@@ -23,11 +24,16 @@ internal class PersonalLibraryDatabase(
      * Sends [body] to [path] for the signed-in session. An expired change token surfaces as [CatalogResetRequired]; an
      * expired sign-in (HTTP 401, 403 or 421, or CloudKit's AUTHENTICATION_REQUIRED) expires the session so it is renewed,
      * and never reads the library again.
+     *
+     * A read that got no answer (a dropped connection, or a response that never came) is sent once more: one stalled
+     * page of a long read otherwise failed the whole refresh, and the next one started every read over. Reads change
+     * nothing, so asking twice is safe; a write ([AppleHttpRequest.oneShot]) may have been applied and is never resent.
      */
     suspend fun call(path: String, body: JsonObject): JsonObject {
         val session = requireSession()
         cloudKit.bind(session)
-        val raw = cloudKit.exchange(session, AppleHttpRequest("POST", url(session, path), HEADERS, body.toString(), oneShot = path == "records/modify"))
+        val request = AppleHttpRequest("POST", url(session, path), HEADERS, body.toString(), oneShot = path == "records/modify")
+        val raw = exchangeRetryingReads(session, request)
         val parsed = runCatching { Json.parseToJsonElement(raw.body) as? JsonObject }.getOrNull()
         if (parsed != null && CloudKitErrors.authenticationRejected(parsed)) {
             cloudKit.reject(session)
@@ -40,6 +46,13 @@ internal class PersonalLibraryDatabase(
         CloudKitErrors.requireAccepted(root)
         return root
     }
+
+    /** [request]'s answer, asking a read once more when it got none; see [call]. */
+    private suspend fun exchangeRetryingReads(session: AppleSessionSnapshot, request: AppleHttpRequest) =
+        runCatching { cloudKit.exchange(session, request) }.recoverCatching { error ->
+            if (error !is IOException || request.oneShot) throw error
+            cloudKit.exchange(session, request)
+        }.getOrThrow()
 
     suspend fun lookup(names: Collection<String>): List<JsonObject> = PrimarySyncZone.lookupInBatches(names, LOOKUP_BATCH_SIZE) { batch ->
         call("records/lookup", PrimarySyncZone.lookupBody(batch))["records"]!!.jsonArray.map { it.jsonObject }
