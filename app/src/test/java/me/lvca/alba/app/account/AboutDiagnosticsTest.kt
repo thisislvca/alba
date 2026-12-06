@@ -15,15 +15,16 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.sentry.Sentry
 import me.lvca.alba.app.AlbaApplication
-import me.lvca.alba.app.BuildConfig
 import me.lvca.alba.app.DiagnosticsConsent
 import me.lvca.alba.app.R
 import me.lvca.alba.app.diagnostics.SentryAlbaDiagnostics
+import me.lvca.alba.app.diagnostics.safeErrorType
 import me.lvca.alba.app.ui.account.AboutScreen
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
+import me.lvca.alba.protocol.auth.AppleProtocolError
+import me.lvca.alba.protocol.auth.AppleProtocolException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,9 +52,8 @@ class AboutDiagnosticsTest {
         compose.runOnIdle { assertEquals(listOf(false), choices) }
     }
 
-    @Test fun withoutADsnNeitherTheSwitchNorAStoredChoiceStartsCollection() {
-        // CI and local test builds leave ALBA_SENTRY_DSN empty.
-        assumeTrue("This build has a Sentry DSN", BuildConfig.SENTRY_DSN.isBlank())
+    @Test fun underRobolectricNeitherTheSwitchNorAStoredChoiceStartsCollection() {
+        // Holds even when the build has a DSN, as the release workflow's JVM tests do.
         val diagnostics = SentryAlbaDiagnostics(app)
         assertFalse(diagnostics.available)
         diagnostics.setEnabled(true)
@@ -64,5 +64,10 @@ class AboutDiagnosticsTest {
         val restored = SentryAlbaDiagnostics(app).apply { initialize() }
         assertFalse(restored.enabled.value)
         assertFalse(Sentry.isEnabled())
+    }
+
+    @Test fun appleErrorsReportWhichErrorItWas() {
+        assertEquals("AppleProtocolException_SESSION_EXPIRED", safeErrorType(AppleProtocolException(AppleProtocolError.SESSION_EXPIRED, "expired")))
+        assertEquals("IOException", safeErrorType(java.io.IOException("offline")))
     }
 }
