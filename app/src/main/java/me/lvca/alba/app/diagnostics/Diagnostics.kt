@@ -2,6 +2,7 @@ package me.lvca.alba.app.diagnostics
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import io.sentry.Breadcrumb
 import io.sentry.DataCollection
 import io.sentry.Hint
@@ -24,6 +25,7 @@ import me.lvca.alba.protocol.account.AccountOperation
 import me.lvca.alba.protocol.account.AccountOutcome
 import me.lvca.alba.protocol.account.AccountTelemetry
 import me.lvca.alba.protocol.account.CookieLifetimeMetrics
+import me.lvca.alba.protocol.auth.AppleProtocolException
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -106,7 +108,8 @@ interface AlbaDiagnostics {
 }
 
 class SentryAlbaDiagnostics(context: Context) : AlbaDiagnostics, AccountTelemetry {
-    override val available = BuildConfig.SENTRY_DSN.isNotBlank()
+    /** Never under Robolectric: the release workflow runs the JVM tests in a build that has the DSN. */
+    override val available = BuildConfig.SENTRY_DSN.isNotBlank() && Build.FINGERPRINT != ROBOLECTRIC_FINGERPRINT
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val sessionStore = SessionLifetimeStore(preferences)
@@ -338,8 +341,7 @@ class SentryAlbaDiagnostics(context: Context) : AlbaDiagnostics, AccountTelemetr
             graphql.variables = false
         }
 
-        fun safeErrorType(error: Throwable): String =
-            error::class.java.simpleName.take(80).filter { it.isLetterOrDigit() || it == '_' }
+        const val ROBOLECTRIC_FINGERPRINT = "robolectric"
     }
 
     private fun anonymousUser() = User().apply {
@@ -436,3 +438,14 @@ private class SessionLifetimeStore(
 private fun AccountOutcome.isSuccessLike() =
     this == AccountOutcome.SUCCESS || this == AccountOutcome.TWO_FACTOR_REQUIRED ||
         this == AccountOutcome.PHOTOS_NOT_ENABLED
+
+/**
+ * The error's class name, readable in release builds because `proguard-rules.pro` keeps the names of Alba's exceptions,
+ * and for Apple's errors which one it was, such as `AppleProtocolException_SESSION_EXPIRED`.
+ */
+private const val MAX_ERROR_NAME = 80
+
+internal fun safeErrorType(error: Throwable): String {
+    val name = error::class.java.simpleName.take(MAX_ERROR_NAME).filter { it.isLetterOrDigit() || it == '_' }
+    return if (error is AppleProtocolException) "${name}_${error.error.name}" else name
+}
