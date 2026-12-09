@@ -2,6 +2,9 @@ package me.lvca.alba.engine.companion
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -16,12 +19,12 @@ import me.lvca.alba.engine.model.BatchItemState
 import me.lvca.alba.engine.model.OfflineMediaStore
 import me.lvca.alba.engine.model.PhotoCompanion
 import me.lvca.alba.engine.model.StoredMessage
+import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.engine.model.UserSelectedPhoto
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 
 enum class BatchAction { KEEP_OFFLINE, REMOVE_CACHE, UPLOAD, PICKER_UPLOAD, SAVE_TO_PHONE }
 
@@ -69,31 +72,16 @@ class GalleryBatchActions(private val dao: LibraryDao, private val gallery: Offl
 
     suspend fun runPending(limit: Int = 64, localOnly: Boolean = false): Boolean = gate.withLock {
         require(limit in 1..256)
-        val pending = dao.pendingBatches(limit, localOnly)
-        val groups = pending.groupBy { it.batchId }
-        val largeUpload = if (localOnly) null else groups.entries.firstNotNullOfOrNull { (id, rows) ->
-            val action = BatchAction.valueOf(rows.first().action)
-            val isUpload = action == BatchAction.UPLOAD || action == BatchAction.PICKER_UPLOAD
-            if (isUpload && dao.batchItems(id).size > LARGE_BATCH_THRESHOLD) id else null
-        }
+        val groups = dao.pendingBatches(limit, localOnly).groupBy { it.batchId }
         coroutineScope {
             activeRun = coroutineContext[Job]
             try {
-                if (largeUpload != null && groups.keys.first() == largeUpload) {
-                    runLargeUploadStage(largeUpload, limit)
-                } else {
-                    val groupsBeforeLarge = groups.entries.takeWhile { it.key != largeUpload }
-                    groupsBeforeLarge.forEach { (id, rows) ->
+                groups.forEach { (id, rows) ->
+                    val action = BatchAction.valueOf(rows.first().action)
+                    if (!localOnly && (action == BatchAction.UPLOAD || action == BatchAction.PICKER_UPLOAD)) {
+                        runUploadRows(id, rows)
+                    } else {
                         runRows(id, rows)
-                        val action = BatchAction.valueOf(rows.first().action)
-                        if (largeUpload != null && (action == BatchAction.UPLOAD || action == BatchAction.PICKER_UPLOAD) &&
-                            photos.hasPendingUserUploads()
-                        ) {
-                            photos.runUserUploads()
-                            if (photos.hasPendingUserUploads()) {
-                                throw IOException("Earlier uploads are still waiting; keeping this batch in order")
-                            }
-                        }
                     }
                 }
             } finally { activeRun = null }
@@ -101,27 +89,43 @@ class GalleryBatchActions(private val dao: LibraryDao, private val gallery: Offl
         hasPending(localOnly)
     }
 
-    private suspend fun runLargeUploadStage(batchId: String, limit: Int) {
-        val rows = dao.batchItems(batchId)
-        val plan = requireNotNull(uploadRampPlan(batchId, rows.size))
-        val firstStageIds = rows.take(plan.firstStageItemCount).mapTo(hashSetOf()) { it.mediaId }
-        val pendingStates = setOf(BatchItemState.WAITING.name, BatchItemState.RUNNING.name)
-        val firstStagePending = rows.filter { it.mediaId in firstStageIds && it.state in pendingStates }
-        val isFirstStage = firstStagePending.isNotEmpty()
-        val stageRows = (if (isFirstStage) firstStagePending else rows.filter {
-            it.mediaId !in firstStageIds && it.state in pendingStates
-        }).take(limit)
-        val concurrency = if (isFirstStage) plan.firstStageConcurrency else MAX_UPLOADS_IN_FLIGHT
-
-        if (photos.hasPendingUserUploads()) {
-            photos.runUserUploads(plan.firstStageConcurrency)
+    /**
+     * Stages a bounded set of picker rows while the durable upload queue drains at the same time. The first original
+     * can therefore reach Apple's upload pipeline while later originals are still being hashed and copied. Upload
+     * attempts, write slots and verification remain entirely in [PhotoCompanion]; this only overlaps preparation I/O.
+     */
+    private suspend fun runUploadRows(batchId: String, rows: List<BatchItemEntity>) = coroutineScope {
+        val stagingFinished = MutableStateFlow(false)
+        val staging = launch {
+            try { runRows(batchId, rows) } finally { stagingFinished.value = true }
+        }
+        var complete = false
+        while (!complete) {
             if (photos.hasPendingUserUploads()) {
-                throw IOException("Earlier uploads are still waiting; keeping this batch in order")
+                val before = photos.observeTransfers().first()
+                photos.runUserUploads()
+                if (photos.hasPendingUserUploads()) {
+                    if (stagingFinished.value) throw IOException("Uploads are still waiting; the transfer runner will retry")
+                    // Staging may have queued another item just as a drain finished. Wait for that journal change rather
+                    // than spinning if uploads are paused; a paused final drain is reported once staging completes.
+                    combine(photos.observeTransfers(), stagingFinished) { transfers, finished ->
+                        finished || transfers != before
+                    }.first { it }
+                }
+            } else if (stagingFinished.value) {
+                complete = true
+            } else {
+                // The completion flag closes the race where staging finishes between the checks above and this wait.
+                combine(photos.observeTransfers(), stagingFinished) { transfers, finished ->
+                    finished || transfers.any { it.state == TransferViewState.WAITING || it.state == TransferViewState.UPLOADING }
+                }.first { it }
             }
         }
-        runRows(batchId, stageRows)
-        photos.runUserUploads(concurrency)
-        if (photos.hasPendingUserUploads()) throw IOException("This upload stage is still waiting; keeping the next stage queued")
+        staging.join()
+        if (photos.hasPendingUserUploads()) {
+            photos.runUserUploads()
+            if (photos.hasPendingUserUploads()) throw IOException("Uploads are still waiting; the transfer runner will retry")
+        }
     }
 
     private suspend fun runRows(batchId: String, rows: List<BatchItemEntity>) = coroutineScope {
@@ -177,19 +181,3 @@ class GalleryBatchActions(private val dao: LibraryDao, private val gallery: Offl
         }
     }
 }
-
-internal data class UploadRampPlan(
-    val firstStagePercent: Int,
-    val firstStageItemCount: Int,
-    val firstStageConcurrency: Int,
-)
-
-internal fun uploadRampPlan(batchId: String, itemCount: Int): UploadRampPlan? {
-    if (itemCount <= LARGE_BATCH_THRESHOLD) return null
-    val seed = UUID.nameUUIDFromBytes(batchId.toByteArray()).leastSignificantBits
-    val percent = Random(seed).nextInt(50, 76)
-    val firstStageCount = ((itemCount.toLong() * percent + 99) / 100).toInt()
-    return UploadRampPlan(percent, firstStageCount, (percent * MAX_UPLOADS_IN_FLIGHT / 100).coerceAtLeast(1))
-}
-
-private const val LARGE_BATCH_THRESHOLD = 25

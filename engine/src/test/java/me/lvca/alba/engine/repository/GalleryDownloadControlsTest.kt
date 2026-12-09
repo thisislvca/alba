@@ -14,6 +14,7 @@ import me.lvca.alba.engine.source.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 @RunWith(AndroidJUnit4::class)
@@ -26,13 +27,17 @@ class GalleryDownloadControlsTest {
         staged: MutableList<String>,
         limits: MutableList<Int>,
         hasPending: () -> Boolean = { false },
+        onStaged: (String) -> Unit = {},
         onUploadRun: (Int) -> Unit = {},
-    ) =
-        java.lang.reflect.Proxy.newProxyInstance(PhotoCompanion::class.java.classLoader, arrayOf(PhotoCompanion::class.java)) { _, method, args ->
+    ): PhotoCompanion {
+        val revision = MutableStateFlow(0)
+        return java.lang.reflect.Proxy.newProxyInstance(PhotoCompanion::class.java.classLoader, arrayOf(PhotoCompanion::class.java)) { _, method, args ->
             when (method.name) {
                 "uploadDeviceMedia" -> {
                     val mediaId = args!![0] as String
                     staged += mediaId
+                    onStaged(mediaId)
+                    revision.value += 1
                     UploadTicket(TransferId("transfer-$mediaId"))
                 }
                 "hasPendingUserUploads" -> hasPending()
@@ -40,11 +45,17 @@ class GalleryDownloadControlsTest {
                     val concurrency = args?.firstOrNull { it is Int } as? Int ?: MAX_UPLOADS_IN_FLIGHT
                     limits += concurrency
                     onUploadRun(concurrency)
+                    revision.value += 1
                     null
+                }
+                "observeTransfers" -> revision.map {
+                    if (hasPending()) listOf(TransferView(TransferId("pending"), null, "pending.jpg", TransferViewState.WAITING, 1, 0))
+                    else emptyList()
                 }
                 else -> error("Unexpected photo operation: ${method.name}")
             }
         } as PhotoCompanion
+    }
     private fun gallery(download: suspend (String) -> Unit = {}) = object : OfflineMediaStore {
         override suspend fun keepOriginalOffline(mediaId: String) = download(mediaId)
         override suspend fun removeCachedOriginal(mediaId: String) = Unit
@@ -65,71 +76,61 @@ class GalleryDownloadControlsTest {
         } finally { db.close() }
     }
 
-    @Test fun largeUploadBatchKeepsItsRandomRampAcrossRestartThenUsesFullConcurrency() = runBlocking {
+    @Test fun uploadsStartWhileTheRestOfTheBatchIsStillStaging() = runBlocking {
         val db = database()
         val staged = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val limits = mutableListOf<Int>()
-        val actions = GalleryBatchActions(db.libraryDao(), gallery(), uploadPhotos(staged, limits)) { "account" }
+        val limits = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val pending = ConcurrentHashMap.newKeySet<String>()
+        val firstStaging = CompletableDeferred<Unit>()
+        val finishFirstStaging = java.util.concurrent.CountDownLatch(1)
+        val photos = uploadPhotos(
+            staged,
+            limits,
+            hasPending = { pending.isNotEmpty() },
+            onStaged = { mediaId ->
+                pending += mediaId
+                if (mediaId == "photo-1") {
+                    firstStaging.complete(Unit)
+                    assertTrue("staging release timed out", finishFirstStaging.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                }
+            },
+            onUploadRun = { pending.clear() },
+        )
+        val actions = GalleryBatchActions(db.libraryDao(), gallery(), photos) { "account" }
+        var run: Job? = null
         try {
-            val firstBatch = actions.enqueue(BatchAction.UPLOAD, (1..30).map { "first-%02d".format(it) })
-            val secondBatch = actions.enqueue(BatchAction.UPLOAD, (1..30).map { "second-%02d".format(it) })
-            val firstPlan = requireNotNull(uploadRampPlan(firstBatch, 30))
-            val secondPlan = requireNotNull(uploadRampPlan(secondBatch, 30))
-            assertEquals(firstPlan, uploadRampPlan(firstBatch, 30))
-            assertEquals(secondPlan, uploadRampPlan(secondBatch, 30))
-            assertNull(uploadRampPlan(firstBatch, 25))
-            assertTrue(firstPlan.firstStagePercent in 50..75)
-            assertEquals((30 * firstPlan.firstStagePercent + 99) / 100, firstPlan.firstStageItemCount)
-            assertEquals((firstPlan.firstStagePercent * MAX_UPLOADS_IN_FLIGHT / 100).coerceAtLeast(1), firstPlan.firstStageConcurrency)
-
-            assertTrue(actions.runPending())
-            assertEquals(firstPlan.firstStageItemCount, staged.size)
-            assertTrue(staged.all { it.startsWith("first-") })
-            assertEquals(listOf(firstPlan.firstStageConcurrency), limits)
-
-            val restarted = GalleryBatchActions(db.libraryDao(), gallery(), uploadPhotos(staged, limits)) { "account" }
-            assertTrue(restarted.runPending())
-            assertEquals(30, staged.size)
-            assertTrue(staged.all { it.startsWith("first-") })
-            assertTrue(restarted.runPending())
-            assertEquals(30 + secondPlan.firstStageItemCount, staged.size)
-            assertTrue(staged.drop(30).all { it.startsWith("second-") })
-            assertFalse(restarted.runPending())
-            assertEquals(60, staged.size)
-            assertEquals(
-                listOf(firstPlan.firstStageConcurrency, MAX_UPLOADS_IN_FLIGHT, secondPlan.firstStageConcurrency, MAX_UPLOADS_IN_FLIGHT),
-                limits,
-            )
-            assertTrue(restarted.observe().first().all { it.status == BatchItemState.DONE })
-        } finally { db.close() }
+            actions.enqueue(BatchAction.UPLOAD, (1..20).map { "photo-$it" })
+            run = launch(Dispatchers.Default) { actions.runPending() }
+            withTimeout(5_000) { firstStaging.await() }
+            withTimeout(5_000) {
+                while (limits.isEmpty()) yield()
+            }
+            assertEquals("The first staged item starts uploading before the whole batch is copied", 1, staged.size)
+            assertEquals(listOf(MAX_UPLOADS_IN_FLIGHT), limits)
+            finishFirstStaging.countDown()
+            run.join()
+            assertEquals(20, staged.size)
+            assertTrue(actions.observe().first().all { it.status == BatchItemState.DONE })
+        } finally {
+            finishFirstStaging.countDown()
+            run?.cancelAndJoin()
+            db.close()
+        }
     }
 
-    @Test fun smallUploadBatchDoesNotUseTheLargeBatchRamp() = runBlocking {
+    @Test fun pausedUploadsStopThePipelineForTheTransferRunnerToRetry() = runBlocking {
         val db = database()
-        val staged = mutableListOf<String>()
-        val limits = mutableListOf<Int>()
-        val actions = GalleryBatchActions(db.libraryDao(), gallery(), uploadPhotos(staged, limits)) { "account" }
-        try {
-            actions.enqueue(BatchAction.UPLOAD, (1..25).map { "photo-$it" })
-            assertFalse(actions.runPending())
-            assertEquals(25, staged.size)
-            assertTrue(limits.isEmpty())
-        } finally { db.close() }
-    }
-
-    @Test fun resumingTheFirstStageNeverFlushesItsPendingUploadsAtFullConcurrency() = runBlocking {
-        val db = database()
-        val staged = mutableListOf<String>()
-        val limits = mutableListOf<Int>()
-        var pendingUploads = true
-        val photos = uploadPhotos(staged, limits, hasPending = { pendingUploads }, onUploadRun = { pendingUploads = false })
+        val staged = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val limits = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val photos = uploadPhotos(staged, limits, hasPending = { staged.isNotEmpty() })
         val actions = GalleryBatchActions(db.libraryDao(), gallery(), photos) { "account" }
         try {
-            val batchId = actions.enqueue(BatchAction.UPLOAD, (1..30).map { "photo-$it" })
-            val plan = requireNotNull(uploadRampPlan(batchId, 30))
-            assertTrue(actions.runPending())
-            assertEquals(plan.firstStageItemCount, staged.size)
-            assertEquals(listOf(plan.firstStageConcurrency, plan.firstStageConcurrency), limits)
+            actions.enqueue(BatchAction.UPLOAD, listOf("photo-1"))
+            val failure = assertThrows(IOException::class.java) {
+                runBlocking { withTimeout(5_000) { actions.runPending() } }
+            }
+            assertEquals("Uploads are still waiting; the transfer runner will retry", failure.message)
+            assertEquals("One drain while staging and one final drain; no paused retry loop", 2, limits.size)
         } finally { db.close() }
     }
 

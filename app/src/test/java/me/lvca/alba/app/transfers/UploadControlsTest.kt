@@ -1,6 +1,7 @@
 package me.lvca.alba.app.transfers
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -29,6 +30,7 @@ import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.testing.GalleryStateActions
 import me.lvca.alba.app.testing.openViewerDetails
 import me.lvca.alba.app.testing.setAlbaContent
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.MediaAvailability
 import me.lvca.alba.engine.model.MediaOrigin
@@ -160,22 +162,71 @@ class UploadControlsTest {
     }
 
     @Test
-    fun activityClearExplainsThatItDoesNotStopUploadsAndInvokesTheClearAction() {
-        var cleared = false
+    fun activityUsesTheLatestTransferStateWithoutLeavingTheSheet() {
+        val waiting = transfer(null, TransferViewState.WAITING)
+        val state = mutableStateOf(TransferState(queue = listOf(waiting)))
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            state,
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithTag("activity-upload-count-in-progress", useUnmergedTree = true).assertTextEquals("1")
+        compose.onNodeWithTag("activity-upload-count-successful", useUnmergedTree = true).assertTextEquals("0")
+        compose.onNodeWithTag("transfer-row-${waiting.id.value}").assertIsDisplayed()
+
+        compose.runOnIdle {
+            state.value = TransferState(queue = listOf(waiting.copy(state = TransferViewState.VERIFIED)))
+        }
+
+        compose.onNodeWithTag("activity-upload-count-in-progress", useUnmergedTree = true).assertTextEquals("0")
+        compose.onNodeWithTag("activity-upload-count-successful", useUnmergedTree = true).assertTextEquals("1")
+        compose.onNodeWithTag("activity-upload-category-empty").performScrollTo().assertIsDisplayed()
+        selectActivityCategory("successful")
+        compose.onNodeWithTag("transfer-row-${waiting.id.value}").assertIsDisplayed()
+    }
+
+    @Test
+    fun activityClearWithoutActiveTasksClearsEverythingImmediately() {
+        var action: ActivityClearAction? = null
+        val failed = transfer(null, TransferViewState.NEEDS_ATTENTION)
+        compose.setAlbaContent(
+            GalleryState(deviceMediaAccess = true),
+            SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
+            TransferState(queue = listOf(failed)),
+            onClearActivity = { action = it },
+        )
+
+        compose.onNodeWithTag("activity-button").performClick()
+        compose.onNodeWithTag("clear-activity").performScrollTo().performClick()
+
+        compose.runOnIdle { assertEquals(ActivityClearAction.CLEAR_ALL, action) }
+        compose.onNodeWithTag("clear-activity-cancel-and-clear").assertDoesNotExist()
+    }
+
+    @Test
+    fun activityClearWithActiveTasksOffersCancellationAndClearingCompletedOnly() {
+        val actions = mutableListOf<ActivityClearAction>()
         val queued = transfer(null, TransferViewState.UPLOADING)
         compose.setAlbaContent(
             GalleryState(deviceMediaAccess = true),
             SessionState(accountState = ICloudAccountState.SignedIn("owner@example.com"), isRefreshing = false),
             TransferState(queue = listOf(queued)),
-            onClearActivity = { cleared = true },
+            onClearActivity = actions::add,
         )
 
         compose.onNodeWithTag("activity-button").performClick()
         compose.onNodeWithTag("clear-activity").performScrollTo().performClick()
-        compose.onNodeWithText(context.getString(R.string.clear_activity_message)).assertIsDisplayed()
-        compose.onNodeWithTag("clear-activity-confirm").performClick()
+        compose.onNodeWithText(context.getString(R.string.clear_activity_active_message)).assertIsDisplayed()
+        compose.onNodeWithTag("clear-activity-completed-only").performClick()
+        compose.runOnIdle { assertEquals(listOf(ActivityClearAction.CLEAR_COMPLETED), actions) }
 
-        compose.runOnIdle { assertTrue(cleared) }
+        compose.onNodeWithTag("clear-activity").performScrollTo().performClick()
+        compose.onNodeWithTag("clear-activity-cancel-and-clear").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(ActivityClearAction.CLEAR_COMPLETED, ActivityClearAction.CANCEL_AND_CLEAR), actions)
+        }
     }
 
     @Test
@@ -397,7 +448,7 @@ class UploadControlsTest {
     }
 
     @Test
-    fun pullingActivityDownAtTopAndBottomDoesNotDismissTheSheet() {
+    fun activityHasANativeHandleAndSwipesDownToDismiss() {
         val transfers = (0 until 30).map { index ->
             TransferView(TransferId("pull-$index"), null, "upload-$index.jpg", TransferViewState.VERIFIED, 1, index.toLong())
         }
@@ -410,11 +461,9 @@ class UploadControlsTest {
         compose.onNodeWithTag("activity-button").performClick()
         selectActivityCategory("successful")
         compose.onNodeWithTag("activity-scroll").performTouchInput { swipeDown() }
-        compose.onNodeWithTag("activity-scroll").assertIsDisplayed()
-        compose.onNodeWithTag("activity-scroll").performScrollToNode(hasTestTag("activity-open-backup"))
-        compose.onNodeWithTag("activity-scroll").performTouchInput { swipeDown() }
 
-        compose.onNodeWithTag("activity-scroll").assertIsDisplayed()
+        compose.onNodeWithTag("activity-scroll").assertDoesNotExist()
+        compose.onNodeWithTag("activity-button").assertIsDisplayed()
     }
 
     @Test

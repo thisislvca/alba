@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import me.lvca.alba.engine.cache.UploadStagingStore
@@ -23,6 +24,7 @@ import me.lvca.alba.engine.model.BackupPhase
 import me.lvca.alba.engine.model.BackupProgress
 import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupTelemetry.traced
+import me.lvca.alba.engine.model.BatchItemState
 import me.lvca.alba.engine.model.CloudLibraryIndex
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.FreeUpSpaceCandidates
@@ -121,10 +123,8 @@ class DefaultPhotoCompanion(
             val summary = wake(WakeReason.USER_TRANSFER, maxConcurrentUploads)
             val account = accountDao.findActiveAccount() ?: return
             if (transferDao.countPendingManualTransfers(account.accountId) == 0) return
-            // iCloud is full: stop here rather than retrying; the queue resumes when the user tries again.
-            if (invoker.isStoragePaused(account.accountId)) return
-            // Uploads are paused remotely: the queue stays as it is and continues on the next run after the pause.
-            if (invoker.isProtocolPaused()) return
+            // A full iCloud or a remote pause leaves the queue intact for the next explicit run.
+            if (invoker.isStoragePaused(account.accountId) || invoker.isProtocolPaused()) return
             val held = transferDao.findWriteSlots(account.accountId).mapNotNull { slot ->
                 transferDao.findAttempt(slot.attemptId)?.let { transferDao.findTransfer(it.transferId) }
             }
@@ -280,11 +280,19 @@ class DefaultPhotoCompanion(
             removed
         }
 
-        override suspend fun clearActivity() {
+        override suspend fun clearActivity(completedOnly: Boolean) {
             val accountId = accountDao.findActiveAccount()?.accountId ?: return
             database.withTransaction {
-                transferDao.dismissActivityTransfers(accountId)
-                database.libraryDao().dismissActivityBatches(accountId)
+                transferDao.dismissActivityTransfers(accountId, completedOnly)
+                val batches = database.libraryDao()
+                if (completedOnly) {
+                    val completed = batches.observeBatches().first()
+                        .filter { it.account == accountId && it.state == BatchItemState.DONE.name }
+                    batches.putBatches(completed.map { it.copy(activityDismissed = true) })
+                } else {
+                    val visible = batches.observeBatches().first().filter { it.account == accountId }
+                    batches.putBatches(visible.map { it.copy(activityDismissed = true) })
+                }
             }
         }
 

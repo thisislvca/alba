@@ -79,6 +79,7 @@ import me.lvca.alba.app.platform.photoPromptBlocked
 import me.lvca.alba.app.platform.readAppPermissions
 import me.lvca.alba.app.platform.requestedDevicePhotoPermissions
 import me.lvca.alba.app.transfers.BackupSetup
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.app.ui.AlbaActions
 import me.lvca.alba.app.ui.AlbaApp
 import me.lvca.alba.app.ui.ExternalUse
@@ -898,7 +899,7 @@ private class AlbaRootActions(
     override fun retryTransfer(transferId: TransferId) = platform.beforeTransfer(PendingTransfer.Retry(transferId.value))
     override fun retryAllTransfers() = platform.beforeTransfer(PendingTransfer.RetryAll)
     override fun retryWaitingNow() = transfers.backup.retryWaitingNow()
-    override fun clearActivity() = transfers.backup.clearActivity()
+    override fun clearActivity(action: ActivityClearAction) = transfers.backup.clearActivity(action)
     override fun dismissFailedTransfers(transferIds: List<TransferId>) = transfers.backup.dismissFailed(transferIds)
     override fun checkICloudNow() = viewModel.sync.refresh()
     override fun checkUncertain(transferId: TransferId) = transfers.backup.checkUncertain(transferId)

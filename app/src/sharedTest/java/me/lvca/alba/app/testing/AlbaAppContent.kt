@@ -8,6 +8,7 @@ import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.actions.MediaWork
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.transfers.TransferState
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.app.ui.AlbaActions
 import me.lvca.alba.app.ui.AlbaApp
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
@@ -27,7 +28,7 @@ internal fun ComposeContentTestRule.setAlbaContent(
     onRetry: (TransferId) -> Unit = {},
     mediaWork: MediaWork = MediaWork(),
     onRequestPreview: (String) -> Unit = {},
-    onClearActivity: () -> Unit = {},
+    onClearActivity: (ActivityClearAction) -> Unit = {},
 ) = setAlbaContent(gallery, { session }, transfers, onPhotos, onPick, onTrash, onContinue, onOpenAccount, darkTheme, onRetry,
     mediaWork, onRequestPreview, onClearActivity)
 
@@ -45,7 +46,7 @@ internal fun ComposeContentTestRule.setAlbaContent(
     onRetry: (TransferId) -> Unit = {},
     mediaWork: MediaWork = MediaWork(),
     onRequestPreview: (String) -> Unit = {},
-    onClearActivity: () -> Unit = {},
+    onClearActivity: (ActivityClearAction) -> Unit = {},
 ) {
     setContent {
         AlbaTheme(darkTheme = darkTheme) {
@@ -62,6 +63,29 @@ internal fun ComposeContentTestRule.setAlbaContent(
                     continuePastUnresolved = onContinue, moveVerifiedPhotoToTrash = onTrash,
                     openAccount = onOpenAccount, retryTransfer = onRetry, requestPreview = onRequestPreview,
                     clearActivity = onClearActivity),
+            )
+        }
+    }
+}
+
+/** As above, with transfer state that the test can replace while Activity is open. */
+internal fun ComposeContentTestRule.setAlbaContent(
+    gallery: GalleryState,
+    session: SessionState,
+    transfers: State<TransferState>,
+) {
+    setContent {
+        AlbaTheme(darkTheme = false) {
+            AlbaApp(
+                gallery = gallery,
+                session = session,
+                transfers = transfers.value,
+                phoneStorage = PhoneStorageState(),
+                mediaWork = MediaWork(),
+                previewRetryVersion = 0,
+                message = null,
+                diagnostics = DiagnosticsConsent(),
+                actions = testAlbaActions(),
             )
         }
     }

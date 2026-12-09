@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.R
 import me.lvca.alba.app.messages.localizedStoredMessage
 import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
@@ -37,33 +39,13 @@ import me.lvca.alba.engine.model.TransferId
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.TransferViewState
 
-internal enum class ActivityUploadCategory(val tag: String) {
-    IN_PROGRESS("in-progress"),
-    SUCCESSFUL("successful"),
-    FAILED("failed"),
-}
-
-private val ActivityInProgressStates = setOf(
-    TransferViewState.WAITING,
-    TransferViewState.UPLOADING,
-    TransferViewState.CHECKING_ICLOUD,
-)
-
-private val ActivityFailedStates = setOf(
-    TransferViewState.UNRESOLVED,
-    TransferViewState.SKIPPED,
-    TransferViewState.NEEDS_SIGN_IN,
-    TransferViewState.NEEDS_ATTENTION,
-    TransferViewState.UNSUPPORTED,
-)
-
 /**
  * What is moving, one row per item: its thumbnail and name, its status in a few words (or a coloured reason chip when
  * something holds it back), and Retry as an icon where nothing was sent. An item that may already be in iCloud offers
  * Skip, with why behind the info icon.
  */
 internal fun LazyListScope.transferQueueCard(
-    allTransfers: List<TransferView>,
+    transfersByCategory: Map<ActivityUploadCategory, List<TransferView>>,
     category: ActivityUploadCategory,
     onCategoryChange: (ActivityUploadCategory) -> Unit,
     onContinuePastUnresolved: (TransferId) -> Unit,
@@ -72,12 +54,12 @@ internal fun LazyListScope.transferQueueCard(
     onOpenTransfer: (TransferView) -> Unit,
     onRequestPreview: (String) -> Unit,
 ) {
-    val transfers = allTransfers.filter { it.state.inActivityCategory(category) }
+    val transfers = transfersByCategory.getValue(category)
     item(key = "transfer-queue-heading") {
         AlbaListHeader(stringResource(R.string.uploads), Modifier.testTag("transfer-queue"))
     }
     item(key = "activity-upload-categories") {
-        UploadCategorySelector(allTransfers, category, onCategoryChange)
+        UploadCategorySelector(transfersByCategory, category, onCategoryChange)
     }
     if (transfers.isEmpty()) {
         item(key = "activity-upload-category-empty") {
@@ -100,7 +82,7 @@ internal fun LazyListScope.transferQueueCard(
 
 @Composable
 private fun UploadCategorySelector(
-    transfers: List<TransferView>,
+    transfersByCategory: Map<ActivityUploadCategory, List<TransferView>>,
     selected: ActivityUploadCategory,
     onSelect: (ActivityUploadCategory) -> Unit,
 ) {
@@ -112,13 +94,29 @@ private fun UploadCategorySelector(
                 selected = selected == category,
                 onClick = { onSelect(category) },
                 shape = SegmentedButtonDefaults.itemShape(index, ActivityUploadCategory.entries.size),
-                modifier = Modifier.testTag("activity-upload-category-${category.tag}"),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+                // The selected container already communicates the choice; leaving out the check icon gives the labels
+                // their full width on a phone instead of truncating "In progress" for a redundant glyph.
+                icon = {},
+                modifier = Modifier.height(56.dp).testTag("activity-upload-category-${category.tag}"),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(category.labelResource()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        transfers.count { it.state.inActivityCategory(category) }.toString(),
+                        stringResource(category.labelResource()),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected == category) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        transfersByCategory.getValue(category).size.toString(),
                         style = MaterialTheme.typography.labelSmall,
+                        color = if (selected == category) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("activity-upload-count-${category.tag}"),
                     )
                 }
@@ -131,12 +129,6 @@ private fun ActivityUploadCategory.labelResource(): Int = when (this) {
     ActivityUploadCategory.IN_PROGRESS -> R.string.activity_uploads_in_progress
     ActivityUploadCategory.SUCCESSFUL -> R.string.activity_uploads_successful
     ActivityUploadCategory.FAILED -> R.string.activity_uploads_failed
-}
-
-private fun TransferViewState.inActivityCategory(category: ActivityUploadCategory): Boolean = when (category) {
-    ActivityUploadCategory.IN_PROGRESS -> this in ActivityInProgressStates
-    ActivityUploadCategory.SUCCESSFUL -> this == TransferViewState.VERIFIED
-    ActivityUploadCategory.FAILED -> this in ActivityFailedStates
 }
 
 @Composable

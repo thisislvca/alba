@@ -97,6 +97,32 @@ class DefaultPhotoCompanionTest : BackupHarness() {
     }
 
     @Test
+    fun clearCompletedActivityKeepsOngoingAndFailedItems() = runBlocking {
+        val photos = companion()
+        photos.uploadSelected(UserSelectedPhoto("content://picker/completed", "completed.jpg"))
+        photos.runUserUploads()
+        phone.pickedBytes = SOURCE_BYTES + 1
+        photos.uploadSelected(UserSelectedPhoto("content://picker/ongoing", "ongoing.jpg"))
+        database.libraryDao().putBatches(
+            listOf(
+                BatchItemEntity("done", "device:1", TestICloud.ACCOUNT, "UPLOAD", "DONE", null, NOW),
+                BatchItemEntity("waiting", "device:2", TestICloud.ACCOUNT, "UPLOAD", "WAITING", null, NOW),
+                BatchItemEntity("failed", "device:3", TestICloud.ACCOUNT, "UPLOAD", "FAILED", null, NOW),
+            ),
+        )
+
+        photos.backup.clearActivity(completedOnly = true)
+
+        val transfers = photos.observeTransfers().first().associateBy { it.displayName }
+        assertTrue(requireNotNull(transfers["completed.jpg"]).activityDismissed)
+        assertFalse(requireNotNull(transfers["ongoing.jpg"]).activityDismissed)
+        val batches = database.libraryDao().observeBatches().first().associateBy { it.batchId }
+        assertTrue(requireNotNull(batches["done"]).activityDismissed)
+        assertFalse(requireNotNull(batches["waiting"]).activityDismissed)
+        assertFalse(requireNotNull(batches["failed"]).activityDismissed)
+    }
+
+    @Test
     fun maintenanceLeavesManualUploadsForTheTransferRunner() = runBlocking {
         var scheduled = 0
         val scheduler = object : WakeupScheduler {

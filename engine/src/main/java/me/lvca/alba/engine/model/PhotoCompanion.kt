@@ -287,8 +287,8 @@ interface BackupControls {
      */
     suspend fun dismissFailed(transfers: List<TransferId>): Int = 0
 
-    /** Hides current Activity entries without canceling transfers or deleting backup verification records. */
-    suspend fun clearActivity() {}
+    /** Hides Activity entries without deleting backup proofs; optionally only entries that completed successfully. */
+    suspend fun clearActivity(completedOnly: Boolean = false) {}
 
     /** How much of what backup covers is verified, counted from the phone and the journal. */
     suspend fun backupProgress(): BackupProgress

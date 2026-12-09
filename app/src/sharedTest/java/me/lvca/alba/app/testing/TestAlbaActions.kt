@@ -5,6 +5,7 @@ import me.lvca.alba.app.account.SignInDraft
 import me.lvca.alba.app.di.AlbaGraph
 import me.lvca.alba.app.messages.UndoAction
 import me.lvca.alba.app.transfers.TransferScheduler
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.app.ui.AlbaActions
 import me.lvca.alba.app.ui.ExternalUse
 import me.lvca.alba.engine.companion.BatchAction
@@ -73,7 +74,7 @@ internal fun testAlbaActions(
     openPermissions: () -> Unit = {},
     retryAfterStorageFull: () -> Unit = {},
     retryWaitingNow: () -> Unit = {},
-    clearActivity: () -> Unit = {},
+    clearActivity: (ActivityClearAction) -> Unit = {},
     dismissFailedTransfers: (List<TransferId>) -> Unit = {},
     checkICloudNow: () -> Unit = {},
     enableAutomaticBackup: () -> Unit = {},
@@ -119,7 +120,7 @@ internal fun testAlbaActions(
         override fun openPermissions() = onOpenPermissions()
         override fun retryAfterStorageFull() = onRetryStorage()
         override fun retryWaitingNow() = onRetryWaitingNow()
-        override fun clearActivity() = onClearActivity()
+        override fun clearActivity(action: ActivityClearAction) = onClearActivity(action)
         override fun dismissFailedTransfers(transferIds: List<TransferId>) = onDismissFailed(transferIds)
         override fun checkICloudNow() = onCheckICloudNow()
         override fun includeExistingInBackup() = onIncludeExisting()

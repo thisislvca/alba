@@ -52,8 +52,11 @@ interface TransferDao {
     )
     fun observeTransfers(): Flow<List<TransferProjection>>
 
-    @Query("UPDATE transfers SET activityDismissedStateVersion = stateVersion WHERE accountId = :accountId")
-    suspend fun dismissActivityTransfers(accountId: String): Int
+    @Query(
+        """UPDATE transfers SET activityDismissedStateVersion = stateVersion
+        WHERE accountId = :accountId AND (:completedOnly = 0 OR state = 'VERIFIED')""",
+    )
+    suspend fun dismissActivityTransfers(accountId: String, completedOnly: Boolean = false): Int
 
     @Query(
         """

@@ -4,9 +4,10 @@
     <string name="activity">Attività</string>
     <string name="activity_fast_scroll">Scorri la lista delle attività</string>
     <string name="clear_activity">Cancella tutto</string>
-    <string name="clear_activity_confirm">Cancella tutto</string>
-    <string name="clear_activity_message">Viene cancellata solo la cronologia delle attività. I caricamenti continuano, i nuovi aggiornamenti di stato possono ricomparire e i dati del backup restano intatti.</string>
-    <string name="clear_activity_title">Cancellare le attività?</string>
+    <string name="clear_activity_cancel_and_clear">Annulla tutto e cancella</string>
+    <string name="clear_activity_completed_only">Cancella solo completate</string>
+    <string name="clear_activity_active_message">Alcune attività sono ancora in corso. Vuoi annullarle e cancellare tutte le attività, oppure cancellare solo quelle completate mantenendo quelle in corso e non riuscite?</string>
+    <string name="clear_activity_active_title">Attività ancora in corso</string>
     <string name="add_to_album">Aggiungi ad album</string>
     <string name="added">Aggiunta</string>
     <string name="album_created">Creato: %1$s</string>

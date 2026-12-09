@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
@@ -62,6 +61,7 @@ import me.lvca.alba.app.gallery.GallerySection
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.gallery.LibraryPreparing
 import me.lvca.alba.app.transfers.TransferState
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.app.ui.BrowseActions
 import me.lvca.alba.app.ui.GalleryScreenActions
 import me.lvca.alba.app.ui.account.backupStatus
@@ -115,6 +115,7 @@ import me.lvca.alba.app.ui.transfers.BackupHeroAction
 import me.lvca.alba.app.ui.transfers.BatchProgress
 import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
 import me.lvca.alba.app.ui.transfers.TransferMediaPreview
+import me.lvca.alba.app.ui.transfers.activityTransfersByCategory
 import me.lvca.alba.app.ui.transfers.failureGroups
 import me.lvca.alba.app.ui.transfers.transferQueueCard
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
@@ -202,6 +203,13 @@ internal fun GalleryHome(
     var sheet by rememberSaveable(stateSaver = GallerySheet.Saver) { mutableStateOf(null) }
     var transferPreview by remember { mutableStateOf<TransferView?>(null) }
     var confirmClearActivity by rememberSaveable { mutableStateOf(false) }
+    val hasActiveActivity = transfers.queue.any {
+        !it.activityDismissed && it.state in setOf(
+            TransferViewState.WAITING,
+            TransferViewState.UPLOADING,
+            TransferViewState.CHECKING_ICLOUD,
+        )
+    } || transfers.batches.any { !it.activityDismissed && it.status.isPending }
     val scope = rememberCoroutineScope()
     var permissionDismissed by rememberSaveable { mutableStateOf(false) }
     var limitedNoteDismissed by rememberSaveable { mutableStateOf(false) }
@@ -286,8 +294,6 @@ internal fun GalleryHome(
     val parentOf: (String) -> String? = { id -> gallery.collections.firstOrNull { it.id == id }?.parentId }
     val screen = if (tab == GalleryTab.COLLECTIONS) GalleryScreen(tab, collectionsPage, folder,
         GalleryScreen.albumOf(query).takeUnless { splitCollections }) else GalleryScreen(tab)
-    val libraryFrame = rememberGraphicsLayer()
-    val detailFrame = rememberGraphicsLayer()
     val title = if (albumInHeader) collectionTitle else if (tab == GalleryTab.COLLECTIONS && folder != null)
         gallery.collections.firstOrNull { it.id == folder }?.name ?: stringResource(R.string.albums) else stringResource(if (tab == GalleryTab.COLLECTIONS) collectionsPage?.title ?: tab.title else tab.title)
     val contextAccountLabel = stringResource(R.string.open_icloud_account)
@@ -593,7 +599,7 @@ internal fun GalleryHome(
                 Box(Modifier.fillMaxSize().padding(padding)) {
                     GalleryScreenHost(screen, parentOf, backEnabled, onBack = {
                         if (tab == GalleryTab.COLLECTIONS) backInCollections() else switchTab(GalleryTab.LIBRARY)
-                    }, libraryFrame = libraryFrame, faded = { tabFade.switched },
+                    }, faded = { tabFade.switched },
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = tabFade.alpha }) { shown ->
                     val collectionsList: @Composable () -> Unit = {
                         // Only this pull's own refresh shows the indicator: one already running, at start-up or in the background, stays quiet.
@@ -672,7 +678,7 @@ internal fun GalleryHome(
                         CollectionsListDetail(detailOpen = detail.album != null, list = collectionsList) {
                             // Back closes the collection with the gesture, and leaves the list where it was.
                             GalleryScreenHost(detail, parentOf, backEnabled && detail.album != null, onBack = ::closeCollection,
-                                libraryFrame = detailFrame, modifier = Modifier.fillMaxSize()) { shownDetail ->
+                                modifier = Modifier.fillMaxSize()) { shownDetail ->
                                 if (shownDetail.album == null) CollectionDetailPlaceholder()
                                 else Column(Modifier.fillMaxSize()) {
                                     CollectionDetailBar(collectionTitle, hero = hero, close = ::closeCollection, heroActions = heroActions,
@@ -736,9 +742,16 @@ internal fun GalleryHome(
     if (sheet == GallerySheet.Activity) {
         val activityListState = rememberLazyListState()
         var activityUploadCategory by rememberSaveable { mutableStateOf(ActivityUploadCategory.IN_PROGRESS) }
-        val activityQueue = transfers.queue.filterNot { it.activityDismissed }
-        val activityBatches = transfers.batches.filterNot { it.activityDismissed }
-        AlbaBottomSheet(onDismissRequest = { sheet = null }, sheetGesturesEnabled = false) {
+        val activityQueue = remember(transfers.queue) { transfers.queue.filterNot { it.activityDismissed } }
+        val activityBatches = remember(transfers.batches) { transfers.batches.filterNot { it.activityDismissed } }
+        val activityQueueByCategory = remember(activityQueue) { activityTransfersByCategory(activityQueue) }
+        val activityStatus = remember(transfers, session.accountState, session.network, session.charging) {
+            backupStatus(transfers, session.accountState, session.network, session.charging)
+        }
+        val activityFailures = remember(transfers, session.network) {
+            if (transfers.backup.enabled) failureGroups(transfers, session.network) else emptyList()
+        }
+        AlbaBottomSheet(onDismissRequest = { sheet = null }) {
             ProvideMediaLookup(gallery.catalogItems) {
                 AlbaLazySheetBody(
                     stringResource(R.string.activity),
@@ -754,9 +767,9 @@ internal fun GalleryHome(
                 ) {
             // Backup first, as in Google Photos: its status and the one action that helps, then what moved recently.
             item(key = "activity-backup") {
-                BackupHero(backupStatus(transfers, session.accountState, session.network, session.charging), transfers,
+                BackupHero(activityStatus, transfers,
                     canTurnOn = canUpload, modifier = Modifier.padding(bottom = AlbaSpacing.md),
-                    failures = failureGroups(transfers, session.network).takeIf { transfers.backup.enabled }.orEmpty(),
+                    failures = activityFailures,
                     queueActions = actions,
                     onAction = { action ->
                         if (action != BackupHeroAction.RETRY_STORAGE) sheet = null
@@ -772,7 +785,10 @@ internal fun GalleryHome(
                 item(key = "activity-clear-all") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(
-                            onClick = { confirmClearActivity = true },
+                            onClick = {
+                                if (hasActiveActivity) confirmClearActivity = true
+                                else actions.clearActivity(ActivityClearAction.CLEAR_ALL)
+                            },
                             modifier = Modifier.testTag("clear-activity"),
                         ) {
                             Text(stringResource(R.string.clear_activity))
@@ -788,7 +804,7 @@ internal fun GalleryHome(
                 }
             }
             if (activityQueue.isNotEmpty()) {
-                transferQueueCard(activityQueue, activityUploadCategory, {
+                transferQueueCard(activityQueueByCategory, activityUploadCategory, {
                     activityUploadCategory = it
                     activityListState.requestScrollToItem(0)
                 },
@@ -832,22 +848,33 @@ internal fun GalleryHome(
     if (confirmClearActivity) {
         AlertDialog(
             onDismissRequest = { confirmClearActivity = false },
-            title = { Text(stringResource(R.string.clear_activity_title)) },
-            text = { Text(stringResource(R.string.clear_activity_message)) },
+            title = { Text(stringResource(R.string.clear_activity_active_title)) },
+            text = { Text(stringResource(R.string.clear_activity_active_message)) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmClearActivity = false
-                        actions.clearActivity()
+                        actions.clearActivity(ActivityClearAction.CANCEL_AND_CLEAR)
                     },
-                    modifier = Modifier.testTag("clear-activity-confirm"),
+                    modifier = Modifier.testTag("clear-activity-cancel-and-clear"),
                 ) {
-                    Text(stringResource(R.string.clear_activity_confirm))
+                    Text(stringResource(R.string.clear_activity_cancel_and_clear))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearActivity = false }) {
-                    Text(stringResource(R.string.cancel))
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(
+                        onClick = {
+                            confirmClearActivity = false
+                            actions.clearActivity(ActivityClearAction.CLEAR_COMPLETED)
+                        },
+                        modifier = Modifier.testTag("clear-activity-completed-only"),
+                    ) {
+                        Text(stringResource(R.string.clear_activity_completed_only))
+                    }
+                    TextButton(onClick = { confirmClearActivity = false }) {
+                        Text(stringResource(R.string.cancel))
+                    }
                 }
             },
         )
@@ -1054,7 +1081,9 @@ private fun PhotoGrid(
 
     /** The grid's items at [shown]; [incoming] marks the next level laid out underneath during a pinch. */
     fun LazyGridScope.photoItems(shown: GridLevel, incoming: Boolean) {
-        val posed = { key: Any -> Modifier.pinchPose(pinch, key, incoming) }
+        // Ordinary scrolling needs no per-item RenderNode. Install the transform only for an active pinch; its draw
+        // lambda still reads every animation frame without recomposing the tiles.
+        val posed = { key: Any -> if (pinch.active) Modifier.pinchPose(pinch, key, incoming) else Modifier }
         if (showPermissionPrompt && counts.limitedAccess) item(key = "permission", span = { GridItemSpan(maxLineSpan) }) {
             LimitedAccessNote(counts.device, change = actions::requestDevicePhotos, dismiss = onDismissPermissionPrompt,
                 modifier = posed("permission"))

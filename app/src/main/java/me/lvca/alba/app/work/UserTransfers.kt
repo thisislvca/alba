@@ -10,7 +10,9 @@ import android.app.job.JobWorkItem
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import kotlinx.coroutines.*
@@ -20,8 +22,11 @@ import me.lvca.alba.app.AlbaApplication
 import me.lvca.alba.app.CancelTransfersReceiver
 import me.lvca.alba.app.MainActivity
 import me.lvca.alba.app.R
+import me.lvca.alba.app.UserTransferForegroundService
 import me.lvca.alba.app.UserTransferJobService
 import me.lvca.alba.app.UserTransferWorker
+import me.lvca.alba.app.platform.NetworkStatus
+import me.lvca.alba.app.platform.currentNetworkStatus
 import me.lvca.alba.engine.companion.BatchAction
 import java.io.IOException
 
@@ -31,8 +36,18 @@ private const val TRANSFER_CHANNEL = "photo-transfers"
 
 // Named before the Alba rename and stored on devices; keep it.
 private const val TRANSFER_WORK = "mela-user-transfers"
+internal const val EXTRA_WIFI_ONLY = "me.lvca.alba.WIFI_ONLY"
 
-internal class UserTransferScheduler(private val context: Context) {
+internal class UserTransferScheduler(
+    private val context: Context,
+    private val currentNetwork: () -> NetworkStatus = {
+        context.getSystemService(ConnectivityManager::class.java).currentNetworkStatus()
+    },
+    private val startForegroundService: (Intent) -> Unit = { intent ->
+        context.startForegroundService(intent)
+        Unit
+    },
+) {
     /** Starts the user's transfers; with [wifiOnly] they wait for an unmetered network. */
     fun enqueue(wifiOnly: Boolean = false) {
         if (Build.VERSION.SDK_INT >= 34) {
@@ -45,17 +60,47 @@ internal class UserTransferScheduler(private val context: Context) {
                 "Could not start transfers. Open Alba and try again."
             }
         } else {
-            val workManager = WorkManager.getInstance(context)
-            // A run still waiting for its network is replaced, so a new answer to "Use mobile data?" takes effect
-            // instead of queueing behind a Wi-Fi-only request. A running transfer is appended to, never cut short.
-            val waiting = workManager.getWorkInfosForUniqueWork(TRANSFER_WORK).get().any { it.state == WorkInfo.State.ENQUEUED }
-            workManager.enqueueUniqueWork(TRANSFER_WORK, if (waiting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE,
-                OneTimeWorkRequestBuilder<UserTransferWorker>()
-                    .setConstraints(Constraints.Builder()
-                        .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build()).build())
+            // Before Android 14, expedited WorkManager requests can still sit deferred after a Share closes the
+            // activity. While the network already satisfies the request, a foreground service starts the user's work
+            // now and keeps it alive after Home. Otherwise WorkManager waits for the requested network as before.
+            val network = currentNetwork()
+            if (canStartUserTransferImmediately(network, wifiOnly)) {
+                try {
+                    startForegroundService(Intent(context, UserTransferForegroundService::class.java)
+                        .putExtra(EXTRA_WIFI_ONLY, wifiOnly))
+                    return
+                } catch (e: IllegalStateException) {
+                    // Includes ForegroundServiceStartNotAllowedException when a sync worker calls from the background.
+                    Log.w(TRANSFER_WORK, "Foreground service start failed, falling back to WorkManager", e)
+                } catch (e: SecurityException) {
+                    Log.w(TRANSFER_WORK, "Foreground service start was not permitted, falling back to WorkManager", e)
+                }
+            }
+            enqueueUserTransferWork(context, wifiOnly)
         }
     }
 }
+
+internal fun enqueueUserTransferWork(context: Context, wifiOnly: Boolean) {
+    val workManager = WorkManager.getInstance(context)
+    // A run still waiting for its network is replaced, so a new answer to "Use mobile data?" takes effect
+    // instead of queueing behind a Wi-Fi-only request. A running transfer is appended to, never cut short.
+    val waiting = workManager.getWorkInfosForUniqueWork(TRANSFER_WORK).get().any { it.state == WorkInfo.State.ENQUEUED }
+    workManager.enqueueUniqueWork(TRANSFER_WORK, if (waiting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE,
+        userTransferWorkRequest(wifiOnly))
+}
+
+/** A foreground run needs connectivity now, and an unmetered one when the user chose Wi-Fi-only. */
+internal fun canStartUserTransferImmediately(network: NetworkStatus, wifiOnly: Boolean): Boolean =
+    network.online && (!wifiOnly || !network.metered)
+
+internal fun userTransferWorkRequest(wifiOnly: Boolean): OneTimeWorkRequest =
+    OneTimeWorkRequestBuilder<UserTransferWorker>()
+        .setConstraints(Constraints.Builder()
+            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+        // A manual transfer should not wait for the app to return to the foreground on versions without transfer jobs.
+        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        .build()
 
 internal suspend fun runUserTransfers(app: AlbaApplication) {
     val graph = app.graph
@@ -124,5 +169,6 @@ internal suspend fun cancelUserTransfers(context: Context) {
     } finally {
         context.getSystemService(JobScheduler::class.java).cancel(TRANSFER_JOB_ID)
         WorkManager.getInstance(context).cancelUniqueWork(TRANSFER_WORK)
+        context.stopService(Intent(context, UserTransferForegroundService::class.java))
     }
 }

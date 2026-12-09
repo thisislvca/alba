@@ -24,6 +24,7 @@ import me.lvca.alba.app.messages.toUserMessage
 import me.lvca.alba.app.platform.BackupPreferences
 import me.lvca.alba.app.platform.MobileDataChoice
 import me.lvca.alba.app.platform.PHONE_TRASH_LIMIT
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.engine.model.BackupChange
 import me.lvca.alba.engine.model.BackupProgress
 import me.lvca.alba.engine.model.BackupSettings
@@ -151,8 +152,11 @@ internal class BackupController(
     /** Items waiting out a retry backoff start now. */
     fun retryWaitingNow() = backupWork(R.string.message_could_not_finish_pending_photo_work) { photos.backup.retryWaitingNow() }
 
-    /** Hides current Activity entries without stopping transfers or removing backup proofs. */
-    fun clearActivity() = backupWork(R.string.message_could_not_finish_pending_photo_work) { photos.backup.clearActivity() }
+    /** Clears Activity, stopping user transfers first when requested. */
+    fun clearActivity(action: ActivityClearAction) = backupWork(R.string.message_could_not_finish_pending_photo_work) {
+        if (action == ActivityClearAction.CANCEL_AND_CLEAR) scheduler.cancel()
+        photos.backup.clearActivity(completedOnly = action == ActivityClearAction.CLEAR_COMPLETED)
+    }
 
     /** Removes stopped items that sent nothing from the list. */
     fun dismissFailed(transferIds: List<TransferId>) =
