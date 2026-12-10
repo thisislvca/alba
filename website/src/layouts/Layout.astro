@@ -2,7 +2,7 @@
 import '../styles/global.css';
 import Icon from '../components/Icon.astro';
 import Analytics from '../components/Analytics.astro';
-import { playStoreUrl } from '../config';
+import { getAlbaUrl, inBeta } from '../config';
 interface Props { title?: string; description?: string }
 const { title='Alba — your iCloud photos, on Android.', description='Browse your iCloud photos and Shared Albums on Android. Alba is free, open source and connects your phone directly to Apple.' } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
@@ -25,7 +25,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       <nav class="nav-shell mx-auto flex items-center justify-between" aria-label="Main navigation">
         <a class="wordmark flex items-center gap-2" href="/" aria-label="Alba home"><img src="/images/mark.png" width="38" height="24" alt="" />Alba</a>
         <div class="nav-links flex items-center gap-7"><a href="/#features">Overview</a><a href="/#open-source">Open source</a><a href="/support/">Support</a></div>
-        <div class="flex items-center gap-4"><a class="nav-github" href="https://github.com/thisislvca/alba" aria-label="Alba on GitHub"><Icon name="github" /></a><a class="nav-button" href={playStoreUrl}>Download <span aria-hidden="true">↗</span></a></div>
+        <div class="flex items-center gap-4"><a class="nav-github" href="https://github.com/thisislvca/alba" aria-label="Alba on GitHub"><Icon name="github" /></a><a class="nav-button" href={getAlbaUrl}>{inBeta ? 'Join the beta' : 'Download'} <span aria-hidden="true">↗</span></a></div>
       </nav>
     </header>
     <main id="main"><slot /></main>

@@ -1,0 +1,30 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Icon from '../components/Icon.astro';
+import { betaGroupUrl, betaOptInUrl } from '../config';
+import '../styles/support.css';
+---
+<Layout title="Join the beta — Alba" description="Alba is in beta on Google Play. Join the tester group, then opt in to get it.">
+  <article class="support-page mx-auto">
+    <header class="support-heading text-center">
+      <img class="support-app-icon mx-auto" src="/images/app-icon.webp" width="64" height="64" alt="" />
+      <h1>Join the Alba beta</h1>
+      <p>Alba is in a closed beta on Google Play. Two steps, with the Google account you use on your Android phone.</p>
+    </header>
+
+    <div class="support-actions grid sm:grid-cols-2" aria-label="Join the Alba beta">
+      <a class="support-action" href={betaGroupUrl}>
+        <span class="support-action-icon"><Icon name="mail" /></span>
+        <span class="support-action-copy"><strong>1. Join the tester group</strong><span>Click “Join group” on Google Groups</span></span>
+        <span class="support-action-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="support-action support-action-rose" href={betaOptInUrl}>
+        <span class="support-action-icon"><Icon name="download" /></span>
+        <span class="support-action-copy"><strong>2. Become a tester</strong><span>Opt in, then install Alba from Google Play</span></span>
+        <span class="support-action-arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+
+    <p class="support-privacy-note">Google Play may take a few minutes to offer Alba after you opt in. Only the group’s managers can see who’s in it, and you can leave at any time. Android 11 or later. Something not working? See <a href="/support/">support</a>.</p>
+  </article>
+</Layout>
