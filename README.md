@@ -8,6 +8,15 @@ Alba is free and open source, with optional donations. No subscriptions or paid 
 
 Android 11+. English and Italian. Android application ID: `me.lvca.alba`.
 
+## Join the beta
+
+Alba is in a closed beta on Google Play. With the Google account you use on your Android phone:
+
+1. Join the tester group: [groups.google.com/g/alba-photos-beta](https://groups.google.com/g/alba-photos-beta).
+2. Opt in to the test: [play.google.com/apps/testing/me.lvca.alba](https://play.google.com/apps/testing/me.lvca.alba), then install Alba from Google Play.
+
+Google Play takes a few minutes to offer Alba after you opt in, and keeps it updated after that. The `alba.aab` attached to GitHub releases is for verifying builds, not for installing.
+
 ## Features
 
 - [x] Sign in to iCloud with two-factor authentication
