@@ -2,7 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import Icon from '../components/Icon.astro';
 import Accordion from '../components/Accordion.astro';
-import { playStoreUrl } from '../config';
+import { getAlbaUrl, inBeta } from '../config';
 import '../styles/support.css';
 ---
 <Layout title="Support — Alba" description="Get help with Alba, read common questions, or report a bug.">
@@ -30,7 +30,7 @@ import '../styles/support.css';
       <h2 id="faq-title">Common questions</h2>
       <div class="faq-group">
         <Accordion id="download" question="Where can I download Alba?">
-          <p><a href={playStoreUrl}>Get Alba on Google Play</a> for Android 11 or later. You can also build it yourself from the <a href="https://github.com/thisislvca/alba#build">source on GitHub</a>.</p>
+          <p><a href={getAlbaUrl}>{inBeta ? 'Join the beta on Google Play' : 'Get Alba on Google Play'}</a> for Android 11 or later. You can also build it yourself from the <a href="https://github.com/thisislvca/alba#build">source on GitHub</a>.</p>
         </Accordion>
         <Accordion id="shared-albums" question="Which shared albums does Alba support?">
           <p>Alba supports iCloud Shared Albums. Shared Photo Library is a separate Apple feature and isn’t supported. Access to an album depends on the Apple Account you sign in with.</p>

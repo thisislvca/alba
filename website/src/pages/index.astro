@@ -2,7 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import Phone from '../components/Phone.astro';
 import Icon from '../components/Icon.astro';
-import { playStoreUrl } from '../config';
+import { getAlbaUrl, inBeta } from '../config';
 const features = [
   {
     icon: 'photo' as const, tone: 'violet', title: 'Photos, videos and Live Photos.',
@@ -24,8 +24,8 @@ const features = [
 ---
 <Layout>
   <div class="announcement text-center">
-    Now available on Google Play.
-    <a href={playStoreUrl}>Get Alba <span aria-hidden="true">↗</span></a>
+    {inBeta ? 'Now in beta on Google Play.' : 'Now available on Google Play.'}
+    <a href={getAlbaUrl}>{inBeta ? 'Join the beta' : 'Get Alba'} <span aria-hidden="true">↗</span></a>
   </div>
   <section class="hero text-center" aria-labelledby="hero-title">
     <div class="hero-copy mx-auto">
@@ -33,7 +33,7 @@ const features = [
       <h1 id="hero-title">Your iCloud photos,<br /><span class="dawn-text">on Android.</span></h1>
       <p class="hero-intro mx-auto">Browse your library and the albums your family shares.<br class="desktop-break" /> Keep using the cloud you already have, even on a different phone.</p>
       <div class="hero-actions flex flex-wrap items-center justify-center gap-4">
-        <a class="button button-primary" href={playStoreUrl}>Get it on Google Play <Icon name="arrow" /></a>
+        <a class="button button-primary" href={getAlbaUrl}>{inBeta ? 'Join the beta' : 'Get it on Google Play'} <Icon name="arrow" /></a>
         <a class="text-link" href="https://github.com/thisislvca/alba">View on GitHub <span aria-hidden="true">↗</span></a>
       </div>
       <p class="availability">Android 11+ <span>·</span> Free & open source</p>
@@ -80,8 +80,8 @@ const features = [
       </div>
       <div id="get-alba" class="get-copy" data-reveal>
         <h3>Get Alba for Android.</h3>
-        <p>Download Alba from Google Play and sign in with your Apple Account. Your photo library and shared albums will be right there.</p>
-        <a class="button button-primary" href={playStoreUrl}>Get it on Google Play <Icon name="arrow" /></a>
+        <p>{inBeta ? 'Join the beta to get Alba from Google Play' : 'Download Alba from Google Play'}, then sign in with your Apple Account. Your photo library and shared albums will be right there.</p>
+        <a class="button button-primary" href={getAlbaUrl}>{inBeta ? 'Join the beta' : 'Get it on Google Play'} <Icon name="arrow" /></a>
         <p class="availability">Android 11+ <span>·</span> English & Italian</p>
       </div>
     </div>
