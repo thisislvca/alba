@@ -64,6 +64,28 @@ class AlbaDatabaseMigrationTest {
     }
 
     @Test
+    fun schemaTwentySixAddsDismissalWithoutChangingTransferHistory() = runBlocking {
+        helper.createDatabase(DATABASE_NAME, 26).use { db ->
+            db.insertTransfer("verified", "VERIFIED", "attempt-v", "verified_in_icloud")
+            db.execSQL(
+                "INSERT INTO batch_items (batchId, mediaId, account, action, state, message, createdAt) " +
+                    "VALUES ('batch', 'device:1', 'account', 'UPLOAD', 'DONE', NULL, 77)",
+            )
+        }
+        helper.runMigrationsAndValidate(DATABASE_NAME, 27, true, AlbaDatabase.MIGRATION_26_27).use { db ->
+            db.query("SELECT transferId, activityDismissedStateVersion FROM transfers").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("verified", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+            }
+            db.query("SELECT activityDismissed FROM batch_items").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
     fun schemaTwentyFourStartsHealingUncertainUploadsAndGivesBackTheirWriteSlots() = runBlocking {
         helper.createDatabase(DATABASE_NAME, 24).use { db ->
             db.insertTransfer("ambiguous", "AMBIGUOUS", "attempt-a", "more_than_one_exact_icloud_copy_matched_alba_will_not_upload_again")

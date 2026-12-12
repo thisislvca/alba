@@ -13,6 +13,8 @@ data class TransferProjection(
     val mediaId: String?,
     val displayName: String,
     val state: TransferState,
+    val stateVersion: Long,
+    val activityDismissedStateVersion: Long?,
     val byteCount: Long,
     val updatedAtEpochMillis: Long,
     val verifiedAtEpochMillis: Long?,
@@ -22,6 +24,9 @@ data class TransferProjection(
     val automaticRetries: Int = 0,
     val notBeforeEpochMillis: Long? = null,
     val failureReason: String? = null,
+    val contentUri: String? = null,
+    val ownedFileToken: String? = null,
+    val mimeType: String? = null,
 )
 
 data class ReleasableStageProjection(
@@ -35,9 +40,10 @@ interface TransferDao {
     @Transaction
     @Query(
         """
-        SELECT t.transferId, t.mediaId, t.displayName, t.state,
+        SELECT t.transferId, t.mediaId, t.displayName, t.state, t.stateVersion, t.activityDismissedStateVersion,
                s.byteCount, t.updatedAtEpochMillis, t.verifiedAtEpochMillis, t.message,
-               t.authorityType, t.activeAttemptId, t.automaticRetries, t.notBeforeEpochMillis, t.failureReason
+               t.authorityType, t.activeAttemptId, t.automaticRetries, t.notBeforeEpochMillis, t.failureReason,
+               s.contentUri, s.ownedFileToken, s.mimeType
         FROM transfers t
         JOIN staged_sources s ON s.stagedSourceId = t.stagedSourceId
         JOIN accounts a ON a.accountId = t.accountId AND a.active = 1
@@ -45,6 +51,12 @@ interface TransferDao {
         """,
     )
     fun observeTransfers(): Flow<List<TransferProjection>>
+
+    @Query(
+        """UPDATE transfers SET activityDismissedStateVersion = stateVersion
+        WHERE accountId = :accountId AND (:completedOnly = 0 OR state = 'VERIFIED')""",
+    )
+    suspend fun dismissActivityTransfers(accountId: String, completedOnly: Boolean = false): Int
 
     @Query(
         """

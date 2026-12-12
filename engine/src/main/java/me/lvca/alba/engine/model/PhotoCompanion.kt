@@ -55,6 +55,11 @@ data class TransferView(
     val failureReason: TransferFailureReason? = null,
     /** When Alba tries it again on its own, for an item waiting out a retry backoff. */
     val nextTryAtEpochMillis: Long? = null,
+    /** A local-only content URI for the original, available while its source is readable. Never sent to diagnostics. */
+    val previewReference: String? = null,
+    val mimeType: String? = null,
+    /** Hidden from Activity until this transfer changes state; this does not change backup or deduplication records. */
+    val activityDismissed: Boolean = false,
 )
 
 /** Why a backup item has not gone through, grouped by what fixes it. */
@@ -226,6 +231,9 @@ interface PhotoCompanion {
     /** Execute manual uploads from the user-visible platform transfer runner. */
     suspend fun runUserUploads()
 
+    /** Execute manual uploads with a temporary per-account concurrency limit. */
+    suspend fun runUserUploads(maxConcurrentUploads: Int)
+
     suspend fun hasPendingUserUploads(): Boolean
 
     /** Stop unsent uploads; retain uncertain attempts for read-only verification. */
@@ -278,6 +286,9 @@ interface BackupControls {
      * anything that may be in iCloud stays. Returns how many it removed.
      */
     suspend fun dismissFailed(transfers: List<TransferId>): Int = 0
+
+    /** Hides Activity entries without deleting backup proofs; optionally only entries that completed successfully. */
+    suspend fun clearActivity(completedOnly: Boolean = false) {}
 
     /** How much of what backup covers is verified, counted from the phone and the journal. */
     suspend fun backupProgress(): BackupProgress

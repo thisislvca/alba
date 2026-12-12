@@ -79,6 +79,7 @@ internal fun AlbaBottomSheet(
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     maxHeightFraction: Float = .9f,
+    sheetGesturesEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -90,6 +91,8 @@ internal fun AlbaBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest, modifier = modifier, sheetState = sheetState,
         containerColor = container,
+        sheetGesturesEnabled = sheetGesturesEnabled,
+        dragHandle = if (sheetGesturesEnabled) ({ BottomSheetDefaults.DragHandle() }) else null,
         properties = ModalBottomSheetProperties(
             isAppearanceLightStatusBars = MaterialTheme.colorScheme.background.luminance() > .5f,
             isAppearanceLightNavigationBars = container.luminance() > .5f,

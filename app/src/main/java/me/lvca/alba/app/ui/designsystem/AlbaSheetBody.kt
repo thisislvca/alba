@@ -1,12 +1,17 @@
 package me.lvca.alba.app.ui.designsystem
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
@@ -23,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.CancellationException
@@ -56,6 +62,31 @@ internal fun AlbaSheetBody(
         .navigationBarsPadding().padding(bottom = AlbaSpacing.xxl), verticalArrangement = Arrangement.spacedBy(spacing)) {
         heading()
         content()
+    }
+}
+
+@Composable
+internal fun AlbaLazySheetBody(
+    title: String,
+    dismiss: () -> Unit,
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    overlay: @Composable BoxScope.(androidx.compose.foundation.lazy.LazyListState) -> Unit = {},
+    content: LazyListScope.() -> Unit,
+) {
+    Box(modifier.fillMaxWidth()) {
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = AlbaSpacing.xl)
+                .navigationBarsPadding().padding(bottom = AlbaSpacing.xxl).testTag("activity-scroll"),
+        ) {
+            item(key = "sheet-heading") {
+                Box(Modifier.padding(bottom = AlbaSpacing.md)) { AlbaSheetHeading(title, subtitle, dismiss) }
+            }
+            content()
+        }
+        overlay(state)
     }
 }
 

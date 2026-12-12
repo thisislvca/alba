@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +31,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
@@ -61,6 +61,7 @@ import me.lvca.alba.app.gallery.GallerySection
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.gallery.LibraryPreparing
 import me.lvca.alba.app.transfers.TransferState
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.app.ui.BrowseActions
 import me.lvca.alba.app.ui.GalleryScreenActions
 import me.lvca.alba.app.ui.account.backupStatus
@@ -83,6 +84,7 @@ import me.lvca.alba.app.ui.designsystem.AlbaBottomSheet
 import me.lvca.alba.app.ui.designsystem.AlbaCard
 import me.lvca.alba.app.ui.designsystem.AlbaFloatingDefaults
 import me.lvca.alba.app.ui.designsystem.AlbaIcons
+import me.lvca.alba.app.ui.designsystem.AlbaLazySheetBody
 import me.lvca.alba.app.ui.designsystem.AlbaMenu
 import me.lvca.alba.app.ui.designsystem.AlbaMenuDivider
 import me.lvca.alba.app.ui.designsystem.AlbaMenuItem
@@ -106,12 +108,16 @@ import me.lvca.alba.app.ui.shared.SharedAlbumNotice
 import me.lvca.alba.app.ui.shared.SharedContributionPicker
 import me.lvca.alba.app.ui.shared.SharedInvitations
 import me.lvca.alba.app.ui.shared.sharedContributionCandidates
+import me.lvca.alba.app.ui.transfers.ActivityFastScroll
+import me.lvca.alba.app.ui.transfers.ActivityUploadCategory
 import me.lvca.alba.app.ui.transfers.BackupHero
 import me.lvca.alba.app.ui.transfers.BackupHeroAction
 import me.lvca.alba.app.ui.transfers.BatchProgress
 import me.lvca.alba.app.ui.transfers.ProvideMediaLookup
-import me.lvca.alba.app.ui.transfers.TransferQueueCard
+import me.lvca.alba.app.ui.transfers.TransferMediaPreview
+import me.lvca.alba.app.ui.transfers.activityTransfersByCategory
 import me.lvca.alba.app.ui.transfers.failureGroups
+import me.lvca.alba.app.ui.transfers.transferQueueCard
 import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 import me.lvca.alba.engine.model.*
@@ -195,6 +201,15 @@ internal fun GalleryHome(
     var level by rememberSaveable { mutableStateOf(GridLevel.DAY) }
     var albumLevel by rememberSaveable { mutableStateOf(GridLevel.COMPACT) }
     var sheet by rememberSaveable(stateSaver = GallerySheet.Saver) { mutableStateOf(null) }
+    var transferPreview by remember { mutableStateOf<TransferView?>(null) }
+    var confirmClearActivity by rememberSaveable { mutableStateOf(false) }
+    val hasActiveActivity = transfers.queue.any {
+        !it.activityDismissed && it.state in setOf(
+            TransferViewState.WAITING,
+            TransferViewState.UPLOADING,
+            TransferViewState.CHECKING_ICLOUD,
+        )
+    } || transfers.batches.any { !it.activityDismissed && it.status.isPending }
     val scope = rememberCoroutineScope()
     var permissionDismissed by rememberSaveable { mutableStateOf(false) }
     var limitedNoteDismissed by rememberSaveable { mutableStateOf(false) }
@@ -279,8 +294,6 @@ internal fun GalleryHome(
     val parentOf: (String) -> String? = { id -> gallery.collections.firstOrNull { it.id == id }?.parentId }
     val screen = if (tab == GalleryTab.COLLECTIONS) GalleryScreen(tab, collectionsPage, folder,
         GalleryScreen.albumOf(query).takeUnless { splitCollections }) else GalleryScreen(tab)
-    val libraryFrame = rememberGraphicsLayer()
-    val detailFrame = rememberGraphicsLayer()
     val title = if (albumInHeader) collectionTitle else if (tab == GalleryTab.COLLECTIONS && folder != null)
         gallery.collections.firstOrNull { it.id == folder }?.name ?: stringResource(R.string.albums) else stringResource(if (tab == GalleryTab.COLLECTIONS) collectionsPage?.title ?: tab.title else tab.title)
     val contextAccountLabel = stringResource(R.string.open_icloud_account)
@@ -586,7 +599,7 @@ internal fun GalleryHome(
                 Box(Modifier.fillMaxSize().padding(padding)) {
                     GalleryScreenHost(screen, parentOf, backEnabled, onBack = {
                         if (tab == GalleryTab.COLLECTIONS) backInCollections() else switchTab(GalleryTab.LIBRARY)
-                    }, libraryFrame = libraryFrame, faded = { tabFade.switched },
+                    }, faded = { tabFade.switched },
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = tabFade.alpha }) { shown ->
                     val collectionsList: @Composable () -> Unit = {
                         // Only this pull's own refresh shows the indicator: one already running, at start-up or in the background, stays quiet.
@@ -665,7 +678,7 @@ internal fun GalleryHome(
                         CollectionsListDetail(detailOpen = detail.album != null, list = collectionsList) {
                             // Back closes the collection with the gesture, and leaves the list where it was.
                             GalleryScreenHost(detail, parentOf, backEnabled && detail.album != null, onBack = ::closeCollection,
-                                libraryFrame = detailFrame, modifier = Modifier.fillMaxSize()) { shownDetail ->
+                                modifier = Modifier.fillMaxSize()) { shownDetail ->
                                 if (shownDetail.album == null) CollectionDetailPlaceholder()
                                 else Column(Modifier.fillMaxSize()) {
                                     CollectionDetailBar(collectionTitle, hero = hero, close = ::closeCollection, heroActions = heroActions,
@@ -726,44 +739,148 @@ internal fun GalleryHome(
             confirmButton = { TextButton(enabled = canEdit, onClick = { actions.deleteAlbum(id); sheet = null }) { Text(stringResource(R.string.delete_album)) } },
             dismissButton = { TextButton(onClick = { sheet = null }) { Text(stringResource(R.string.cancel)) } })
     }
-    if (sheet == GallerySheet.Activity) AlbaBottomSheet(onDismissRequest = { sheet = null }) {
-        AlbaSheetBody(stringResource(R.string.activity), dismiss = { sheet = null }, subtitle = stringResource(R.string.uploads_downloads_and_backup)) {
+    if (sheet == GallerySheet.Activity) {
+        val activityListState = rememberLazyListState()
+        var activityUploadCategory by rememberSaveable { mutableStateOf(ActivityUploadCategory.IN_PROGRESS) }
+        val activityQueue = remember(transfers.queue) { transfers.queue.filterNot { it.activityDismissed } }
+        val activityBatches = remember(transfers.batches) { transfers.batches.filterNot { it.activityDismissed } }
+        val activityQueueByCategory = remember(activityQueue) { activityTransfersByCategory(activityQueue) }
+        val activityStatus = remember(transfers, session.accountState, session.network, session.charging) {
+            backupStatus(transfers, session.accountState, session.network, session.charging)
+        }
+        val activityFailures = remember(transfers, session.network) {
+            if (transfers.backup.enabled) failureGroups(transfers, session.network) else emptyList()
+        }
+        AlbaBottomSheet(onDismissRequest = { sheet = null }) {
+            ProvideMediaLookup(gallery.catalogItems) {
+                AlbaLazySheetBody(
+                    stringResource(R.string.activity),
+                    dismiss = { sheet = null },
+                    state = activityListState,
+                    subtitle = stringResource(R.string.uploads_downloads_and_backup),
+                    overlay = { state ->
+                        ActivityFastScroll(
+                            state,
+                            Modifier.align(Alignment.CenterEnd).padding(top = 96.dp),
+                        )
+                    },
+                ) {
             // Backup first, as in Google Photos: its status and the one action that helps, then what moved recently.
-            BackupHero(backupStatus(transfers, session.accountState, session.network, session.charging), transfers, canTurnOn = canUpload,
-                failures = failureGroups(transfers, session.network).takeIf { transfers.backup.enabled }.orEmpty(),
-                queueActions = actions,
-                onAction = { action ->
-                    if (action != BackupHeroAction.RETRY_STORAGE) sheet = null
-                    when (action) {
-                        BackupHeroAction.TURN_ON, BackupHeroAction.REVIEW -> actions.enableAutomaticBackup()
-                        BackupHeroAction.ALLOW_ACCESS -> actions.openPermissions()
-                        BackupHeroAction.SIGN_IN -> actions.openAccount()
-                        BackupHeroAction.RETRY_STORAGE -> actions.retryAfterStorageFull()
+            item(key = "activity-backup") {
+                BackupHero(activityStatus, transfers,
+                    canTurnOn = canUpload, modifier = Modifier.padding(bottom = AlbaSpacing.md),
+                    failures = activityFailures,
+                    queueActions = actions,
+                    onAction = { action ->
+                        if (action != BackupHeroAction.RETRY_STORAGE) sheet = null
+                        when (action) {
+                            BackupHeroAction.TURN_ON, BackupHeroAction.REVIEW -> actions.enableAutomaticBackup()
+                            BackupHeroAction.ALLOW_ACCESS -> actions.openPermissions()
+                            BackupHeroAction.SIGN_IN -> actions.openAccount()
+                            BackupHeroAction.RETRY_STORAGE -> actions.retryAfterStorageFull()
+                        }
+                    })
+            }
+            if (activityQueue.isNotEmpty() || activityBatches.isNotEmpty()) {
+                item(key = "activity-clear-all") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(
+                            onClick = {
+                                if (hasActiveActivity) confirmClearActivity = true
+                                else actions.clearActivity(ActivityClearAction.CLEAR_ALL)
+                            },
+                            modifier = Modifier.testTag("clear-activity"),
+                        ) {
+                            Text(stringResource(R.string.clear_activity))
+                        }
                     }
-                })
-            if (transfers.queue.isEmpty() && transfers.batches.isEmpty()) {
-                Text(stringResource(R.string.no_transfers_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = AlbaSpacing.lg).testTag("activity-empty"))
-            }
-            if (transfers.queue.isNotEmpty()) ProvideMediaLookup(gallery.catalogItems) {
-                TransferQueueCard(transfers.queue, actions::continuePastUnresolved, onRetry = actions::retryTransfer)
-            }
-            BatchProgress(transfers.batches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch)
-            if (transfers.queue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) }) {
-                OutlinedButton(onClick = actions::cancelUploads, modifier = Modifier.fillMaxWidth().testTag("cancel-uploads")) {
-                    Text(stringResource(R.string.cancel_uploads))
                 }
             }
-            FilledTonalButton(onClick = if (canUpload) actions::pickUpload else { { sheet = null; actions.openAccount() } },
-                modifier = Modifier.fillMaxWidth().testTag("upload-picker-button")) {
-                Icon(AlbaIcons.CloudUpload, null, Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.upload_photos))
+            if (activityQueue.isEmpty() && activityBatches.isEmpty()) {
+                item(key = "activity-empty") {
+                    Text(stringResource(R.string.no_transfers_yet), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = AlbaSpacing.lg, vertical = AlbaSpacing.md).testTag("activity-empty"))
+                }
             }
-            TextButton(onClick = { sheet = null; actions.openBackup() }, modifier = Modifier.testTag("activity-open-backup")) {
-                Text(stringResource(R.string.account_storage_and_backup))
+            if (activityQueue.isNotEmpty()) {
+                transferQueueCard(activityQueueByCategory, activityUploadCategory, {
+                    activityUploadCategory = it
+                    activityListState.requestScrollToItem(0)
+                },
+                    actions::continuePastUnresolved, onRetry = actions::retryTransfer,
+                    onOpenMedia = { mediaId -> sheet = null; actions.openMedia(mediaId) },
+                    onOpenTransfer = { transfer -> sheet = null; transferPreview = transfer },
+                    onRequestPreview = actions::requestPreview)
+            }
+            if (activityBatches.isNotEmpty()) {
+                item(key = "activity-batches") {
+                    BatchProgress(activityBatches, gallery.items, actions::retryBatch, actions::cancelDownloadBatch,
+                        modifier = Modifier.padding(bottom = AlbaSpacing.md))
+                }
+            }
+            if (activityQueue.any { !it.automatic && it.state in setOf(TransferViewState.WAITING, TransferViewState.UPLOADING) }) {
+                item(key = "activity-cancel-uploads") {
+                    OutlinedButton(onClick = actions::cancelUploads,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = AlbaSpacing.md).testTag("cancel-uploads")) {
+                        Text(stringResource(R.string.cancel_uploads))
+                    }
+                }
+            }
+            item(key = "activity-upload-picker") {
+                FilledTonalButton(onClick = if (canUpload) actions::pickUpload else { { sheet = null; actions.openAccount() } },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = AlbaSpacing.md).testTag("upload-picker-button")) {
+                    Icon(AlbaIcons.CloudUpload, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.upload_photos))
+                }
+            }
+            item(key = "activity-open-backup") {
+                TextButton(onClick = { sheet = null; actions.openBackup() },
+                    modifier = Modifier.fillMaxWidth().testTag("activity-open-backup")) {
+                    Text(stringResource(R.string.account_storage_and_backup))
+                }
+            }
+                }
             }
         }
+    }
+    if (confirmClearActivity) {
+        AlertDialog(
+            onDismissRequest = { confirmClearActivity = false },
+            title = { Text(stringResource(R.string.clear_activity_active_title)) },
+            text = { Text(stringResource(R.string.clear_activity_active_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearActivity = false
+                        actions.clearActivity(ActivityClearAction.CANCEL_AND_CLEAR)
+                    },
+                    modifier = Modifier.testTag("clear-activity-cancel-and-clear"),
+                ) {
+                    Text(stringResource(R.string.clear_activity_cancel_and_clear))
+                }
+            },
+            dismissButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(
+                        onClick = {
+                            confirmClearActivity = false
+                            actions.clearActivity(ActivityClearAction.CLEAR_COMPLETED)
+                        },
+                        modifier = Modifier.testTag("clear-activity-completed-only"),
+                    ) {
+                        Text(stringResource(R.string.clear_activity_completed_only))
+                    }
+                    TextButton(onClick = { confirmClearActivity = false }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            },
+        )
+    }
+    transferPreview?.let { transfer ->
+        TransferMediaPreview(transfer, actions::openPlayback) { transferPreview = null }
     }
     if (sheet == GallerySheet.SharedPicker && collection?.shared != null) {
         val generation = requireNotNull(collection.shared).generation
@@ -964,7 +1081,9 @@ private fun PhotoGrid(
 
     /** The grid's items at [shown]; [incoming] marks the next level laid out underneath during a pinch. */
     fun LazyGridScope.photoItems(shown: GridLevel, incoming: Boolean) {
-        val posed = { key: Any -> Modifier.pinchPose(pinch, key, incoming) }
+        // Ordinary scrolling needs no per-item RenderNode. Install the transform only for an active pinch; its draw
+        // lambda still reads every animation frame without recomposing the tiles.
+        val posed = { key: Any -> if (pinch.active) Modifier.pinchPose(pinch, key, incoming) else Modifier }
         if (showPermissionPrompt && counts.limitedAccess) item(key = "permission", span = { GridItemSpan(maxLineSpan) }) {
             LimitedAccessNote(counts.device, change = actions::requestDevicePhotos, dismiss = onDismissPermissionPrompt,
                 modifier = posed("permission"))

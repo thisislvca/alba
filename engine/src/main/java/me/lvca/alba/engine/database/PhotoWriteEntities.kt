@@ -112,6 +112,8 @@ data class TransferEntity(
     val unresolvedSinceEpochMillis: Long? = null,
     /** When the uncertain upload was last looked for in a refreshed iCloud library. */
     val healCheckedAtEpochMillis: Long? = null,
+    /** State version last cleared from Activity; later state changes become visible again. */
+    val activityDismissedStateVersion: Long? = null,
 )
 
 /**

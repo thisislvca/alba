@@ -117,8 +117,14 @@ interface LibraryEditActions {
     fun createSharedAlbum(name: String, generation: SharedAlbumGeneration)
 }
 
+/** What Clear all does with the current Activity entries. */
+enum class ActivityClearAction { CLEAR_ALL, CANCEL_AND_CLEAR, CLEAR_COMPLETED }
+
 /** The upload queue and "Free up space", shared by the gallery, the viewer and the Backup page. */
 interface QueueActions {
+    /** Clears Activity, optionally stopping user transfers first; backup verification records stay intact. */
+    fun clearActivity(action: ActivityClearAction = ActivityClearAction.CLEAR_ALL) {}
+
     /** Items waiting out a retry backoff start now. */
     fun retryWaitingNow() {}
 
@@ -242,7 +248,10 @@ interface AccountActions : BackupStartActions {
 }
 
 /** Everything the gallery, its sheets and its dialogs can do. */
-interface GalleryScreenActions : BrowseActions, LibraryEditActions, TransferActions, SharedActions, InvitationActions, BackupStartActions
+interface GalleryScreenActions : BrowseActions, LibraryEditActions, TransferActions, SharedActions, InvitationActions, BackupStartActions {
+    /** Reads the local original while a transfer preview plays a video. */
+    suspend fun openPlayback(mediaId: String, position: Long, length: Long): MediaRead
+}
 
 /** Everything the photo viewer can do. */
 interface MediaScreenActions : BrowseActions, LibraryEditActions, TransferActions, ViewerActions, SharedActions

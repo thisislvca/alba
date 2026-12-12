@@ -7,11 +7,13 @@ How Alba backs up the phone's photos to iCloud, and what "Backed up" promises. F
 1. **Discover.** `TransferIntake.discoverAndStageAutomatic` reads MediaStore from a checkpoint: what was added since enrollment first, then (when chosen) the existing library, newest first. Formats iCloud.com does not take are recorded as skipped, with the reason.
 2. **Queue.** Each item becomes a `READY` transfer with its exact size and SHA-256. A MediaStore original is read where it is (`InPlaceOriginals`): one read hashes it, checks its format and reads its capture time, with no private copy. Anything that cannot be read in place is staged as a private copy (`UploadStagingStore`), as below.
 3. **Look first.** An automatic item is looked up in the synced library (`ExistingCopyCheck`); an exact copy already there is linked without uploading.
-4. **Upload.** `UploadInvoker.runRound` starts up to three uploads per account at once (`MAX_UPLOADS_IN_FLIGHT`), each holding a write slot and an upload permit, while discovery queues up to three items ahead. Arming an attempt takes the slot in the same transaction that moves the transfer to `SENDING`, so an attempt is sent at most once. The protocol does `createUploadUrl`, one PUT of the whole file, then `putAsset`, saving each phase in its own encrypted journal row per attempt.
+4. **Upload.** `UploadInvoker.runRound` starts up to three uploads per account at once (`MAX_UPLOADS_IN_FLIGHT`), each holding a write slot and an upload permit, while discovery queues up to three items ahead. Arming an attempt takes the slot in the same transaction that moves the transfer to `SENDING`, so an attempt is sent at most once. The protocol does `createUploadUrl`, streams one whole-file PUT through a 64 KiB read-ahead buffer, then `putAsset`, saving each phase in its own encrypted journal row per attempt.
 5. **Verify.** `Reconciler` reads iCloud's change feed and matches Apple's receipt (below). One match is `VERIFIED`, with an asset link, the remote pair and a proof of method `RECEIPT`.
 6. **Recover.** After a crash, every `SENDING` attempt is resumed from its own journal phase if it can be, or becomes uncertain and is verified without being sent again. An attempt the journal proves was never registered starts afresh after a backoff.
 
 The constraints around this are unchanged: the network and charging settings, the foreground-drain budget, `ProtocolStatusGate` pauses, iCloud storage full, and session expiry.
+
+Manual selections of up to 25 items keep the normal upload path. Larger selected batches are handled in queue order, with a UUID-seeded random first stage of 50–75% of the batch at one or two concurrent uploads, followed by the remainder at the normal three-upload limit. The batch ID keeps the same split after a process restart.
 
 ### Reading in place, and when Alba stages a copy
 

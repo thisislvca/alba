@@ -2,6 +2,12 @@
 <resources>
     <string name="account_storage_and_backup">Account, storage and backup</string>
     <string name="activity">Activity</string>
+    <string name="activity_fast_scroll">Scroll through activity items</string>
+    <string name="clear_activity">Clear all</string>
+    <string name="clear_activity_cancel_and_clear">Cancel all &amp; clear</string>
+    <string name="clear_activity_completed_only">Clear completed only</string>
+    <string name="clear_activity_active_message">Some tasks are still in progress. Cancel them and clear all Activity, or clear completed items only and keep ongoing and failed items?</string>
+    <string name="clear_activity_active_title">Tasks are still in progress</string>
     <string name="add_to_album">Add to album</string>
     <string name="added">Added</string>
     <string name="album_created">Created %1$s</string>
@@ -11,6 +17,7 @@
     <string name="all_photos">All photos</string>
     <string name="any_date">Any</string>
     <string name="app_name">Alba</string>
+    <string name="open_activity_media">Open %1$s</string>
     <string name="brand_name">Alba</string>
     <string name="apple_account">Apple Account</string>
     <string name="apple_did_not_provide_a_photos_service_for_this_account">Apple didn’t offer iCloud Photos for this account</string>
@@ -21,7 +28,7 @@
     <string name="backups">Backups</string>
     <string name="batch_done">%1$s · %2$,d of %3$,d done</string>
     <string name="batch_item_progress">%1$s · %2$s</string>
-    <string name="batch_queued">%1$s · %2$,d of %3$,d waiting</string>
+    <string name="batch_queued">%1$s · %2$,d of %3$,d queued</string>
     <string name="browse_by_date">Browse by date</string>
     <string name="bursts">Bursts</string>
     <string name="cancel">Cancel</string>
@@ -342,7 +349,11 @@
     <string name="upload_result_unresolved">Upload not confirmed</string>
     <string name="upload_to_icloud">Upload to iCloud</string>
     <string name="uploading">Uploading</string>
+    <string name="activity_uploads_in_progress">In progress</string>
+    <string name="activity_uploads_successful">Successful</string>
+    <string name="activity_uploads_failed">Failed</string>
     <string name="uploads">Uploads</string>
+    <string name="no_uploads_in_category">No uploads in this category</string>
     <string name="uploads_and_activity">Uploads and activity</string>
     <string name="uploads_downloads_and_backup">Uploads, downloads and backup</string>
     <string name="uses_the_capture_date_when_the_added_date_is_unavailable">Uses the capture date when the added date is unavailable.</string>

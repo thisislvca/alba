@@ -71,6 +71,8 @@ class UploadTransportTest {
         assertEquals(60_000, write)
         assertEquals("Apple may answer a large upload slowly", 300_000, read)
         assertEquals("No timeout covers the whole upload", 0L, call)
+        assertTrue("The source reads ahead in 64 KiB blocks", largestRead >= 64 * 1_024)
+        assertTrue("A larger buffer reduces source reads", reads <= size / (64 * 1_024) + 1)
         assertTrue("The file is read in chunks, never whole", reads > 1 && largestRead < size)
     }
 }

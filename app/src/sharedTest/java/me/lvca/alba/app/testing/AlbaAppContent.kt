@@ -8,6 +8,7 @@ import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.actions.MediaWork
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.transfers.TransferState
+import me.lvca.alba.app.ui.ActivityClearAction
 import me.lvca.alba.app.ui.AlbaActions
 import me.lvca.alba.app.ui.AlbaApp
 import me.lvca.alba.app.ui.designsystem.theme.AlbaTheme
@@ -26,8 +27,10 @@ internal fun ComposeContentTestRule.setAlbaContent(
     darkTheme: Boolean = false,
     onRetry: (TransferId) -> Unit = {},
     mediaWork: MediaWork = MediaWork(),
+    onRequestPreview: (String) -> Unit = {},
+    onClearActivity: (ActivityClearAction) -> Unit = {},
 ) = setAlbaContent(gallery, { session }, transfers, onPhotos, onPick, onTrash, onContinue, onOpenAccount, darkTheme, onRetry,
-    mediaWork)
+    mediaWork, onRequestPreview, onClearActivity)
 
 /** As above, with a [session] read on each composition, for tests that change it while the UI is shown. */
 internal fun ComposeContentTestRule.setAlbaContent(
@@ -42,6 +45,8 @@ internal fun ComposeContentTestRule.setAlbaContent(
     darkTheme: Boolean = false,
     onRetry: (TransferId) -> Unit = {},
     mediaWork: MediaWork = MediaWork(),
+    onRequestPreview: (String) -> Unit = {},
+    onClearActivity: (ActivityClearAction) -> Unit = {},
 ) {
     setContent {
         AlbaTheme(darkTheme = darkTheme) {
@@ -56,7 +61,31 @@ internal fun ComposeContentTestRule.setAlbaContent(
                 diagnostics = DiagnosticsConsent(),
                 actions = testAlbaActions(requestDevicePhotos = onPhotos, pickUpload = onPick,
                     continuePastUnresolved = onContinue, moveVerifiedPhotoToTrash = onTrash,
-                    openAccount = onOpenAccount, retryTransfer = onRetry),
+                    openAccount = onOpenAccount, retryTransfer = onRetry, requestPreview = onRequestPreview,
+                    clearActivity = onClearActivity),
+            )
+        }
+    }
+}
+
+/** As above, with transfer state that the test can replace while Activity is open. */
+internal fun ComposeContentTestRule.setAlbaContent(
+    gallery: GalleryState,
+    session: SessionState,
+    transfers: State<TransferState>,
+) {
+    setContent {
+        AlbaTheme(darkTheme = false) {
+            AlbaApp(
+                gallery = gallery,
+                session = session,
+                transfers = transfers.value,
+                phoneStorage = PhoneStorageState(),
+                mediaWork = MediaWork(),
+                previewRetryVersion = 0,
+                message = null,
+                diagnostics = DiagnosticsConsent(),
+                actions = testAlbaActions(),
             )
         }
     }
@@ -66,13 +95,18 @@ internal fun ComposeContentTestRule.setAlbaContent(
  * Shows the production app UI for [gallery], which the test's [actions] change as the view model would, for tests that
  * select photos, open them or move between collections.
  */
-internal fun ComposeContentTestRule.setAlbaContent(gallery: State<GalleryState>, session: SessionState, actions: AlbaActions) {
+internal fun ComposeContentTestRule.setAlbaContent(
+    gallery: State<GalleryState>,
+    session: SessionState,
+    actions: AlbaActions,
+    transfers: TransferState = TransferState(),
+) {
     setContent {
         AlbaTheme(darkTheme = false) {
             AlbaApp(
                 gallery = gallery.value,
                 session = session,
-                transfers = TransferState(),
+                transfers = transfers,
                 phoneStorage = PhoneStorageState(),
                 mediaWork = MediaWork(),
                 previewRetryVersion = 0,

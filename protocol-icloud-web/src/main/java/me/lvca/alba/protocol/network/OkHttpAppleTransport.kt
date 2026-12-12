@@ -200,7 +200,7 @@ class OkHttpAppleTransport(
             override fun isOneShot(): Boolean = true
 
             override fun writeTo(sink: okio.BufferedSink) {
-                openBodyOnce().use { input -> sink.writeAll(input.source()) }
+                openBodyOnce().buffered(UPLOAD_STREAM_BUFFER_BYTES).use { input -> sink.writeAll(input.source()) }
             }
         }
         val request = Request.Builder()
@@ -289,6 +289,9 @@ class OkHttpAppleTransport(
 
         /** One socket write of an upload: a stalled connection fails after this, however large the file. */
         const val UPLOAD_WRITE_TIMEOUT_SECONDS = 60L
+
+        /** Read ahead from file-backed originals in larger blocks than Okio's 8 KiB segments. */
+        const val UPLOAD_STREAM_BUFFER_BYTES = 64 * 1_024
 
         /** Apple's answer after the last byte of an upload. */
         const val UPLOAD_RESPONSE_TIMEOUT_SECONDS = 5 * 60L

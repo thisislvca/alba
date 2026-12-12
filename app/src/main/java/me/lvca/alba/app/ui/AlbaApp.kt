@@ -31,7 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -249,13 +248,17 @@ fun AlbaApp(
                                 screenState.SaveableStateProvider(target.key) {
                                     when (target) {
                                         Destination.Gallery -> Box(Modifier.fillMaxSize().drawWithContent {
-                                            // Keep the settled gallery for interactive dismissal, but let shared
-                                            // elements draw directly during navigation so their return bounds survive.
-                                            // Record it once and draw that, rather than recording the gallery twice every frame.
-                                            if (!navigation.isRunning && destination is Destination.Gallery) {
+                                            // Ordinary gallery frames draw straight to the screen. Recording a second
+                                            // full-screen copy on every scroll and thumbnail decode costs GPU time and
+                                            // is only needed once the viewer can use that copy as its backdrop.
+                                            if (navigation.currentState is Destination.Gallery &&
+                                                navigation.targetState is Destination.Media
+                                            ) {
                                                 galleryLayer.record { this@drawWithContent.drawContent() }
-                                                drawLayer(galleryLayer)
-                                            } else drawContent()
+                                            }
+                                            // Shared elements draw directly throughout navigation, including while
+                                            // the outgoing gallery is captured for the incoming viewer.
+                                            drawContent()
                                         }) {
                                             GalleryHome(
                                                 gallery = gallery,

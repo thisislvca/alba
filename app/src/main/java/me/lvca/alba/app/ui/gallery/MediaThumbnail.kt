@@ -27,6 +27,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -108,7 +109,17 @@ private val transitionThumbnails = object : LruCache<TransitionThumbnailKey, Bit
     override fun sizeOf(key: TransitionThumbnailKey, value: Bitmap): Int = (value.allocationByteCount / 1_024).coerceAtLeast(1)
 }
 
-private data class ThumbnailCacheKey(val reference: String, val targetSidePx: Int, val fullImage: Boolean, val sourceRevision: String)
+private data class ThumbnailCacheKey(
+    val reference: String,
+    val targetSidePx: Int,
+    val fullImage: Boolean,
+    val sourceRevision: String,
+    val isVideo: Boolean,
+)
+
+private data class ThumbnailLookupKey(val reference: String, val sourceRevision: String, val isVideo: Boolean)
+
+private val thumbnailCacheKeys = mutableMapOf<ThumbnailLookupKey, MutableSet<ThumbnailCacheKey>>()
 
 // Grid tiles and the viewer's photos keep separate caches. Shared, one full-screen photo (about 10 MB) and its
 // neighbours pushed every tile out, so going back to the grid redrew each one from a grey placeholder.
@@ -118,6 +129,22 @@ private val viewerMemoryCache = bitmapCache(cacheKilobytes(MAX_VIEWER_CACHE_KB))
 private fun bitmapCache(kilobytes: Int) = object : LruCache<ThumbnailCacheKey, Bitmap>(kilobytes) {
     override fun sizeOf(key: ThumbnailCacheKey, value: Bitmap): Int =
         (value.allocationByteCount / BYTES_PER_KB).coerceAtLeast(1)
+
+    override fun entryRemoved(evicted: Boolean, key: ThumbnailCacheKey, oldValue: Bitmap, newValue: Bitmap?) {
+        thumbnailCacheKeys[key.lookupKey]?.let { keys ->
+            keys.remove(key)
+            if (keys.isEmpty()) thumbnailCacheKeys.remove(key.lookupKey)
+        }
+    }
+}
+
+private val ThumbnailCacheKey.lookupKey: ThumbnailLookupKey
+    get() = ThumbnailLookupKey(reference, sourceRevision, isVideo)
+
+private fun cacheThumbnail(key: ThumbnailCacheKey, bitmap: Bitmap) {
+    key.cache.put(key, bitmap)
+    // An image larger than the whole cache is evicted by put itself and must not stay in the index.
+    if (key.cache.get(key) === bitmap) thumbnailCacheKeys.getOrPut(key.lookupKey, ::mutableSetOf) += key
 }
 
 private const val BYTES_PER_KB = 1_024
@@ -126,6 +153,7 @@ private const val BYTES_PER_KB = 1_024
 private val ThumbnailCacheKey.cache: LruCache<ThumbnailCacheKey, Bitmap>
     get() = if (fullImage) viewerMemoryCache else thumbnailMemoryCache
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun MediaThumbnail(
     reference: String?,
@@ -133,18 +161,21 @@ fun MediaThumbnail(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     zoomable: Boolean = false,
+    isVideo: Boolean = false,
     retryVersion: Int = 0,
     sourceRevision: String = "",
     onTap: () -> Unit = {},
     onZoomChanged: (Boolean) -> Unit = {},
     fallbackReference: String? = null,
     sharedMediaId: String? = null,
+    cacheMediaId: String? = null,
     sourceSize: IntSize = IntSize.Zero,
     presentationScale: () -> Float = { 1f },
     pinchToClose: PinchToClose? = null,
     reveal: TileReveal? = null,
 ) {
     val context = LocalContext.current
+    val thumbnailCacheId = cacheMediaId ?: sharedMediaId
     var decodeFailure by remember(sharedMediaId ?: reference, sourceRevision) { mutableStateOf<ThumbnailFailure?>(null) }
     var localRetry by remember { mutableIntStateOf(0) }
     var decoding by remember { mutableStateOf(false) }
@@ -156,42 +187,15 @@ fun MediaThumbnail(
     val sharpen by remember(zoomState) { derivedStateOf { zoomState.zoom > SHARPEN_ZOOM } }
     val targetSidePx = if (zoomable && sharpen) (longestSidePx * 2).coerceAtMost(4096) else thumbnailSizeBucket(longestSidePx)
     val cacheKey = reference?.takeIf { targetSidePx > 0 }?.let {
-        ThumbnailCacheKey(it, targetSidePx, contentScale == ContentScale.Fit, sourceRevision)
+        ThumbnailCacheKey(it, targetSidePx, contentScale == ContentScale.Fit, sourceRevision, isVideo)
     }
-    // Start with the exact same pixels as the tile, then replace them when the larger decode is ready.
-    // Reset on identity/revision changes so another photo (or an edited revision) can never leak through.
-    val bitmap by key(sharedMediaId ?: reference, sourceRevision) { produceState<Bitmap?>(
-        initialValue = sharedMediaId?.let { visibleThumbnails[TransitionThumbnailKey(it, sourceRevision)]?.values?.firstOrNull() }
-            ?: cachedThumbnail(reference, fallbackReference, sourceRevision)
-            ?: sharedMediaId?.let { transitionThumbnails.get(TransitionThumbnailKey(it, sourceRevision)) },
-        key1 = cacheKey,
-        key2 = retryVersion + localRetry,
-    ) {
-        val key = cacheKey
-        if (key == null) return@produceState
-        decodeFailure = null; decoding = true
-        val decoded = try { key.cache.get(key) ?: withContext(Dispatchers.IO) {
-            decodeWithFallback(context, key, fallbackReference)
-        } } catch (e: CancellationException) { throw e }
-        catch (_: SecurityException) { decodeFailure = ThumbnailFailure.ACCESS; null }
-        catch (_: FileNotFoundException) { decodeFailure = ThumbnailFailure.MISSING; null }
-        catch (e: ImageDecoder.DecodeException) { decodeFailure = withContext(Dispatchers.IO) { decodeFailureOf(context, key.reference, e) }; null }
-        catch (_: Exception) { decodeFailure = ThumbnailFailure.DECODE; null }
-        finally { decoding = false }
-        decoded?.also { loaded ->
-            loaded.prepareToDraw()
-            key.cache.put(key, loaded)
-        }
-        if (decoded != null) {
-            if (key.fullImage && sharedMediaId != null) withContext(Dispatchers.IO) {
-                val ratio = minOf(1f, 512f / maxOf(decoded.width, decoded.height))
-                val small = Bitmap.createScaledBitmap(decoded, (decoded.width * ratio).toInt().coerceAtLeast(1),
-                    (decoded.height * ratio).toInt().coerceAtLeast(1), true)
-                transitionThumbnails.put(TransitionThumbnailKey(sharedMediaId, sourceRevision), small)
-            }
-            value = decoded
-        }
-    } }
+    val bitmap by rememberDecodedThumbnail(
+        context = context, cacheKey = cacheKey,
+        reference = reference, fallbackReference = fallbackReference,
+        sourceRevision = sourceRevision, isVideo = isVideo,
+        thumbnailCacheId = thumbnailCacheId, retryVersion = retryVersion + localRetry,
+        onFailure = { decodeFailure = it }, onDecoding = { decoding = it },
+    )
 
     // A tile that had to wait for its decode fades the photo in over the flat placeholder; cached tiles show at once.
     val fadesIn = remember(sharedMediaId ?: reference, sourceRevision) { bitmap == null }
@@ -214,8 +218,8 @@ fun MediaThumbnail(
     }
 
     val thumbnailOwner = remember { Any() }
-    DisposableEffect(sharedMediaId, sourceRevision, bitmap) {
-        val key = sharedMediaId?.let { TransitionThumbnailKey(it, sourceRevision) }
+    DisposableEffect(thumbnailCacheId, sourceRevision, bitmap) {
+        val key = thumbnailCacheId?.let { TransitionThumbnailKey(it, sourceRevision) }
         val loaded = bitmap
         if (key != null && loaded != null) visibleThumbnails.getOrPut(key) { mutableMapOf() }[thumbnailOwner] = loaded
         onDispose {
@@ -306,6 +310,83 @@ fun MediaThumbnail(
     }
 }
 
+/** Owns the decode state and cache continuity, leaving [MediaThumbnail] to layout and gestures. */
+@Composable
+private fun rememberDecodedThumbnail(
+    context: Context,
+    cacheKey: ThumbnailCacheKey?,
+    reference: String?,
+    fallbackReference: String?,
+    sourceRevision: String,
+    isVideo: Boolean,
+    thumbnailCacheId: String?,
+    retryVersion: Int,
+    onFailure: (ThumbnailFailure?) -> Unit,
+    onDecoding: (Boolean) -> Unit,
+): State<Bitmap?> = key(thumbnailCacheId ?: reference, sourceRevision) {
+    produceState<Bitmap?>(
+        initialValue = thumbnailCacheId?.let { visibleThumbnails[TransitionThumbnailKey(it, sourceRevision)]?.values?.firstOrNull() }
+            ?: cacheKey?.let { key -> key.cache.get(key) }
+            ?: cachedThumbnail(reference, fallbackReference, sourceRevision, isVideo)
+            ?: thumbnailCacheId?.let { transitionThumbnails.get(TransitionThumbnailKey(it, sourceRevision)) },
+        key1 = cacheKey,
+        key2 = retryVersion,
+    ) {
+        val key = cacheKey ?: return@produceState
+        onFailure(null)
+        val decoded = decodeForDisplay(context, key, fallbackReference, onFailure, onDecoding)
+        decoded?.also { loaded -> cacheThumbnail(key, loaded) }
+        if (decoded != null) {
+            if (key.fullImage && thumbnailCacheId != null) {
+                withContext(Dispatchers.IO) {
+                    val ratio = minOf(1f, 512f / maxOf(decoded.width, decoded.height))
+                    val small = Bitmap.createScaledBitmap(
+                        decoded,
+                        (decoded.width * ratio).toInt().coerceAtLeast(1),
+                        (decoded.height * ratio).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                    transitionThumbnails.put(TransitionThumbnailKey(thumbnailCacheId, sourceRevision), small)
+                }
+            }
+            value = decoded
+        }
+    }
+}
+
+/** Decodes and prepares new pixels off the frame thread, classifying failures for the existing retry UI. */
+private suspend fun decodeForDisplay(
+    context: Context,
+    key: ThumbnailCacheKey,
+    fallbackReference: String?,
+    onFailure: (ThumbnailFailure?) -> Unit,
+    onDecoding: (Boolean) -> Unit,
+): Bitmap? {
+    onDecoding(true)
+    return try {
+        key.cache.get(key) ?: withContext(Dispatchers.IO) {
+            // Bitmap GPU upload can be as costly as decoding. Exact cache hits were prepared when first decoded.
+            decodeWithFallback(context, key, fallbackReference).also { it.prepareToDraw() }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: SecurityException) {
+        onFailure(ThumbnailFailure.ACCESS)
+        null
+    } catch (_: FileNotFoundException) {
+        onFailure(ThumbnailFailure.MISSING)
+        null
+    } catch (e: ImageDecoder.DecodeException) {
+        onFailure(withContext(Dispatchers.IO) { decodeFailureOf(context, key.reference, e) })
+        null
+    } catch (_: Exception) {
+        onFailure(ThumbnailFailure.DECODE)
+        null
+    } finally {
+        onDecoding(false)
+    }
+}
+
 /**
  * What a thumbnail without pixels shows. A tile stays a plain placeholder while its preview is on the way (not yet
  * requested, downloading or decoding) and shows a glyph only for a real failure or when low storage paused previews;
@@ -392,10 +473,13 @@ class TileReveal {
     var progress by mutableFloatStateOf(0f)
 }
 
-private fun cachedThumbnail(reference: String?, fallback: String?, revision: String): Bitmap? =
-    (thumbnailMemoryCache.snapshot().entries + viewerMemoryCache.snapshot().entries)
-        .filter { (key, _) -> key.sourceRevision == revision && (key.reference == reference || key.reference == fallback) }
-        .maxByOrNull { (_, bitmap) -> bitmap.width.toLong() * bitmap.height }?.value
+private fun cachedThumbnail(reference: String?, fallback: String?, revision: String, isVideo: Boolean): Bitmap? =
+    listOfNotNull(reference, fallback).asSequence().distinct()
+        .flatMap { path ->
+            thumbnailCacheKeys[ThumbnailLookupKey(path, revision, isVideo)].orEmpty().asSequence()
+                .mapNotNull { key -> key.cache.get(key) }
+        }
+        .maxByOrNull { bitmap -> bitmap.width.toLong() * bitmap.height }
 
 /** Why a thumbnail has no pixels. Only a [retryable] failure can turn out differently on another try. */
 private enum class ThumbnailFailure(val retryable: Boolean) {
@@ -418,10 +502,10 @@ private enum class ThumbnailFailure(val retryable: Boolean) {
  * is thrown, to explain what happened.
  */
 private fun decodeWithFallback(context: Context, key: ThumbnailCacheKey, fallback: String?): Bitmap = try {
-    decodeThumbnail(context, key.reference, key.targetSidePx, key.fullImage)
+    decodeThumbnail(context, key.reference, key.targetSidePx, key.fullImage, key.isVideo)
 } catch (e: IOException) {
     fallback?.takeIf { it != key.reference }
-        ?.let { runCatching { decodeThumbnail(context, it, key.targetSidePx, key.fullImage) }.getOrNull() }
+        ?.let { runCatching { decodeThumbnail(context, it, key.targetSidePx, key.fullImage, key.isVideo) }.getOrNull() }
         ?: throw e
 }
 
@@ -452,17 +536,23 @@ internal fun isCodecImageContainer(header: ByteArray): Boolean {
     return box == "ftyp" && brand in codecImageBrands
 }
 
-internal fun loadThumbnail(context: Context, reference: String, targetSidePx: Int, fullImage: Boolean): Bitmap? = runCatching {
-    decodeThumbnail(context, reference, targetSidePx, fullImage)
+internal fun loadThumbnail(
+    context: Context,
+    reference: String,
+    targetSidePx: Int,
+    fullImage: Boolean,
+    isVideo: Boolean = false,
+): Bitmap? = runCatching {
+    decodeThumbnail(context, reference, targetSidePx, fullImage, isVideo)
 }.getOrNull()
 
-private fun decodeThumbnail(context: Context, reference: String, targetSidePx: Int, fullImage: Boolean): Bitmap {
+private fun decodeThumbnail(context: Context, reference: String, targetSidePx: Int, fullImage: Boolean, isVideo: Boolean): Bitmap {
     val contentReference = reference.startsWith("content://")
-    val isVideo = contentReference && context.contentResolver.getType(reference.toUri())?.startsWith("video/") == true
-    val bitmap = if (isVideo && fullImage) {
+    val contentIsVideo = contentReference && context.contentResolver.getType(reference.toUri())?.startsWith("video/") == true
+    val bitmap = if (isVideo || (contentIsVideo && fullImage)) {
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, reference.toUri())
+            if (contentReference) retriever.setDataSource(context, reference.toUri()) else retriever.setDataSource(reference)
             retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetSidePx, targetSidePx)
         } finally { retriever.release() }
     } else if (contentReference && !fullImage) {

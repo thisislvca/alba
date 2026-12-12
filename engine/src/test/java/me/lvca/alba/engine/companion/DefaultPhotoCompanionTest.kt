@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.lvca.alba.engine.database.AccountWriteSlotEntity
+import me.lvca.alba.engine.database.BatchItemEntity
 import me.lvca.alba.engine.database.TransferState
 import me.lvca.alba.engine.database.UploadAttemptEntity
 import me.lvca.alba.engine.model.AccountChangeResult
@@ -72,6 +73,53 @@ class DefaultPhotoCompanionTest : BackupHarness() {
     private fun losesTheResponse() {
         icloud.lostResponses = 1
         icloud.feedLags = true
+    }
+
+    @Test
+    fun clearActivityHidesHistoryWithoutCancelingUploadsOrRemovingProofs() = runBlocking {
+        val photos = companion()
+        photos.uploadSelected(UserSelectedPhoto("content://picker/activity", "activity.jpg"))
+        database.libraryDao().putBatches(
+            listOf(BatchItemEntity("batch", "device:1", TestICloud.ACCOUNT, "UPLOAD", "WAITING", null, NOW)),
+        )
+
+        photos.backup.clearActivity()
+
+        assertTrue(photos.observeTransfers().first().single().activityDismissed)
+        assertTrue(database.libraryDao().observeBatches().first().single().activityDismissed)
+        photos.runUserUploads()
+        assertEquals(TransferViewState.VERIFIED, photos.observeTransfers().first().single().state)
+        assertFalse(photos.observeTransfers().first().single().activityDismissed)
+        assertEquals(1, count("SELECT COUNT(*) FROM verification_proofs"))
+
+        database.libraryDao().finishPendingBatch("batch", "device:1", "DONE", null)
+        assertFalse(database.libraryDao().observeBatches().first().single().activityDismissed)
+    }
+
+    @Test
+    fun clearCompletedActivityKeepsOngoingAndFailedItems() = runBlocking {
+        val photos = companion()
+        photos.uploadSelected(UserSelectedPhoto("content://picker/completed", "completed.jpg"))
+        photos.runUserUploads()
+        phone.pickedBytes = SOURCE_BYTES + 1
+        photos.uploadSelected(UserSelectedPhoto("content://picker/ongoing", "ongoing.jpg"))
+        database.libraryDao().putBatches(
+            listOf(
+                BatchItemEntity("done", "device:1", TestICloud.ACCOUNT, "UPLOAD", "DONE", null, NOW),
+                BatchItemEntity("waiting", "device:2", TestICloud.ACCOUNT, "UPLOAD", "WAITING", null, NOW),
+                BatchItemEntity("failed", "device:3", TestICloud.ACCOUNT, "UPLOAD", "FAILED", null, NOW),
+            ),
+        )
+
+        photos.backup.clearActivity(completedOnly = true)
+
+        val transfers = photos.observeTransfers().first().associateBy { it.displayName }
+        assertTrue(requireNotNull(transfers["completed.jpg"]).activityDismissed)
+        assertFalse(requireNotNull(transfers["ongoing.jpg"]).activityDismissed)
+        val batches = database.libraryDao().observeBatches().first().associateBy { it.batchId }
+        assertTrue(requireNotNull(batches["done"]).activityDismissed)
+        assertFalse(requireNotNull(batches["waiting"]).activityDismissed)
+        assertFalse(requireNotNull(batches["failed"]).activityDismissed)
     }
 
     @Test

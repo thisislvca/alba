@@ -9,17 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.ui.collections.CollectionsPage
 import me.lvca.alba.app.ui.navigation.BackPhase
@@ -30,7 +27,6 @@ import me.lvca.alba.app.ui.navigation.PredictiveBackState
 import me.lvca.alba.app.ui.navigation.navigationTransform
 import me.lvca.alba.app.ui.navigation.predictiveBackPose
 import me.lvca.alba.app.ui.navigation.rememberNavigationTransition
-import me.lvca.alba.app.ui.viewer.LocalPhotoTransition
 import me.lvca.alba.app.ui.viewer.reduceGalleryMotion
 import me.lvca.alba.engine.model.GalleryQuery
 
@@ -104,10 +100,10 @@ internal fun folderDepth(folder: String, parentOf: (String) -> String?): Int =
 /**
  * Hosts the gallery's screens with Material navigation motion, and lets back follow the system gesture.
  *
- * A screen only composes while it is the one being navigated to. While it leaves, or while the gesture peeks at it,
- * it is drawn from its last frame instead: its live content would already show the next screen's photos, and its
- * shared grid state must not be measured against them. Photos keeps that frame in [libraryFrame] so a back gesture
- * from another destination can show it before it composes again.
+ * A settled screen draws its live content directly. During navigation, the last content settled for each destination is
+ * used until the new destination settles: live content would already show the next screen's photos, and its shared grid
+ * state must not be measured against them. Keeping that content avoids recording a full-screen graphics layer on every
+ * scroll frame.
  */
 @Composable
 internal fun GalleryScreenHost(
@@ -115,7 +111,6 @@ internal fun GalleryScreenHost(
     parentOf: (String) -> String?,
     backEnabled: Boolean,
     onBack: () -> Unit,
-    libraryFrame: GraphicsLayer,
     modifier: Modifier = Modifier,
     /** True while the caller is fading a destination switch itself (see FadeThrough); the host then swaps at once. */
     faded: () -> Boolean = { false },
@@ -132,18 +127,19 @@ internal fun GalleryScreenHost(
     val latestScreen by rememberUpdatedState(screen)
     val screens = rememberSaveableStateHolder()
     val visited = remember { mutableSetOf<GalleryScreen>() }
+    val retainedContent = remember { mutableMapOf<GalleryScreen, @Composable (GalleryScreen) -> Unit>() }
     LaunchedEffect(transition.currentState, transition.targetState) {
         val settled = transition.currentState
         if (settled != transition.targetState) return@LaunchedEffect
         // Popped and sibling screens start fresh next time; the path to the current screen keeps its place.
         visited.filter { it != settled && it.tab == settled.tab && !settled.isWithin(it, latestParentOf) }.forEach {
             screens.removeState(it.saveKey)
+            retainedContent.remove(it)
             visited.remove(it)
         }
     }
     val slide = with(LocalDensity.current) { NavigationMotion.SHARED_AXIS_DP.dp.roundToPx() }
     val motion = MaterialTheme.motionScheme
-    val photoTransition = LocalPhotoTransition.current
     transition.AnimatedContent(
         modifier = modifier,
         transitionSpec = {
@@ -154,31 +150,21 @@ internal fun GalleryScreenHost(
             else navigationTransform(direction, slide, motion, gesture = gesture, reduceMotion = reduceMotion)
         },
     ) { shown ->
-        val isLibrary = shown == GalleryScreen(GalleryTab.LIBRARY)
-        val ownFrame = rememberGraphicsLayer()
-        val frame = if (isLibrary) libraryFrame else ownFrame
-        val target = transition.targetState == shown
         val settled = transition.currentState == transition.targetState
-        val hasFrame = frame.size != IntSize.Zero
-        // Photos waits for the settle to compose: its query is restored only once it is the current destination.
-        val live = !hasFrame || (target && (settled || !isLibrary))
+        // A destination leaving or peeking back in keeps the content with which it was last settled. In particular,
+        // the outgoing grid must not start measuring the incoming destination's query halfway through the gesture.
+        val displayedContent = if (settled) content else retainedContent[shown] ?: content
         Box(Modifier.fillMaxSize().predictiveBackPose(backState, shown).drawWithContent {
             // A switch the caller fades has already faded this screen out: it must not come back with the new one
             // for the frame or two the transition takes to let it go.
             if (shown != latestScreen && faded()) return@drawWithContent
-            if (live) {
-                // Shared photos must draw directly while the viewer opens or closes, as AlbaApp's gallery frame does.
-                // Record the frame once and draw that, rather than recording the whole screen twice every frame.
-                if (photoTransition?.visibility?.transition?.isRunning != true) {
-                    frame.record { this@drawWithContent.drawContent() }
-                    drawLayer(frame)
-                } else drawContent()
-            } else drawLayer(frame)
+            drawContent()
         }) {
-            if (live) {
-                visited += shown
-                screens.SaveableStateProvider(shown.saveKey) { content(shown) }
-            }
+            screens.SaveableStateProvider(shown.saveKey) { displayedContent(shown) }
+        }
+        SideEffect {
+            visited += shown
+            if (settled && shown == transition.currentState) retainedContent[shown] = content
         }
     }
 }

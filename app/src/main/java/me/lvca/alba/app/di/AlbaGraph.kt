@@ -1,6 +1,7 @@
 package me.lvca.alba.app.di
 
 import android.content.Context
+import androidx.core.content.FileProvider
 import me.lvca.alba.app.BuildConfig
 import me.lvca.alba.app.account.AccountPhotoStore
 import me.lvca.alba.app.diagnostics.DiagnosticAttribute
@@ -143,7 +144,9 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics, overri
     val photos = DefaultPhotoCompanion(
         database = database,
         originals = mediaStore,
-        staging = UploadStagingStore(appContext),
+        staging = UploadStagingStore(appContext, previewUri = { file ->
+            FileProvider.getUriForFile(appContext, "${appContext.packageName}.shares", file).toString()
+        }),
         protocol = LiveICloudPhotoProtocol(
             transport = transport,
             sessionProvider = { accountManager.session.value },
