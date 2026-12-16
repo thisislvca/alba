@@ -122,6 +122,12 @@ interface ExactOriginalSource {
      */
     suspend fun openInPlace(contentUri: String, expectedRevision: String): InPlaceOriginal? = null
 
+    /**
+     * Opens a MediaStore item's exact original bytes as they are, whatever their format, to tell a refused format apart
+     * and to convert it; it is only ever read. Null when it cannot be opened. The caller closes it.
+     */
+    suspend fun openMediaStoreBytes(contentUri: String): java.io.InputStream? = null
+
     fun permissionFingerprint(): String
 
     fun hasAutomaticBackupAccess(): Boolean

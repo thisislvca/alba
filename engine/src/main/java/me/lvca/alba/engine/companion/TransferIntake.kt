@@ -26,6 +26,7 @@ import me.lvca.alba.engine.model.UploadTicket
 import me.lvca.alba.engine.model.UserSelectedPhoto
 import me.lvca.alba.engine.model.WakeupScheduler
 import me.lvca.alba.engine.source.BackupFolders
+import me.lvca.alba.engine.source.CaptureTime
 import me.lvca.alba.engine.source.DeviceMediaRecord
 import me.lvca.alba.engine.source.ExactOriginalEvidence
 import me.lvca.alba.engine.source.ExactOriginalSource
@@ -36,6 +37,7 @@ import me.lvca.alba.engine.source.RawJpegPairs
 import me.lvca.alba.engine.source.UnsupportedUploadException
 import me.lvca.alba.engine.source.UploadMediaFormat
 import me.lvca.alba.engine.toHex
+import java.io.File
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -431,6 +433,7 @@ internal class TransferIntake(
             row.accountId == binding.accountId,
             StoredMessage.THE_ICLOUD_ACCOUNT_CHANGED_BEFORE_UPLOAD_SELECT_THIS_PHOTO_AGAIN_FOR_THE_NEW_ACCOUNT,
         )
+        if (source.isConverted || row.message == StoredMessage.COULD_NOT_CONVERT_THIS_FILE.code) return retryConversion(binding, row, source)
         val fromMediaStore = source.contentUri.startsWith(MEDIA_STORE_PREFIX)
         // A backup item stays a backup item, so the user's network settings still apply; it needs a current consent.
         val enrollment = if (row.authorityType == AUTHORITY_AUTOMATIC) {
@@ -453,6 +456,89 @@ internal class TransferIntake(
                 else -> originals.copySelected(source.contentUri, source.displayName, output)
             }
         }
+    }
+
+    /**
+     * Tries a converted copy again. Nothing of its last attempt is in iCloud ([retry] takes only rows with no active
+     * attempt), but an encoder never writes the same bytes twice, so the staged copy is sent again while Alba still has
+     * it; only when it is gone is the original converted afresh, by queueing it as backup does. A failed conversion is
+     * queued again the same way.
+     */
+    private suspend fun retryConversion(binding: AccountBinding, row: TransferEntity, source: StagedSourceEntity): UploadTicket {
+        val enrollment = refuseIfNull(authority.currentEnrollment(binding), StoredMessage.AUTOMATIC_BACKUP_PERMISSION_OR_CONSENT_CHANGED)
+        if (source.isConverted && source.releasedAtEpochMillis == null) {
+            val again = runSuspendCatching {
+                createTransfer(
+                    binding = binding,
+                    authorityType = AUTHORITY_AUTOMATIC,
+                    authorityId = "enrollment:${enrollment.enrollmentId}:${enrollment.revision}",
+                    enrollment = enrollment,
+                    mediaId = row.mediaId,
+                    contentUri = source.contentUri,
+                    replaces = row,
+                    captureTime = source.capturedAtEpochMillis?.let { CaptureTime(it, source.captureOffsetMinutes) },
+                    converted = true,
+                ) { output -> copyStaged(source, output) }
+            }
+            again.getOrNull()?.let { return it }
+            val error = again.exceptionOrNull()
+            if (error !is PhotoCompanionException.Refused ||
+                error.reason != StoredMessage.THE_STAGED_ORIGINAL_CHANGED_OR_IS_MISSING_SELECT_THE_PHOTO_AGAIN
+            ) throw requireNotNull(error)
+        }
+        refuseUnless(
+            transferDao.queueConversion(row.transferId, now(), StoredMessage.WAITING_TO_CONVERT.code) == 1,
+            StoredMessage.THIS_ITEM_IS_NO_LONGER_IN_THE_QUEUE,
+        )
+        runSuspendCatching { scheduler.scheduleSoon() }
+        return UploadTicket(TransferId(row.transferId))
+    }
+
+    /**
+     * Queues the converted copy in [file], of [format], in place of [skipped]: the phone item [source] describes, which
+     * stays on the phone unchanged. It is staged once as a private copy and uploads like any staged original; it keeps
+     * the original's phone item, so it shows as that item's backup, and [captureTime], the original's capture time.
+     */
+    @Suppress("LongParameterList")
+    suspend fun queueConverted(
+        binding: AccountBinding,
+        enrollment: BackupEnrollmentEntity,
+        skipped: TransferEntity,
+        source: StagedSourceEntity,
+        revision: String,
+        file: File,
+        format: UploadMediaFormat,
+        captureTime: CaptureTime?,
+    ): UploadTicket = createTransfer(
+        binding = binding,
+        authorityType = AUTHORITY_AUTOMATIC,
+        authorityId = "enrollment:${enrollment.enrollmentId}:${enrollment.revision}",
+        enrollment = enrollment,
+        mediaId = skipped.mediaId,
+        contentUri = source.contentUri,
+        replaces = skipped,
+        captureTime = captureTime,
+        converted = true,
+    ) { output ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        var byteCount = 0L
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                output.write(buffer, 0, read)
+                digest.update(buffer, 0, read)
+                byteCount += read
+            }
+        }
+        ExactOriginalEvidence(
+            contentUri = source.contentUri, displayName = format.fileName(source.displayName), mimeType = format.mimeType,
+            lineageKey = convertedLineage(source.lineageKey), sourceRevision = revision, acquisitionMethod = ACQUISITION_CONVERTED,
+            originalFormatRequested = source.originalFormatRequested, unredacted = source.unredacted, formatValidated = true,
+            byteCount = byteCount, sha256Hex = digest.digest().toHex(), lastModifiedAtEpochMillis = source.lastModifiedAtEpochMillis,
+            dateTakenEpochMillis = captureTime?.epochMillis,
+        )
     }
 
     /**
@@ -606,10 +692,14 @@ internal class TransferIntake(
         replaces: TransferEntity? = null,
         /** Reads the original in place instead of copying it; null, or a null result, stages a private copy. */
         readInPlace: (suspend () -> StagedExactOriginal?)? = null,
+        /** The capture time to give iCloud instead of the one read from the staged bytes. */
+        captureTime: CaptureTime? = null,
+        /** A converted copy: never a motion photo, whatever its format. */
+        converted: Boolean = false,
         copy: suspend (OutputStream) -> ExactOriginalEvidence,
     ): UploadTicket {
         val staged = diagnostics.traced(BackupPhase.STAGE, mapOf(BackupAttribute.OUTCOME to if (readInPlace != null) "in_place" else "copy")) {
-            readInPlace?.invoke() ?: staging.stageExact(copy)
+            readInPlace?.invoke() ?: staging.stageExact(captureTime, copy)
         }
         val sourceId = UUID.randomUUID().toString()
         val transferId = UUID.randomUUID().toString()
@@ -708,7 +798,7 @@ internal class TransferIntake(
                 )
                 // A backup photo queued under "Photo and video separately" or "As Live Photo" may be a motion photo: its
                 // video is looked for once the still is backed up.
-                if (enrollment != null) {
+                if (enrollment != null && !converted) {
                     MotionPhotoParts.newPart(
                         transferId, binding.accountId, mediaId, staged.evidence.mimeType, authority.settings.motionPhotos, createdAt,
                     )?.let { motionDao.insert(it) }

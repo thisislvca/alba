@@ -19,6 +19,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.lvca.alba.app.ui.collections.coverReference
+import me.lvca.alba.app.ui.gallery.CompactThumbnail
+import me.lvca.alba.app.ui.gallery.LocalCompactThumbnail
 import me.lvca.alba.app.ui.gallery.MediaThumbnail
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.TransferView
@@ -45,7 +47,8 @@ internal fun ProvideMediaLookup(items: List<GalleryMedia>, content: @Composable 
 
 /**
  * A transfer's photo as a small rounded square: its preview when there is one, its accent colours while it loads, or
- * the transfer state's glyph when the photo isn't in the library (a picker upload, a file since deleted).
+ * the transfer state's glyph when the photo isn't in the library (a picker upload, a file since deleted) or its
+ * preview can't be decoded (a RAW format Android can't read, a missing file).
  */
 @Composable
 internal fun TransferThumbnail(item: TransferView, modifier: Modifier = Modifier, size: Dp = 48.dp) {
@@ -56,7 +59,9 @@ internal fun TransferThumbnail(item: TransferView, modifier: Modifier = Modifier
         contentAlignment = Alignment.Center) {
         val reference = media?.coverReference()
         when {
-            reference != null -> MediaThumbnail(reference, null, Modifier.fillMaxSize(), sourceRevision = media.sourceRevision)
+            reference != null -> CompositionLocalProvider(
+                LocalCompactThumbnail provides CompactThumbnail(item.state.icon(), "transfer-preview-${item.id.value}"),
+            ) { MediaThumbnail(reference, null, Modifier.fillMaxSize(), sourceRevision = media.sourceRevision) }
             media == null -> Icon(item.state.icon(), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

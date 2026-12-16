@@ -34,6 +34,15 @@ import me.lvca.alba.app.ui.designsystem.theme.AlbaSpacing
 /** True inside an [AlbaListGroup], where rows draw themselves as segments. */
 internal val LocalInAlbaListGroup = compositionLocalOf { false }
 
+/**
+ * Clears [LocalInAlbaListGroup] for [content], so rows in a dialog or menu opened from a group's row sit on the
+ * dialog's own surface instead of drawing themselves as the group's segments.
+ */
+@Composable
+internal fun AlbaOutsideListGroup(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalInAlbaListGroup provides false, content = content)
+}
+
 /** Draws a row or block as one segment of the [AlbaListGroup] it is in; does nothing outside a group. */
 @Composable
 internal fun Modifier.albaListSegment(): Modifier =

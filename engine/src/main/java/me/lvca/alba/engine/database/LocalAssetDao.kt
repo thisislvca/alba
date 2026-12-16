@@ -10,6 +10,10 @@ interface LocalAssetDao {
     @Upsert
     suspend fun upsertLocalAssets(assets: List<LocalAssetEntity>)
 
+    /** When discovery saw the item was captured: MediaStore's date for it. */
+    @Query("SELECT capturedAtEpochMillis FROM local_assets WHERE localAssetId = :localAssetId")
+    suspend fun findCapturedAt(localAssetId: String): Long?
+
     @Query("SELECT * FROM media_store_checkpoints WHERE checkpointId = :checkpointId")
     suspend fun findMediaStoreCheckpoint(checkpointId: String): MediaStoreCheckpointEntity?
 

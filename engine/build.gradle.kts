@@ -18,6 +18,9 @@ ksp {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.exif)
+    // Converted copies of files iCloud refuses: HEIC stills and H.264 video.
+    implementation(libs.androidx.heifwriter)
+    implementation(libs.media3.transformer)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     implementation(libs.kotlinx.coroutines.android)

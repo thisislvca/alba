@@ -47,6 +47,8 @@ import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.BackupView
 import me.lvca.alba.engine.model.CloudStorageUsage
+import me.lvca.alba.engine.model.ConversionGroupKind
+import me.lvca.alba.engine.model.ConversionSummary
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.LARGE_ITEM_BYTES
@@ -60,6 +62,7 @@ import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.TransferId
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.TransferViewState
+import me.lvca.alba.engine.model.UnsupportedFilesMode
 import me.lvca.alba.protocol.account.ICloudAccountState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -152,6 +155,8 @@ class BackupPageTest {
             TransferView(TransferId("avif"), "device:1", "clip.avif", TransferViewState.UNSUPPORTED, 1, 2,
                 message = StoredMessage.UPLOAD_AVIF_UNSUPPORTED.code, automatic = true, retryable = true),
             TransferView(TransferId("uncertain"), "device:2", "beach.jpg", TransferViewState.UNRESOLVED, 1, 1, automatic = true),
+            TransferView(TransferId("stopped"), "device:3", "dog.jpg", TransferViewState.NEEDS_ATTENTION, 1, 1, automatic = true,
+                retryable = true, failureReason = TransferFailureReason.STOPPED),
         )
         render(TransferState(backup = on, queue = queue), retryTransfer = { retried += it }, retryAll = { retriedAll++ })
         // The reason is the group's chip; the rows carry no sentence of their own.
@@ -159,13 +164,42 @@ class BackupPageTest {
             .assertTextEquals(context.getString(R.string.backup_failure_format_not_supported))
         compose.onNodeWithText(context.getString(R.string.upload_avif_unsupported)).assertDoesNotExist()
         compose.onNodeWithTag("transfer-thumbnail-avif", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("retry-transfer-avif").performScrollTo().assertContentDescriptionEquals(context.getString(R.string.retry))
+        // iCloud refuses the same bytes again, so a refused format has no retry of its own; other failures keep theirs.
+        compose.onNodeWithTag("retry-transfer-avif").assertDoesNotExist()
+        compose.onNodeWithTag("retry-transfer-stopped").performScrollTo().assertContentDescriptionEquals(context.getString(R.string.retry))
             .performClick()
-        assertEquals(listOf(TransferId("avif")), retried)
+        assertEquals(listOf(TransferId("stopped")), retried)
         compose.onNodeWithTag("skip-unresolved-uncertain").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("retry-transfer-uncertain").assertDoesNotExist()
         compose.onNodeWithTag("backup-retry-all").performScrollTo().performClick()
         assertEquals(1, retriedAll)
+    }
+
+    @Test
+    fun theConvertPromptQueuesTheGroupsLeftOnAndTheSettingIsSaved() {
+        val chosen = mutableListOf<Set<ConversionGroupKind>>()
+        val saved = mutableListOf<BackupSettings>()
+        val queue = listOf("IMG_1.dng", "party.gif", "scan.tif").mapIndexed { index, name ->
+            TransferView(TransferId("refused-$index"), "device:$index", name, TransferViewState.UNSUPPORTED, 1, 1, automatic = true,
+                retryable = true, failureReason = TransferFailureReason.FORMAT_NOT_SUPPORTED)
+        }
+        val conversions = ConversionSummary(
+            mapOf(ConversionGroupKind.RAW_DNG to 1, ConversionGroupKind.ANIMATED_GIF to 1, ConversionGroupKind.STILL_IMAGES to 1), unconvertible = 0,
+        )
+        render(TransferState(backup = on, queue = queue, conversions = conversions), convertSkipped = { chosen += it },
+            setBackupSettings = { saved += it })
+
+        compose.onNodeWithTag("backup-failure-convert").performScrollTo().performClick()
+        compose.onNodeWithTag("convert-group-animated-gif").performScrollTo().performClick()
+        compose.onNodeWithTag("convert-confirm").performScrollTo().assertTextEquals(context.getString(R.string.convert_confirm, "2")).performClick()
+
+        assertEquals(listOf(setOf(ConversionGroupKind.RAW_DNG, ConversionGroupKind.STILL_IMAGES)), chosen)
+        compose.onNodeWithTag("convert-formats-sheet").assertDoesNotExist()
+
+        compose.onNodeWithTag("unsupported-files-setting").performScrollTo().performClick()
+        compose.onNodeWithTag("unsupported-files-option-ask").assertIsSelected()
+        compose.onNodeWithTag("unsupported-files-option-convert").performClick()
+        assertEquals(listOf(BackupSettings(unsupportedFiles = UnsupportedFilesMode.CONVERT)), saved)
     }
 
     @Test
@@ -526,6 +560,7 @@ class BackupPageTest {
         dismissFailed: (List<TransferId>) -> Unit = {},
         enableAutomaticBackup: () -> Unit = {},
         checkICloudNow: () -> Unit = {},
+        convertSkipped: (Set<ConversionGroupKind>) -> Unit = {},
     ) {
         compose.setContent {
             AlbaTheme(darkTheme = false) {
@@ -539,7 +574,7 @@ class BackupPageTest {
                         setBackupSettings = setBackupSettings, retryAfterStorageFull = retryAfterStorageFull,
                         includeExistingInBackup = includeExistingInBackup, retryWaitingNow = retryWaitingNow,
                         dismissFailedTransfers = dismissFailed, enableAutomaticBackup = enableAutomaticBackup,
-                        checkICloudNow = checkICloudNow),
+                        checkICloudNow = checkICloudNow, convertSkipped = convertSkipped),
                 )
             }
         }

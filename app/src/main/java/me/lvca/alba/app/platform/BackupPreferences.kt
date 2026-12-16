@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.MotionPhotoMode
+import me.lvca.alba.engine.model.UnsupportedFilesMode
 
 /** How manual uploads and downloads treat mobile data. Stored by name; keep the names. */
 enum class MobileDataChoice {
@@ -42,6 +43,7 @@ class BackupPreferences(context: Context) {
             putBoolean(PAUSED, next.paused)
             putBoolean(ONLY_WHILE_CHARGING, next.onlyWhileCharging)
             putString(MOTION_PHOTOS, next.motionPhotos.name)
+            putString(UNSUPPORTED_FILES, next.unsupportedFiles.name)
         }
         current.value = next
     }
@@ -81,6 +83,8 @@ class BackupPreferences(context: Context) {
         onlyWhileCharging = preferences.getBoolean(ONLY_WHILE_CHARGING, false),
         motionPhotos = preferences.getString(MOTION_PHOTOS, null)
             ?.let { saved -> MotionPhotoMode.entries.firstOrNull { it.name == saved } } ?: MotionPhotoMode.LIVE_PHOTO,
+        unsupportedFiles = preferences.getString(UNSUPPORTED_FILES, null)
+            ?.let { saved -> UnsupportedFilesMode.entries.firstOrNull { it.name == saved } } ?: UnsupportedFilesMode.ASK,
     )
 
     private companion object {
@@ -92,6 +96,7 @@ class BackupPreferences(context: Context) {
         const val PAUSED = "paused"
         const val ONLY_WHILE_CHARGING = "only-while-charging"
         const val MOTION_PHOTOS = "motion-photos"
+        const val UNSUPPORTED_FILES = "unsupported-files"
         const val MOBILE_DATA_CHOICE = "manual-mobile-data"
         const val WAIT_FOR_WIFI = "manual-wait-for-wifi"
         const val NOTIFICATIONS_ASKED = "notifications-asked"

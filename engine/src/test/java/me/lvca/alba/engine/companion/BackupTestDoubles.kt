@@ -236,6 +236,9 @@ internal open class TestPhone(private val context: Context) : ExactOriginalSourc
         )
     }
 
+    override suspend fun openMediaStoreBytes(contentUri: String): java.io.InputStream? =
+        bytes[contentUri]?.takeIf { contentUri !in unreadable }?.let(::ByteArrayInputStream)
+
     override fun createTrashRequest(contentUris: List<String>): IntentSender = PendingIntent.getActivity(
         context, 45, Intent("me.lvca.alba.TEST_TRASH").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE,
     ).intentSender

@@ -148,5 +148,9 @@ private fun secondMessageResources(message: StoredMessage): Int? = when (message
     StoredMessage.ADDING_THE_LIVE_PHOTO_MOTION -> R.string.message_adding_the_live_photo_motion
     StoredMessage.LIVE_PHOTO_PART_NOT_ATTACHED -> R.string.message_live_photo_part_not_attached
     StoredMessage.MOTION_PHOTO_VIDEO_NOT_BACKED_UP_YET -> R.string.message_motion_photo_video_not_backed_up_yet
+    StoredMessage.WAITING_TO_CONVERT -> R.string.message_waiting_to_convert
+    StoredMessage.COULD_NOT_CONVERT_THIS_FILE -> R.string.message_could_not_convert_this_file
+    StoredMessage.THIS_FORMAT_CANNOT_BE_CONVERTED -> R.string.message_this_format_cannot_be_converted
+    StoredMessage.ICLOUD_HAS_A_CONVERTED_COPY_THE_ORIGINAL_STAYS -> R.string.message_icloud_has_a_converted_copy_the_original_stays
     else -> null
 }

@@ -92,7 +92,12 @@ class UploadStagingStore(
         }
     }
 
+    /**
+     * Stages the bytes [writer] writes as an exact original. Its capture time is read from the staged bytes, unless
+     * [captureTime] gives it: a converted copy keeps its original's, never the time it was converted.
+     */
     suspend fun stageExact(
+        captureTime: CaptureTime? = null,
         writer: suspend (OutputStream) -> ExactOriginalEvidence,
     ): StagedExactOriginal = withContext(Dispatchers.IO) {
         val token = "${UUID.randomUUID()}.original"
@@ -119,7 +124,8 @@ class UploadStagingStore(
             val format = UploadMediaFormat.detect(header)
             require(evidence.formatValidated && evidence.mimeType == format.mimeType) { "Staged media format changed" }
             UploadMediaValidator.validate(temporary, format)
-            val captureTime = CaptureTimes.read(temporary, format.mimeType, evidence.dateTakenEpochMillis, evidence.lastModifiedAtEpochMillis)
+            val staged = captureTime
+                ?: CaptureTimes.read(temporary, format.mimeType, evidence.dateTakenEpochMillis, evidence.lastModifiedAtEpochMillis)
             moveAtomically(temporary, destination)
             syncDirectory()
             StagedExactOriginal(
@@ -127,7 +133,7 @@ class UploadStagingStore(
                 byteCount = evidence.byteCount,
                 sha256Hex = stagedDigest,
                 evidence = evidence,
-                captureTime = captureTime,
+                captureTime = staged,
             )
         } catch (error: Throwable) {
             temporary.delete()
@@ -149,6 +155,18 @@ class UploadStagingStore(
         if (actualDigest != expectedSha256Hex) throw StagedOriginalUnavailableException("Staged original digest changed")
         OneShotFileSource(file, expectedByteCount, expectedSha256Hex)
     }
+
+    /**
+     * A private folder for one conversion's scratch files (the original's bytes and the converted copy before it is
+     * staged), emptied first: only one conversion runs at a time.
+     */
+    fun conversionWorkspace(): File = File(canonicalRoot.parentFile, "upload_conversion").apply {
+        deleteRecursively()
+        check(mkdirs() || isDirectory) { "Could not create the conversion folder" }
+    }
+
+    /** Bytes free where originals are staged. */
+    fun freeBytes(): Long = availableBytes?.invoke() ?: canonicalRoot.usableSpace
 
     fun deleteOwned(ownedFileToken: String): Boolean {
         val file = ownedTokenFile(ownedFileToken) ?: return false

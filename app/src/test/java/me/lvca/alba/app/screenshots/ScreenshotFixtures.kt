@@ -4,10 +4,13 @@ import me.lvca.alba.app.account.AccountInfo
 import me.lvca.alba.app.account.SessionState
 import me.lvca.alba.app.gallery.GalleryState
 import me.lvca.alba.app.platform.NetworkStatus
+import me.lvca.alba.app.ui.account.ConversionGroup
+import me.lvca.alba.app.ui.account.ConvertPromptState
 import me.lvca.alba.engine.model.CloudAccountProfile
 import me.lvca.alba.engine.model.CloudPlanSource
 import me.lvca.alba.engine.model.CloudStoragePlan
 import me.lvca.alba.engine.model.CloudStorageUsage
+import me.lvca.alba.engine.model.ConversionGroupKind
 import me.lvca.alba.engine.model.GalleryCollection
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.MediaAvailability
@@ -85,6 +88,18 @@ internal object ScreenshotFixtures {
             ), NEWEST),
             photosAvailable = true,
         ),
+    )
+
+    /** The prompt to upload converted copies, with realistic counts: 29 to convert, 4 that stay on the phone. */
+    val convertPrompt = ConvertPromptState(
+        groups = listOf(
+            ConversionGroup(ConversionGroupKind.RAW_DNG, 12),
+            ConversionGroup(ConversionGroupKind.ANIMATED_GIF, 5),
+            ConversionGroup(ConversionGroupKind.STILL_IMAGES, 7),
+            ConversionGroup(ConversionGroupKind.AVIF, 2),
+            ConversionGroup(ConversionGroupKind.VIDEOS, 3),
+        ),
+        unconvertible = 4,
     )
 
     val signedOut = SessionState(accountState = ICloudAccountState.SignedOut, isRefreshing = false)

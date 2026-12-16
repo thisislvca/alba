@@ -163,6 +163,16 @@ enum class StoredMessage(val code: String, val legacyText: String) {
     MOTION_PHOTO_VIDEO_NOT_BACKED_UP_YET(
         "motion_photo_video_not_backed_up_yet",
         "Its motion video isn't backed up yet, so it stays on this phone.",
+    ),
+    WAITING_TO_CONVERT("waiting_to_convert", "Waiting to convert. A converted copy is uploaded; the original stays on this phone."),
+    COULD_NOT_CONVERT_THIS_FILE("could_not_convert_this_file", "Couldn't convert this file. The original stays on this phone."),
+    THIS_FORMAT_CANNOT_BE_CONVERTED(
+        "this_format_cannot_be_converted",
+        "Alba can't convert this format on this phone. The original stays on this phone.",
+    ),
+    ICLOUD_HAS_A_CONVERTED_COPY_THE_ORIGINAL_STAYS(
+        "icloud_has_a_converted_copy_the_original_stays",
+        "iCloud has a converted copy of this file, so the original stays on this phone.",
     );
 
     companion object {

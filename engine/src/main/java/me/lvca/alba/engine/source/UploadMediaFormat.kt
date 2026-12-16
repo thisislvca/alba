@@ -9,7 +9,8 @@ import me.lvca.alba.engine.model.isRawFormat
  * The set is the one iCloud.com's own library uploader accepts: `iCPLUploadV2Requirements.acceptedFileTypes` in the
  * iCloud.com Photos web app (applications/photos3, build 2640Build32, read 2026-11-04) lists JPEG, PNG, HEIF, HEIC,
  * QuickTime, MPEG-4 and WebP. Its Shared Album uploader adds GIF, TIFF and M4V, but the library uploader does not, so
- * those are skipped with a reason rather than converted: Alba never changes an original.
+ * those are skipped with a reason. Alba never changes an original; a converted copy may be uploaded in its place
+ * ([me.lvca.alba.engine.companion.ConvertedCopies]).
  */
 enum class UploadMediaFormat(val mimeType: String, val extension: String, val extensions: Set<String>) {
     JPEG("image/jpeg", "jpg", setOf("jpg", "jpeg")),

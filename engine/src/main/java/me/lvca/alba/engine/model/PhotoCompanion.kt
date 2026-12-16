@@ -311,6 +311,15 @@ interface BackupControls {
 
     /** Manual uploads done and in total since [sinceEpochMillis], for the transfer notification. */
     suspend fun userUploadProgress(sinceEpochMillis: Long): TransferProgress
+
+    /** The skipped files automatic backup could upload converted copies of, by group, read from their bytes. */
+    suspend fun conversionSummary(): ConversionSummary = ConversionSummary()
+
+    /**
+     * Queues converted copies of the skipped files in [groups]; backup converts them one at a time and uploads each copy.
+     * The originals stay on the phone unchanged. Returns how many it queued.
+     */
+    suspend fun convertSkipped(groups: Set<ConversionGroupKind>): Int = 0
 }
 
 sealed interface AccountChangeResult {
@@ -595,6 +604,45 @@ enum class MotionPhotoMode {
     LIVE_PHOTO,
 }
 
+/**
+ * What automatic backup does with a file iCloud refuses (DNG, TIFF, GIF, AVIF, WebM…). The original never changes:
+ * at most a converted copy is uploaded in its place. Stored by name; keep the names.
+ */
+enum class UnsupportedFilesMode {
+    /** The default: skipped with its reason, and the Backup page offers to convert what was skipped. */
+    ASK,
+
+    /** Converted copies are queued as backup finds the files. */
+    CONVERT,
+
+    /** Skipped with its reason; nothing is converted. */
+    KEEP_ON_PHONE,
+}
+
+/** The groups refused files are converted in, each with the format its copies take. */
+enum class ConversionGroupKind {
+    /** DNG, to HEIC (or JPEG without an HEVC encoder). */
+    RAW_DNG,
+
+    /** Animated GIF, to an H.264 MP4. */
+    ANIMATED_GIF,
+
+    /** Still GIF, TIFF and BMP, to PNG. */
+    STILL_IMAGES,
+
+    /** AVIF, to HEIC (or JPEG). */
+    AVIF,
+
+    /** WebM, Matroska and 3GP, to an H.264/AAC MP4. */
+    VIDEOS,
+}
+
+/**
+ * The skipped files backup could convert, by group, read from their bytes; and how many it cannot convert on this phone
+ * (RAW formats other than DNG, files a conversion already failed on, and other formats), which stay on the phone.
+ */
+data class ConversionSummary(val counts: Map<ConversionGroupKind, Int> = emptyMap(), val unconvertible: Int = 0)
+
 /** The network automatic backup sees now. */
 enum class BackupNetwork { OFFLINE, UNMETERED, METERED, ROAMING }
 
@@ -611,6 +659,8 @@ data class BackupSettings(
     val onlyWhileCharging: Boolean = false,
     /** How automatic backup treats a motion photo's embedded video. */
     val motionPhotos: MotionPhotoMode = MotionPhotoMode.LIVE_PHOTO,
+    /** What automatic backup does with files iCloud refuses. */
+    val unsupportedFiles: UnsupportedFilesMode = UnsupportedFilesMode.ASK,
 ) {
     /** Whether automatic backup may upload a photo, or a video when [video], on [network]. */
     fun allows(network: BackupNetwork, video: Boolean): Boolean = !paused && when (network) {

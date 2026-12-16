@@ -5,6 +5,7 @@ import me.lvca.alba.app.messages.UndoAction
 import me.lvca.alba.engine.companion.BatchAction
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.CacheLimit
+import me.lvca.alba.engine.model.ConversionGroupKind
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.GalleryQuery
 import me.lvca.alba.engine.model.LocalMediaCategory
@@ -236,6 +237,12 @@ interface AccountActions : BackupStartActions {
     fun accountPageShown()
     fun setBackupSettings(settings: BackupSettings)
     fun loadDeviceFolders()
+
+    /** Reads which skipped files backup could convert, for the "Upload converted copies?" prompt. */
+    fun loadConversions()
+
+    /** Queues converted copies of the skipped files in [groups]; the originals stay on the phone. */
+    fun convertSkipped(groups: Set<ConversionGroupKind>)
     fun refreshBackupStatus()
     fun loadFreeUpSpace()
     fun setDiagnosticsEnabled(enabled: Boolean)

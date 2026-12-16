@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import me.lvca.alba.engine.cache.UploadStagingStore
+import me.lvca.alba.engine.convert.MediaConverter
 import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.database.MotionPhotoPartEntity
 import me.lvca.alba.engine.database.TransferProjection
@@ -24,6 +25,8 @@ import me.lvca.alba.engine.model.BackupProgress
 import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupTelemetry.traced
 import me.lvca.alba.engine.model.CloudLibraryIndex
+import me.lvca.alba.engine.model.ConversionGroupKind
+import me.lvca.alba.engine.model.ConversionSummary
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.FreeUpSpaceCandidates
 import me.lvca.alba.engine.model.ICloudPhotoProtocol
@@ -74,6 +77,8 @@ class DefaultPhotoCompanion(
     private val largeItemBytes: Long = LARGE_ITEM_BYTES,
     /** Where backup reports spans, breadcrumbs and events; the app sends them only while the user allows diagnostics. */
     private val diagnostics: BackupDiagnostics = BackupDiagnostics.None,
+    /** Makes copies iCloud takes of files it refuses; without one, every refused file stays on the phone. */
+    converter: MediaConverter = MediaConverter.None,
 ) : PhotoCompanion, MaintenanceWakeup {
     private val accountDao = database.accountDao()
     private val transferDao = database.transferDao()
@@ -89,6 +94,7 @@ class DefaultPhotoCompanion(
     private val reconciler = Reconciler(database, originals, protocol, authority, stages, now, diagnostics = diagnostics)
     private val healer = UncertainHealer(database, protocol, cloudLibrary, stages, now, diagnostics = diagnostics)
     private val enrollment = BackupEnrollment(database, originals, scheduler, now, automaticBackupPolicy, accounts, stages, protocolStatus)
+    private val conversions = ConvertedCopies(database, originals, staging, converter, authority, intake, now, diagnostics)
     private val motionParts = MotionPhotoParts(database, originals, protocol, now, intake::queueMotionVideo, diagnostics)
     private val trash = VerifiedPhotoTrash(database, originals, protocol, scheduler, now, accounts, elapsedRealtime,
         motionParts = motionParts, diagnostics = diagnostics)
@@ -205,8 +211,8 @@ class DefaultPhotoCompanion(
             UploadInvoker.Round(0, 0)
         } else {
             diagnostics.traced(BackupPhase.ROUND) {
-                invoker.runRound(binding, allowManual, allowAutomatic, maxAutomaticBytes) {
-                    if (allowAutomatic) intake.discoverAndStageAutomatic(binding) else 0
+                invoker.runRound(binding, allowManual, allowAutomatic, maxAutomaticBytes) { uploading ->
+                    if (allowAutomatic) stageAutomatic(binding, uploading, maxAutomaticBytes) else 0
                 }
             }
         }
@@ -221,8 +227,9 @@ class DefaultPhotoCompanion(
             transferDao.earliestReconciliationDue(binding.accountId, now(), authority.mayUseNetwork()),
             transferDao.earliestRetryDue(binding.accountId, now(), allowAutomatic = authority.mayBackUp(), allowManual = false),
         ).minOrNull()
-        // While paused, queued items wait for the periodic wake rather than asking for another pass at once.
-        val ready = mayStartUpload() &&
+        // While paused, queued items wait for the periodic wake rather than asking for another pass at once. A file
+        // waiting to be converted asks for one too: conversions wait while uploads are in flight.
+        val ready = mayStartUpload() && (
             transferDao.countRunnableReady(
                 binding.accountId,
                 now(),
@@ -230,11 +237,25 @@ class DefaultPhotoCompanion(
                 allowAutomaticVideos = authority.canRun(binding, video = true),
                 allowManual = false,
                 maxAutomaticBytes = maxAutomaticBytes,
-            ) > 0
+            ) > 0 || (authority.mayBackUp() && conversions.hasConvertible(binding, maxAutomaticBytes))
+            )
         val moreWork = dueAt != null || ready
         if (ready) scheduler.scheduleSoon()
         else if (dueAt != null) scheduler.scheduleAt(dueAt)
         WakeSummary(recovered, reconciled, stagedAutomatic, invoked, moreWork, nextWorkAtEpochMillis = if (ready) now() else dueAt)
+    }
+
+    /**
+     * Queues the next automatic item: what discovery finds first, so new photos never wait behind conversions; then, when
+     * discovery has nothing and no upload is in flight, one converted copy of a file iCloud refuses. A conversion runs
+     * alone so that a run stopped mid-conversion never cuts an upload short; files over [maxInputBytes] wait for a run
+     * that can finish them.
+     */
+    private suspend fun stageAutomatic(binding: AccountBinding, uploading: Boolean, maxInputBytes: Long): Int {
+        val discovered = intake.discoverAndStageAutomatic(binding)
+        if (discovered > 0 || uploading || !authority.mayBackUp()) return discovered
+        val enrollment = authority.currentEnrollment(binding) ?: return 0
+        return conversions.convertNext(binding, enrollment, maxInputBytes)
     }
 
     /** Reads or attaches a few motion photo videos whose stills are backed up. */
@@ -331,6 +352,14 @@ class DefaultPhotoCompanion(
             runSuspendCatching { scheduler.scheduleSoon() }
         }
 
+        override suspend fun conversionSummary(): ConversionSummary =
+            accounts.synchronize()?.let { conversions.summary(it) } ?: ConversionSummary()
+
+        override suspend fun convertSkipped(groups: Set<ConversionGroupKind>): Int {
+            val binding = accounts.requireActive()
+            return conversions.queue(binding, groups).also { if (it > 0) runSuspendCatching { scheduler.scheduleSoon() } }
+        }
+
         override suspend fun userUploadProgress(sinceEpochMillis: Long): TransferProgress {
             val account = accountDao.findActiveAccount() ?: return TransferProgress(0, 0)
             val total = transferDao.countManualInRun(account.accountId, sinceEpochMillis)
@@ -354,6 +383,14 @@ class DefaultPhotoCompanion(
     }
 
     private fun toTransferView(row: TransferProjection, part: MotionPhotoPartEntity?): TransferView {
+        // A file waiting to be converted is on its way, not skipped.
+        if (row.state == TransferState.UNSUPPORTED && row.message == StoredMessage.WAITING_TO_CONVERT.code) {
+            return TransferView(
+                id = TransferId(row.transferId), mediaId = row.mediaId, displayName = row.displayName, state = TransferViewState.WAITING,
+                byteCount = row.byteCount, updatedAtEpochMillis = row.updatedAtEpochMillis, verifiedAtEpochMillis = null,
+                message = row.message, automatic = row.authorityType == AUTHORITY_AUTOMATIC,
+            )
+        }
         val view = TransferView(
             id = TransferId(row.transferId),
             mediaId = row.mediaId,

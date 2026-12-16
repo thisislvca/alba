@@ -22,6 +22,7 @@ import me.lvca.alba.app.testing.testAlbaActions
 import me.lvca.alba.app.transfers.BackupSetup
 import me.lvca.alba.app.transfers.TransferState
 import me.lvca.alba.app.ui.account.BackupDisclosure
+import me.lvca.alba.app.ui.account.ConvertFormatsSheet
 import me.lvca.alba.app.ui.account.ICloudAccountScreen
 import me.lvca.alba.app.ui.account.ProfilePage
 import me.lvca.alba.app.ui.collections.AlbumChooser
@@ -197,6 +198,11 @@ abstract class UiCheckTests(private val darkTheme: Boolean = false, private val 
         }
         compose.waitUntil { compose.onAllNodesWithTag("shared-section-settings").fetchSemanticsNodes().isNotEmpty() }
         check("Manage shared album")
+    }
+
+    @Test fun convertFormatsSheet() {
+        show { ConvertFormatsSheet(ScreenshotFixtures.convertPrompt, convert = {}, dismiss = {}) }
+        check("Upload converted copies")
     }
 
     @Test fun albumChooser() {

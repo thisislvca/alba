@@ -665,6 +665,44 @@ interface TransferDao {
     @Query("UPDATE transfers SET message = :message, updatedAtEpochMillis = :now WHERE transferId = :transferId AND state = 'UNSUPPORTED'")
     suspend fun updateSkipReason(transferId: String, message: String, now: Long): Int
 
+    /**
+     * Skipped automatic items with one of [messages], of [maxBytes] at most, oldest first: the files a conversion may be
+     * queued or made for. Only rows with no attempt: nothing of them is in iCloud.
+     */
+    @Query(
+        """
+        SELECT t.* FROM transfers t JOIN staged_sources s ON s.stagedSourceId = t.stagedSourceId
+        WHERE t.accountId = :accountId AND t.state = 'UNSUPPORTED' AND t.authorityType = 'AUTOMATIC' AND t.activeAttemptId IS NULL
+          AND t.message IN (:messages) AND s.byteCount <= :maxBytes
+        ORDER BY t.createdAtEpochMillis, t.transferId
+        """,
+    )
+    suspend fun findSkippedWith(accountId: String, messages: List<String>, maxBytes: Long = Long.MAX_VALUE): List<TransferEntity>
+
+    /** How many [findSkippedWith] finds. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM transfers t JOIN staged_sources s ON s.stagedSourceId = t.stagedSourceId
+        WHERE t.accountId = :accountId AND t.state = 'UNSUPPORTED' AND t.authorityType = 'AUTOMATIC' AND t.activeAttemptId IS NULL
+          AND t.message IN (:messages) AND s.byteCount <= :maxBytes
+        """,
+    )
+    suspend fun countSkippedWith(accountId: String, messages: List<String>, maxBytes: Long = Long.MAX_VALUE): Int
+
+    /**
+     * Queues a converted copy of a stopped item that sent nothing (a skipped file, a failed conversion, or a converted
+     * copy whose staged file is gone): it waits, skipped, until backup converts it.
+     */
+    @Query(
+        """
+        UPDATE transfers
+        SET state = 'UNSUPPORTED', stateVersion = stateVersion + 1, failureReason = NULL, notBeforeEpochMillis = NULL,
+            message = :message, updatedAtEpochMillis = :now
+        WHERE transferId = :transferId AND state IN ('NEEDS_ATTENTION', 'UNSUPPORTED') AND activeAttemptId IS NULL
+        """,
+    )
+    suspend fun queueConversion(transferId: String, now: Long, message: String): Int
+
     /** Items that stopped before any attempt was armed: nothing reached Apple, so staging them again is safe. */
     @Query(
         """
@@ -694,11 +732,12 @@ interface TransferDao {
     @Query("SELECT DISTINCT mediaId FROM transfers WHERE accountId = :accountId AND mediaId IS NOT NULL")
     suspend fun findJournaledMediaIds(accountId: String): List<String>
 
-    /** Automatic transfers still on their way: queued, sending or being checked in iCloud. */
+    /** Automatic transfers still on their way: waiting to be converted, queued, sending or being checked in iCloud. */
     @Query(
         """
         SELECT COUNT(*) FROM transfers WHERE accountId = :accountId AND authorityType = 'AUTOMATIC'
-          AND state IN ('READY', 'SENDING', 'OUTCOME_UNKNOWN', 'RECONCILING', 'READ_FAILURE')
+          AND (state IN ('READY', 'SENDING', 'OUTCOME_UNKNOWN', 'RECONCILING', 'READ_FAILURE')
+               OR (state = 'UNSUPPORTED' AND message = 'waiting_to_convert'))
         """,
     )
     suspend fun countActiveAutomatic(accountId: String): Int
@@ -740,6 +779,9 @@ interface TransferDao {
 
     @Query("SELECT * FROM discovery_failures WHERE accountId = :accountId AND mediaId = :mediaId")
     suspend fun findDiscoveryFailure(accountId: String, mediaId: String): DiscoveryFailureEntity?
+
+    @Query("SELECT * FROM discovery_failures WHERE accountId = :accountId")
+    suspend fun findDiscoveryFailures(accountId: String): List<DiscoveryFailureEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDiscoveryFailure(failure: DiscoveryFailureEntity)

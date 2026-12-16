@@ -71,14 +71,15 @@ internal class UploadInvoker(
      * they upload calls [stageNext] to queue the items after them, so the next pass can start at once. [stageNext] is
      * also asked for an item when nothing is queued yet. Each upload is leased here, one after another, so no two take
      * the same item. A failure of one upload never cancels the others: it is rethrown once all have finished. Automatic
-     * items larger than [maxAutomaticBytes] are left queued for a run that can finish them.
+     * items larger than [maxAutomaticBytes] are left queued for a run that can finish them. [stageNext] is told whether
+     * uploads are in flight, so work a stopped run would cut short (a conversion) waits until none are.
      */
     suspend fun runRound(
         binding: AccountBinding,
         allowManual: Boolean,
         allowAutomatic: Boolean,
         maxAutomaticBytes: Long = Long.MAX_VALUE,
-        stageNext: suspend () -> Int,
+        stageNext: suspend (uploading: Boolean) -> Int,
     ): Round = supervisorScope {
         // A remote pause leaves every item queued as it is; nothing is sent, so nothing needs checking afterwards.
         if (isProtocolPaused()) return@supervisorScope Round(0, 0)
@@ -89,7 +90,7 @@ internal class UploadInvoker(
         // Stages items until one can start now; a large item staged first waits for a long run, so a few more are tried.
         suspend fun stageUntilLeasable(): Leased? {
             repeat(MAX_UPLOADS_IN_FLIGHT) {
-                val more = stageNext()
+                val more = stageNext(uploads.isNotEmpty())
                 staged += more
                 if (more == 0) return null
                 leaseNext(binding, allowManual, allowAutomatic, maxAutomaticBytes)?.let { return it }
@@ -102,7 +103,7 @@ internal class UploadInvoker(
         }
         // While those upload, prepare what comes next, a few items ahead at most.
         while (uploads.isNotEmpty() && aheadOfUploads(binding, maxAutomaticBytes) < MAX_UPLOADS_IN_FLIGHT) {
-            val more = stageNext()
+            val more = stageNext(true)
             staged += more
             if (more == 0) break
         }
@@ -342,7 +343,9 @@ internal class UploadInvoker(
      * lease to another pass (0). The lease is extended before each download, which can outlast [READY_LEASE_MILLIS].
      */
     private suspend fun lookInLibraryFirst(binding: AccountBinding, leased: TransferEntity, leaseToken: String, source: StagedSourceEntity): Int? {
-        if (leased.authorityType != AUTHORITY_AUTOMATIC || leased.existingCopyCheck != null) return null
+        // A converted copy was just encoded: nothing in iCloud can hold its bytes but its own earlier upload, which the
+        // journal already settles. It is never linked to another library item.
+        if (leased.authorityType != AUTHORITY_AUTOMATIC || leased.existingCopyCheck != null || source.isConverted) return null
         val enrolledAt = authority.currentEnrollment(binding)?.consentedAtEpochMillis
         val keepLease: suspend () -> Boolean = {
             transferDao.extendReadyLease(leased.transferId, leaseToken, now() + ExistingCopyCheck.COMPARE_LEASE_MILLIS) == 1

@@ -66,7 +66,8 @@ interface VerificationDao {
 
     /**
      * Phone items still in the gallery, not in Android's trash, with a current proof for the active account: what
-     * "Free up space" offers. The newest proof per item counts once.
+     * "Free up space" offers. The newest proof per item counts once. An item whose iCloud copy is a conversion is never
+     * offered: iCloud does not hold its original.
      */
     @Query(
         """
@@ -74,6 +75,10 @@ interface VerificationDao {
         JOIN accounts a ON a.accountId = p.accountId AND a.active = 1
         JOIN catalog_items c ON c.mediaId = p.mediaId AND c.origin = 'DEVICE' AND c.isTrashed = 0
         WHERE p.invalidatedAtEpochMillis IS NULL AND p.mediaId IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM verification_proofs q JOIN staged_sources s ON s.stagedSourceId = q.stagedSourceId
+            WHERE q.mediaId = p.mediaId AND q.accountId = p.accountId AND s.originalAcquisition = 'CONVERTED'
+          )
         GROUP BY p.mediaId
         ORDER BY MIN(c.capturedAtEpochMillis), p.mediaId
         """,
