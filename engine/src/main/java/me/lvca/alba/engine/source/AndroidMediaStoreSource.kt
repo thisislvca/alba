@@ -77,6 +77,16 @@ class AndroidMediaStoreSource(
         )
     }
 
+    override suspend fun openMediaStoreBytes(contentUri: String): java.io.InputStream? = withContext(Dispatchers.IO) {
+        val uri = contentUri.toUri()
+        if (uri.authority != MediaStore.AUTHORITY) return@withContext null
+        val originalFormatRequested = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        // The exact original, with its location, as uploads read it; without location access, what Android allows.
+        runCatching { openExactStream(MediaStore.setRequireOriginal(uri), originalFormatRequested) }
+            .recoverCatching { if (it is SecurityException) openExactStream(uri, originalFormatRequested) else throw it }
+            .getOrNull()
+    }
+
     override suspend fun hashMediaStoreItem(
         contentUri: String,
         expectedRevision: String,

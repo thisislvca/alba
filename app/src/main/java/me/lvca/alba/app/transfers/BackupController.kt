@@ -27,6 +27,8 @@ import me.lvca.alba.app.platform.PHONE_TRASH_LIMIT
 import me.lvca.alba.engine.model.BackupChange
 import me.lvca.alba.engine.model.BackupProgress
 import me.lvca.alba.engine.model.BackupSettings
+import me.lvca.alba.engine.model.ConversionGroupKind
+import me.lvca.alba.engine.model.ConversionSummary
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.PhotoCompanion
 import me.lvca.alba.engine.model.StoredMessage
@@ -58,12 +60,13 @@ internal class BackupController(
     private val progress = MutableStateFlow<BackupProgress?>(null)
     private val folders = MutableStateFlow<List<DeviceFolder>?>(null)
     private val freeUp = MutableStateFlow(FreeUpSpaceState())
+    private val conversions = MutableStateFlow<ConversionSummary?>(null)
     private var freeUpJob: Job? = null
 
     /** A free-up run started in this process. A run left from before a restart is offered, never resumed on its own. */
     private var runActive = false
 
-    val extras: Flow<BackupExtras> = combine(preferences.settings, progress, folders, freeUp, ::BackupExtras)
+    val extras: Flow<BackupExtras> = combine(preferences.settings, progress, folders, freeUp, conversions, ::BackupExtras)
 
     init {
         // A run left by a killed process, not waiting for Android's answer: ask before continuing it.
@@ -102,6 +105,32 @@ internal class BackupController(
             } catch (expected: Exception) {
                 emptyList()
             }
+        }
+    }
+
+    /** Reads which skipped files backup could convert, from their bytes, for the "Upload converted copies?" prompt. */
+    fun loadConversions() {
+        scope.launch {
+            conversions.value = try { withContext(io) { photos.backup.conversionSummary() } } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (expected: Exception) {
+                ConversionSummary()
+            }
+        }
+    }
+
+    /** Queues converted copies of the skipped files in [groups]; backup converts and uploads them one at a time. */
+    fun convertSkipped(groups: Set<ConversionGroupKind>) {
+        scope.launch {
+            try {
+                withContext(io) { photos.backup.convertSkipped(groups) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (expected: Exception) {
+                messages.show(expected.toUserMessage(R.string.message_could_not_finish_pending_photo_work))
+            }
+            conversions.value = null
+            refreshBackupStatus()
         }
     }
 

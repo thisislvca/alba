@@ -81,7 +81,7 @@ internal class VerifiedPhotoTrash(
             if (allowPartial && reached > 0 && chunkFull) break
             val mediaId = ordered[reached]
             onProgress(reached, ordered.size)
-            val refusal = if (!allowPartial) checkExact(binding, proposalId, mediaId) { checked += it } else {
+            val refusal = convertedCopy(binding, mediaId) ?: if (!allowPartial) checkExact(binding, proposalId, mediaId) { checked += it } else {
                 // One unreadable item stays on the phone; the rest of the batch is still checked.
                 runSuspendCatching { checkExact(binding, proposalId, mediaId) { checked += it } }.getOrElse(::refusalFor)
             }
@@ -122,6 +122,16 @@ internal class VerifiedPhotoTrash(
         consentDeadlines[proposalId] = consentDeadline
         return ReclaimProposal(ReclaimProposalId(proposalId), checked.map { it.mediaId }.toSet(), expiresAt,
             refusals = refusals, unchecked = unchecked)
+    }
+
+    /**
+     * Why [mediaId] stays on the phone without a check when iCloud holds a converted copy of it rather than its original:
+     * the phone keeps the only original. Null for any other item.
+     */
+    private suspend fun convertedCopy(binding: AccountBinding, mediaId: String): String? {
+        val proof = verificationDao.findCurrentProof(mediaId, binding.accountId) ?: return null
+        return StoredMessage.ICLOUD_HAS_A_CONVERTED_COPY_THE_ORIGINAL_STAYS.code
+            .takeIf { transferDao.findStagedSource(proof.stagedSourceId)?.isConverted == true }
     }
 
     /**

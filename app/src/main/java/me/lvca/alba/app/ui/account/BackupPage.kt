@@ -53,6 +53,7 @@ import me.lvca.alba.app.ui.designsystem.AlbaInfoToggle
 import me.lvca.alba.app.ui.designsystem.AlbaListGroup
 import me.lvca.alba.app.ui.designsystem.AlbaListItem
 import me.lvca.alba.app.ui.designsystem.AlbaListRow
+import me.lvca.alba.app.ui.designsystem.AlbaOutsideListGroup
 import me.lvca.alba.app.ui.designsystem.AlbaProgressRing
 import me.lvca.alba.app.ui.designsystem.AlbaReveal
 import me.lvca.alba.app.ui.designsystem.AlbaStatusChip
@@ -74,6 +75,7 @@ import me.lvca.alba.engine.model.BackupScope
 import me.lvca.alba.engine.model.BackupView
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.MotionPhotoMode
+import me.lvca.alba.engine.model.TransferFailureReason
 import me.lvca.alba.engine.model.TransferViewState
 import me.lvca.alba.protocol.account.ICloudAccountState
 import me.lvca.alba.protocol.account.SessionStatus
@@ -356,7 +358,21 @@ private fun FailedItems(transfers: TransferState, session: SessionState, actions
     val groups = failureGroups(transfers, session.network)
     if (groups.isEmpty()) return
     val failed = groups.flatMap { it.items }
-    FailureGroups(groups, actions, actions::enableAutomaticBackup, showItems = true, itemLimit = FAILED_ROWS)
+    var convert by rememberSaveable { mutableStateOf(false) }
+    val refused = groups.filter { it.reason == TransferFailureReason.FORMAT_NOT_SUPPORTED }.flatMap { it.items }.map { it.id }
+    // What the skipped files hold is read from their bytes, again whenever the group changes, so the prompt is ready.
+    if (refused.isNotEmpty()) LaunchedEffect(refused) { actions.loadConversions() }
+    FailureGroups(groups, actions, actions::enableAutomaticBackup, showItems = true, itemLimit = FAILED_ROWS, onConvert = {
+        actions.loadConversions()
+        convert = true
+    })
+    val conversions = transfers.conversions
+    if (convert && conversions != null) {
+        ConvertFormatsSheet(conversions.toPromptState(), convert = { chosen ->
+            convert = false
+            actions.convertSkipped(chosen)
+        }, dismiss = { convert = false })
+    }
     Spacer(Modifier.height(AlbaSpacing.lg))
     if (failed.any { it.retryable }) {
         Button(onClick = actions::retryAllTransfers, modifier = Modifier.fillMaxWidth().testTag("backup-retry-all")) {
@@ -381,6 +397,7 @@ private fun BackupSettingsCard(transfers: TransferState, folders: Boolean, actio
         SettingSwitch(stringResource(R.string.backup_pause), AlbaIcons.Pause,
             settings.paused, "backup-pause") { actions.setBackupSettings(settings.copy(paused = it)) }
         MotionPhotosSetting(settings.motionPhotos) { actions.setBackupSettings(settings.copy(motionPhotos = it)) }
+        UnsupportedFilesSetting(settings.unsupportedFiles) { actions.setBackupSettings(settings.copy(unsupportedFiles = it)) }
         if (folders) {
             LaunchedEffect(Unit) { actions.loadDeviceFolders() }
             val names = backedUpFolderNames(settings.deviceFolders, transfers.deviceFolders, stringResource(R.string.backup_screenshots_folder))
@@ -408,19 +425,21 @@ internal fun MotionPhotosSetting(current: MotionPhotoMode, choose: (MotionPhotoM
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(R.string.backup_motion_photos_intro))
-                Column(Modifier.selectableGroup().testTag("motion-photos-options")) {
-                    MotionPhotoMode.entries.forEach { option ->
-                        AlbaListRow(
-                            title = option.label(),
-                            subtitle = option.detail(),
-                            selected = option == current,
-                            onClick = { open = false; if (option != current) choose(option) },
-                            leading = { RadioButton(selected = option == current, onClick = null) },
-                            leadingSize = null,
-                            contentPadding = PaddingValues(vertical = 4.dp),
-                            minHeight = 48.dp,
-                            modifier = Modifier.testTag("motion-photos-option-${option.tagId}"),
-                        )
+                AlbaOutsideListGroup {
+                    Column(Modifier.selectableGroup().testTag("motion-photos-options")) {
+                        MotionPhotoMode.entries.forEach { option ->
+                            AlbaListRow(
+                                title = option.label(),
+                                subtitle = option.detail(),
+                                selected = option == current,
+                                onClick = { open = false; if (option != current) choose(option) },
+                                leading = { RadioButton(selected = option == current, onClick = null) },
+                                leadingSize = null,
+                                contentPadding = PaddingValues(vertical = 4.dp),
+                                minHeight = 48.dp,
+                                modifier = Modifier.testTag("motion-photos-option-${option.tagId}"),
+                            )
+                        }
                     }
                 }
             }

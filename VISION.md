@@ -13,7 +13,7 @@ Alba is a free, open-source Android photo app for teens aged 13 and older and ad
 ## Current priorities
 
 - Complete Play Store setup and make review and testing straightforward.
-- Make backup work like Google Photos: the whole library is included by default, new photos back up within seconds even with Alba closed, and every item reaches iCloud reliably with its original file and correct date. How it is verified: [docs/backup.md](docs/backup.md).
+- Make backup work like Google Photos: the whole library is included by default, new photos back up within seconds even with Alba closed, and every item reaches iCloud reliably with its original file and correct date; a format iCloud refuses goes as a converted copy only when the user allows it, and its original stays on the phone. How it is verified: [docs/backup.md](docs/backup.md).
 - Keep deleting phone copies (Free up space) out of release builds until backup is proven on real accounts.
 - Start at iCloud sign-in. There is no demo library: tests, store screenshots and benchmarks run on a fake signed-in account that never reaches Apple.
 - Keep photo browsing, sync and account handling reliable.

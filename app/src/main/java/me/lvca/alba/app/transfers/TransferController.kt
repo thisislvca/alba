@@ -46,6 +46,7 @@ import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.BackupSetupEffect
 import me.lvca.alba.engine.model.BackupView
 import me.lvca.alba.engine.model.BatchItem
+import me.lvca.alba.engine.model.ConversionSummary
 import me.lvca.alba.engine.model.DeviceFolder
 import me.lvca.alba.engine.model.FreeUpSpaceCandidates
 import me.lvca.alba.engine.model.MediaOrigin
@@ -67,6 +68,8 @@ data class TransferState(
     /** Folders on the phone that backup can include; null until listed. */
     val deviceFolders: List<DeviceFolder>? = null,
     val freeUpSpace: FreeUpSpaceState = FreeUpSpaceState(),
+    /** The skipped files backup could convert, read from their bytes; null until read. */
+    val conversions: ConversionSummary? = null,
 )
 
 /** "Free up space": what can leave the phone, and the batch re-check in progress. */
@@ -89,6 +92,7 @@ internal data class BackupExtras(
     val progress: BackupProgress?,
     val folders: List<DeviceFolder>?,
     val freeUpSpace: FreeUpSpaceState,
+    val conversions: ConversionSummary? = null,
 )
 
 /** Automatic backup setup the user started: the disclosure to accept, then the permissions Android must grant. */
@@ -145,6 +149,7 @@ internal class TransferController(
             backupProgress = extra.progress,
             deviceFolders = extra.folders,
             freeUpSpace = extra.freeUpSpace,
+            conversions = extra.conversions,
         )
     }.stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), TransferState())
 

@@ -106,6 +106,7 @@ import me.lvca.alba.app.work.canNotify
 import me.lvca.alba.engine.companion.BatchAction
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.CacheLimit
+import me.lvca.alba.engine.model.ConversionGroupKind
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.GalleryQuery
 import me.lvca.alba.engine.model.LocalMediaCategory
@@ -938,6 +939,8 @@ private class AlbaRootActions(
     override fun accountPageShown() = account.accountPageShown()
     override fun setBackupSettings(settings: BackupSettings) = transfers.backup.setBackupSettings(settings)
     override fun loadDeviceFolders() = transfers.backup.loadDeviceFolders()
+    override fun loadConversions() = transfers.backup.loadConversions()
+    override fun convertSkipped(groups: Set<ConversionGroupKind>) = transfers.backup.convertSkipped(groups)
     override fun refreshBackupStatus() = transfers.backup.refreshBackupStatus()
     override fun loadFreeUpSpace() = transfers.backup.loadFreeUpSpace()
     override fun retryAfterStorageFull() = transfers.backup.retryAfterStorageFull()

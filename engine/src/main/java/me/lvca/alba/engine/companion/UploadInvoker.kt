@@ -342,7 +342,9 @@ internal class UploadInvoker(
      * lease to another pass (0). The lease is extended before each download, which can outlast [READY_LEASE_MILLIS].
      */
     private suspend fun lookInLibraryFirst(binding: AccountBinding, leased: TransferEntity, leaseToken: String, source: StagedSourceEntity): Int? {
-        if (leased.authorityType != AUTHORITY_AUTOMATIC || leased.existingCopyCheck != null) return null
+        // A converted copy was just encoded: nothing in iCloud can hold its bytes but its own earlier upload, which the
+        // journal already settles. It is never linked to another library item.
+        if (leased.authorityType != AUTHORITY_AUTOMATIC || leased.existingCopyCheck != null || source.isConverted) return null
         val enrolledAt = authority.currentEnrollment(binding)?.consentedAtEpochMillis
         val keepLease: suspend () -> Boolean = {
             transferDao.extendReadyLease(leased.transferId, leaseToken, now() + ExistingCopyCheck.COMPARE_LEASE_MILLIS) == 1

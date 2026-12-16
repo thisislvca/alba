@@ -106,14 +106,22 @@ internal object TiffHeader {
     fun isRaw(prefix: ByteArray): Boolean {
         val window = ByteWindow(prefix, littleEndian = prefix.firstOrNull() == 'I'.code.toByte())
         if (window.text(FIRST_IFD_AT, CR2_MARKER.length) == CR2_MARKER) return true
-        val ifd = window.u32(IFD_OFFSET_AT).takeIf { it >= FIRST_IFD_AT && it < window.size }?.toInt() ?: return false
-        val tags = (0 until window.u16(ifd).coerceAtLeast(0))
-            .map { window.u16(ifd + COUNT_SIZE + it * ENTRY_SIZE) }
-            .takeWhile { it >= 0 }
-            .toSet()
+        val tags = firstIfdTags(prefix)
         // A TIFF from a scanner or an editor has no camera make; NEF, ARW and other TIFF-based RAWs do, and keep
         // their raw data in sub-IFDs. Without a DNG version, a camera make with sub-IFDs is read as RAW.
         return DNG_VERSION_TAG in tags || (MAKE_TAG in tags && SUB_IFDS_TAG in tags)
+    }
+
+    /** Whether [prefix] is a DNG: a TIFF whose first IFD carries a DNG version. */
+    fun isDng(prefix: ByteArray): Boolean = DNG_VERSION_TAG in firstIfdTags(prefix)
+
+    private fun firstIfdTags(prefix: ByteArray): Set<Int> {
+        val window = ByteWindow(prefix, littleEndian = prefix.firstOrNull() == 'I'.code.toByte())
+        val ifd = window.u32(IFD_OFFSET_AT).takeIf { it >= FIRST_IFD_AT && it < window.size }?.toInt() ?: return emptySet()
+        return (0 until window.u16(ifd).coerceAtLeast(0))
+            .map { window.u16(ifd + COUNT_SIZE + it * ENTRY_SIZE) }
+            .takeWhile { it >= 0 }
+            .toSet()
     }
 }
 

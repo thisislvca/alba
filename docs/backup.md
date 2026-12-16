@@ -4,7 +4,7 @@ How Alba backs up the phone's photos to iCloud, and what "Backed up" promises. F
 
 ## Pipeline
 
-1. **Discover.** `TransferIntake.discoverAndStageAutomatic` reads MediaStore from a checkpoint: what was added since enrollment first, then (when chosen) the existing library, newest first. Formats iCloud.com does not take are recorded as skipped, with the reason.
+1. **Discover.** `TransferIntake.discoverAndStageAutomatic` reads MediaStore from a checkpoint: what was added since enrollment first, then (when chosen) the existing library, newest first. Formats iCloud.com does not take are recorded as skipped, with the reason; a converted copy may take their place (Converted copies, below).
 2. **Queue.** Each item becomes a `READY` transfer with its exact size and SHA-256. A MediaStore original is read where it is (`InPlaceOriginals`): one read hashes it, checks its format and reads its capture time, with no private copy. Anything that cannot be read in place is staged as a private copy (`UploadStagingStore`), as below.
 3. **Look first.** An automatic item is looked up in the synced library (`ExistingCopyCheck`); an exact copy already there is linked without uploading.
 4. **Upload.** `UploadInvoker.runRound` starts up to three uploads per account at once (`MAX_UPLOADS_IN_FLIGHT`), each holding a write slot and an upload permit, while discovery queues up to three items ahead. Arming an attempt takes the slot in the same transaction that moves the transfer to `SENDING`, so an attempt is sent at most once. The protocol does `createUploadUrl`, one PUT of the whole file, then `putAsset`, saving each phase in its own encrypted journal row per attempt.
@@ -42,7 +42,7 @@ The one residual risk is a bug on Apple's side after the receipt: the stored ori
 
 ### Byte check: before a phone copy is deleted
 
-`ByteCheck` downloads the iCloud original afresh and compares every byte, by count and SHA-256, with the phone's file. Free up space (debug-only, `FREE_UP_SPACE_ENABLED`) runs it on each item right before Android's trash request. Only items that pass are offered, and their proof becomes method `BYTES`. An item whose iCloud original differs stays on the phone and its proof is invalidated with `BYTE_CHECK_FAILED`, so it is never offered again. A failed read keeps the item without flagging it.
+`ByteCheck` downloads the iCloud original afresh and compares every byte, by count and SHA-256, with the phone's file. Free up space (debug-only, `FREE_UP_SPACE_ENABLED`) runs it on each item right before Android's trash request. Only items that pass are offered, and their proof becomes method `BYTES`. An item whose iCloud copy is a conversion is never offered, nor checked: iCloud does not hold its original. An item whose iCloud original differs stays on the phone and its proof is invalidated with `BYTE_CHECK_FAILED`, so it is never offered again. A failed read keeps the item without flagging it.
 
 The byte check also verifies an attempt that has no receipt (one from before receipts were kept), and backs the existing-copy link, which compares before linking.
 
@@ -62,7 +62,7 @@ An upload iCloud could not process (`UploadProcessingStatus.Failed`) is recorded
 - **A failed byte transfer starts again from the beginning.** An attempt whose PUT failed never registered a photo (its journal stops before `REGISTERING`), so Reconciler lets it go once a complete read of the changes since it started shows no copy. The transfer is queued again for a fresh attempt, which asks `createUploadUrl` for a fresh URL. It waits 1, 5, 15 and 60 minutes, then once a day (`Reconciler.retryBackoffMillis`), for as long as it takes; "Retry now" skips the wait.
 - **An expired URL is never used.** `createUploadUrl`'s URL lasts about 15 minutes. A reservation saved in the journal records when it was made, and an attempt resumed from `RESERVED` after that (or one saved before the time was kept) reserves again before sending any byte.
 - **Large items need a long run.** An automatic item over 100 MB (`LARGE_ITEM_BYTES`) starts, or resumes, only in a foreground backup run (`BackupDrain`, `WakeReason.LONG_RUNNING`) on an unmetered network. The 6-minute background budget would always cut it off. A run with a large item queued asks to be a foreground run; Android may refuse that while Alba is in the background, and the item then waits for a run that is allowed. The user's own uploads are not limited.
-- **Only clear permanent errors stop retries**, each recorded with its reason (`TransferEntity.failureReason` and the message): a format iCloud.com does not take (skipped at discovery), iCloud refusing the file at registration (a 400, 415 or 422 for that file) or failing to process it, and a phone file that is gone. Everything else is retried.
+- **Only clear permanent errors stop retries**, each recorded with its reason (`TransferEntity.failureReason` and the message): a format iCloud.com does not take (skipped at discovery), a conversion that failed, iCloud refusing the file at registration (a 400, 415 or 422 for that file) or failing to process it, and a phone file that is gone. Everything else is retried.
 
 ## No resumable upload
 
@@ -73,6 +73,26 @@ An upload that stops mid-PUT starts its bytes again; there is no ranged or resum
 - CloudKit's documentation describes asset upload as one request to the URL it hands out, with no chunked or ranged variant.
 
 What Alba does resume is the attempt: the journal records `RESERVED`, `RECEIPT_SAVED` and `ACCEPTED`, so a crash after the bytes were received registers the saved receipt instead of sending the bytes again.
+
+## Converted copies
+
+iCloud.com's library takes JPEG, PNG, HEIC, still WebP, MP4 and MOV. Other formats upload their bytes but `putAsset` answers 415 (checked live for TIFF, GIF and DNG), so the only way into iCloud is a copy in a format it takes. The "Files iCloud doesn't accept" setting decides: **Ask** (default: skipped as before, and the Backup page's "Format not supported" group offers the groups to convert), **Convert** (every convertible skipped file is converted as backup finds it) or **Keep on phone** (nothing is converted).
+
+| Original, told from its bytes | Copy |
+| --- | --- |
+| DNG | HEIC at quality 95 (`HeifWriter`), or JPEG 95 without an HEVC encoder |
+| AVIF (Android 12+) | HEIC, as DNG |
+| Still GIF, BMP, TIFF | PNG. TIFF is read by Alba's own baseline reader (`TiffDecoder`: strips, 1 to 16 bits, gray, RGB(A), palette, none, PackBits, LZW or Deflate) |
+| Animated GIF | H.264 MP4, each frame at its own time (`GifDecoder`, MediaCodec) |
+| WebM, Matroska, 3GP, M4V | H.264/AAC MP4 (Media3 Transformer) |
+| Other RAW (CR2, CR3, NEF, ARW…), AVI, image sequences, animated AVIF | none: they stay on the phone |
+
+A RAW saved beside its JPEG is not converted: the JPEG backs up, and the copy would be the same photo twice.
+
+- **The original never changes.** It is read into a private workspace, converted there, and the copy is staged once as a private original (`originalAcquisition` `CONVERTED`), which uploads, is hashed as sent and is verified by Apple's receipt like any staged copy. "Backed up" for such an item means its converted copy is verified. Photos keep their EXIF (capture time, offset, GPS, camera; orientation 1 when the decoder turned the pixels upright), and the upload gives iCloud the original's capture time, never the conversion's. The copy's name is the original's with the new extension.
+- **A copy is made once.** Encoders never write the same bytes twice, so a copy that may have reached iCloud is never made again: its staged file stays until the transfer is verified or let go, so a resumed, retried or healed upload sends the same bytes; an uncertain upload suppresses the item's `converted:` lineage, and no other copy is made while it does. Retry sends the staged copy while Alba has it, and converts afresh only a row with no attempt in flight (nothing of it is in iCloud).
+- **It is the phone item's backup.** The transfer keeps the original's phone item, so the gallery and progress count it, but the existing-copy check never links it to another library item, and Free up space never offers the original.
+- **One at a time, inside the backup run.** New photos are discovered first; then one file is converted per staging step, under the run's constraints and budget, cancellable. A copy over 100 MB follows the large-item rule. A file Alba can't convert keeps its row ("can't convert this format"); a conversion that fails ends as "Couldn't convert this file" without holding up the queue; a full phone is a pause, as for staging.
 
 ## Motion photos
 
@@ -132,4 +152,4 @@ Pitfalls found while proving it:
 
 ### Diagnostics
 
-Backup reports to the app's opt-in diagnostics (Sentry, only while the user allows it and a DSN is set) through `BackupDiagnostics`; the engine never calls Sentry. Spans: each backup round, staging or reading in place, the upload, `putAsset`, the receipt match, each heal check, the motion photo read, the Live attach and its `assets/upload`, three POSTs, `records/modify` and re-read, and the byte check. Breadcrumbs: retries, backoff and healing decisions. Events: unexpected exceptions, receipt mismatches, uploads ending `AMBIGUOUS` or `NOT_OBSERVED`, Live attach failures (with CloudKit's `serverErrorCode` or the HTTP status), a byte check failing before deletion (fatal), and motion photo parse failures (format id only). Attributes are limited to phase, outcome, error class or code, media kind, motion format id, size bucket, counts and durations, and `BackupTelemetry.sanitize` drops anything that is not a short identifier, so no file name, path, record name, checksum, receipt, URL, account id, place or EXIF leaves the phone.
+Backup reports to the app's opt-in diagnostics (Sentry, only while the user allows it and a DSN is set) through `BackupDiagnostics`; the engine never calls Sentry. Spans: each backup round, staging or reading in place, each conversion (source and target format, size bucket), the upload, `putAsset`, the receipt match, each heal check, the motion photo read, the Live attach and its `assets/upload`, three POSTs, `records/modify` and re-read, and the byte check. Breadcrumbs: retries, backoff and healing decisions. Events: unexpected exceptions, receipt mismatches, uploads ending `AMBIGUOUS` or `NOT_OBSERVED`, Live attach failures (with CloudKit's `serverErrorCode` or the HTTP status), a byte check failing before deletion (fatal), and motion photo parse failures (format id only). Attributes are limited to phase, outcome, error class or code, media kind, motion format id, size bucket, counts and durations, and `BackupTelemetry.sanitize` drops anything that is not a short identifier, so no file name, path, record name, checksum, receipt, URL, account id, place or EXIF leaves the phone.

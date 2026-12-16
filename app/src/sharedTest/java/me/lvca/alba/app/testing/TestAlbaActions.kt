@@ -10,6 +10,7 @@ import me.lvca.alba.app.ui.ExternalUse
 import me.lvca.alba.engine.companion.BatchAction
 import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.CacheLimit
+import me.lvca.alba.engine.model.ConversionGroupKind
 import me.lvca.alba.engine.model.GalleryMedia
 import me.lvca.alba.engine.model.GalleryQuery
 import me.lvca.alba.engine.model.LocalMediaCategory
@@ -68,6 +69,7 @@ internal fun testAlbaActions(
     cancelUploads: () -> Unit = {},
     freeUpSpace: (List<String>) -> Unit = {},
     setBackupSettings: (BackupSettings) -> Unit = {},
+    convertSkipped: (Set<ConversionGroupKind>) -> Unit = {},
     openBackup: () -> Unit = {},
     openPermissions: () -> Unit = {},
     retryAfterStorageFull: () -> Unit = {},
@@ -97,6 +99,7 @@ internal fun testAlbaActions(
     val onRequestDevicePhotos = requestDevicePhotos; val onPickUpload = pickUpload; val onContinue = continuePastUnresolved
     val onMoveVerifiedPhotoToTrash = moveVerifiedPhotoToTrash; val onOpenAccount = openAccount
     val onOpenHidden = openHidden; val onSetHidden = setHidden; val onExpandBurst = expandBurst
+    val onConvertSkipped = convertSkipped
     val onRetry = retryTransfer; val onRetryAll = retryAllTransfers; val onCancelUploads = cancelUploads; val onFreeUp = freeUpSpace
     val onSettings = setBackupSettings; val onOpenBackup = openBackup; val onOpenPermissions = openPermissions; val onRetryStorage = retryAfterStorageFull
     val onEnableBackup = enableAutomaticBackup
@@ -120,6 +123,8 @@ internal fun testAlbaActions(
         override fun includeExistingInBackup() = onIncludeExisting()
         override fun accountPageShown() = Unit
         override fun loadDeviceFolders() = Unit
+        override fun loadConversions() = Unit
+        override fun convertSkipped(groups: Set<ConversionGroupKind>) = onConvertSkipped(groups)
         override fun refreshBackupStatus() = Unit
         override fun loadFreeUpSpace() = Unit
         override suspend fun sharedActivity(albumId: String, rank: Int) = onSharedActivity(albumId, rank)

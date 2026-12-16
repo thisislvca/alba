@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import me.lvca.alba.engine.cache.UploadStagingStore
+import me.lvca.alba.engine.convert.MediaConverter
 import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.database.CatalogItemEntity
 import me.lvca.alba.engine.model.AutomaticBackupPolicy
@@ -61,10 +62,11 @@ abstract class BackupHarness {
         protocolStatus: ProtocolStatusGate = ProtocolStatusGate.Open,
         largeItemBytes: Long = LARGE_ITEM_BYTES,
         diagnostics: BackupDiagnostics = BackupDiagnostics.None,
+        converter: MediaConverter = MediaConverter.None,
     ) = DefaultPhotoCompanion(
         database = database, originals = phone, staging = staging, protocol = icloud, scheduler = scheduler,
         now = { clock }, automaticBackupPolicy = policy, elapsedRealtime = elapsedRealtime, cloudLibrary = cloudLibrary,
-        protocolStatus = protocolStatus, largeItemBytes = largeItemBytes, diagnostics = diagnostics,
+        protocolStatus = protocolStatus, largeItemBytes = largeItemBytes, diagnostics = diagnostics, converter = converter,
     )
 
     /** [photos] with automatic backup turned on for [scope], as the user would through the setup flow. */

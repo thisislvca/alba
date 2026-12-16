@@ -15,6 +15,9 @@ enum class BackupPhase(val id: String) {
     LIVE_VIDEO_POST("live.video_post"),
     LIVE_RECORDS_MODIFY("live.records_modify"),
     LIVE_REREAD("live.reread"),
+
+    /** Converting a file iCloud refuses into a copy it takes. */
+    CONVERT("backup.convert"),
 }
 
 /** Something diagnostics are told about as an event of its own. */
@@ -49,6 +52,10 @@ enum class BackupAttribute(val id: String) {
     ERROR("error"),
     MEDIA_KIND("media_kind"),
     MOTION_FORMAT("motion_format"),
+
+    /** The format of a file being converted (`dng`, `gif_animated`, `webm`…) and the format of its copy. */
+    SOURCE_FORMAT("source_format"),
+    TARGET_FORMAT("target_format"),
     SIZE_BUCKET("size_bucket"),
     COUNT("count"),
     DURATION_MS("duration_ms"),

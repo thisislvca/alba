@@ -35,6 +35,7 @@ import me.lvca.alba.app.ui.designsystem.AlbaListRow
 import me.lvca.alba.app.ui.designsystem.AlbaListValue
 import me.lvca.alba.app.ui.designsystem.AlbaMeter
 import me.lvca.alba.app.ui.designsystem.AlbaMeterSegment
+import me.lvca.alba.app.ui.designsystem.AlbaOutsideListGroup
 import me.lvca.alba.app.ui.designsystem.AlbaStatusChip
 import me.lvca.alba.app.ui.designsystem.AlbaTone
 import me.lvca.alba.app.ui.designsystem.color
@@ -149,18 +150,20 @@ private fun <T : Enum<T>> LimitDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(explanation))
-                Column(Modifier.selectableGroup().testTag("$tag-options")) {
-                    options.forEach { option ->
-                        AlbaListRow(
-                            title = label(option),
-                            selected = option == current,
-                            onClick = { dismiss(); if (option != current) choose(option) },
-                            leading = { RadioButton(selected = option == current, onClick = null) },
-                            leadingSize = null,
-                            contentPadding = PaddingValues(vertical = 4.dp),
-                            minHeight = 48.dp,
-                            modifier = Modifier.testTag("$tag-${option.name}"),
-                        )
+                AlbaOutsideListGroup {
+                    Column(Modifier.selectableGroup().testTag("$tag-options")) {
+                        options.forEach { option ->
+                            AlbaListRow(
+                                title = label(option),
+                                selected = option == current,
+                                onClick = { dismiss(); if (option != current) choose(option) },
+                                leading = { RadioButton(selected = option == current, onClick = null) },
+                                leadingSize = null,
+                                contentPadding = PaddingValues(vertical = 4.dp),
+                                minHeight = 48.dp,
+                                modifier = Modifier.testTag("$tag-${option.name}"),
+                            )
+                        }
                     }
                 }
             }

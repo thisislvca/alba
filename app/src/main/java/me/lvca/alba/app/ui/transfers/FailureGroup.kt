@@ -85,7 +85,8 @@ private fun fallbackReason(state: TransferViewState): TransferFailureReason = wh
 /**
  * Each group as a stock grouped list: its reason as a coloured chip with how many items it holds, what it means behind
  * the info icon, the one action that fixes it, and, when [showItems], its items with their thumbnails, next try times
- * and an icon-only Retry. The Activity hero shows the groups without their items.
+ * and an icon-only Retry. The Activity hero shows the groups without their items. Given [onConvert], the "Format not
+ * supported" group offers to upload converted copies in place of trying again; "Retry all" still covers a retry.
  */
 @Composable
 internal fun FailureGroups(
@@ -95,6 +96,7 @@ internal fun FailureGroups(
     showItems: Boolean,
     now: Long = System.currentTimeMillis(),
     itemLimit: Int = Int.MAX_VALUE,
+    onConvert: (() -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AlbaSpacing.lg)) {
         groups.forEach { group ->
@@ -113,9 +115,15 @@ internal fun FailureGroups(
                         Text(group.reason.explanation(), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("backup-failure-explanation-$tag"))
                     }
-                    FixButton(group, actions, enableAutomaticBackup)
+                    if (onConvert != null && group.reason == TransferFailureReason.FORMAT_NOT_SUPPORTED) {
+                        FilledTonalButton(onClick = onConvert, modifier = Modifier.fillMaxWidth().testTag("backup-failure-convert")) {
+                            Text(stringResource(R.string.backup_fix_convert))
+                        }
+                    } else FixButton(group, actions, enableAutomaticBackup)
                 }
-                if (showItems) group.items.take(itemLimit).forEach { FailureRow(it, actions, now) }
+                // Sending the same bytes again can't change iCloud's answer, so a refused format offers no retry of its own.
+                val retry = group.reason != TransferFailureReason.FORMAT_NOT_SUPPORTED
+                if (showItems) group.items.take(itemLimit).forEach { FailureRow(it, actions, now, retry) }
             }
         }
     }
@@ -148,9 +156,12 @@ internal fun TransferFailureReason.icon(): ImageVector = when (this) {
     TransferFailureReason.LIVE_PHOTO_NOT_ATTACHED -> AlbaIcons.MotionPhotos
 }
 
-/** One item: its thumbnail and name, when it is tried again if it waits, and Retry as an icon where nothing was sent. */
+/**
+ * One item: its thumbnail and name, when it is tried again if it waits, and Retry as an icon where nothing was sent and
+ * [retry] allows it.
+ */
 @Composable
-private fun FailureRow(item: TransferView, actions: QueueActions, now: Long) {
+private fun FailureRow(item: TransferView, actions: QueueActions, now: Long, retry: Boolean) {
     AlbaListRow(
         title = item.displayName,
         onClick = null,
@@ -159,7 +170,7 @@ private fun FailureRow(item: TransferView, actions: QueueActions, now: Long) {
         leading = { TransferThumbnail(item) },
         leadingSize = null,
         trailing = {
-            if (item.retryable) RetryIconButton({ actions.retryTransfer(item.id) }, Modifier.testTag("retry-transfer-${item.id.value}"))
+            if (item.retryable && retry) RetryIconButton({ actions.retryTransfer(item.id) }, Modifier.testTag("retry-transfer-${item.id.value}"))
             if (item.state == TransferViewState.UNRESOLVED) {
                 // Never a blind retry: the upload may have reached iCloud, so skipping is the only choice offered.
                 TextButton(onClick = { actions.continuePastUnresolved(item.id) }, modifier = Modifier.testTag("skip-unresolved-${item.id.value}")) {

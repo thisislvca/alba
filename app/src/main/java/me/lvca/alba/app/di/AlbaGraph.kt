@@ -33,6 +33,7 @@ import me.lvca.alba.engine.cache.UploadStagingStore
 import me.lvca.alba.engine.companion.CatalogLibraryIndex
 import me.lvca.alba.engine.companion.DefaultPhotoCompanion
 import me.lvca.alba.engine.companion.GalleryBatchActions
+import me.lvca.alba.engine.convert.AndroidMediaConverter
 import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.database.RoomUploadCheckpointStore
 import me.lvca.alba.engine.model.MaintenanceWakeup
@@ -158,6 +159,8 @@ class AlbaGraph(context: Context, val diagnostics: SentryAlbaDiagnostics, overri
         scheduler = WorkManagerWakeupScheduler(appContext) { backupPreferences.settings.value },
         automaticBackupPolicy = AndroidAutomaticBackupPolicy(appContext, backupPreferences),
         protocolStatus = protocolStatus,
+        // Files iCloud refuses can back up as converted copies made with Android's codecs.
+        converter = AndroidMediaConverter(appContext),
         // Backup skips what the synced library already holds byte for byte.
         cloudLibrary = CatalogLibraryIndex(
             database = database,

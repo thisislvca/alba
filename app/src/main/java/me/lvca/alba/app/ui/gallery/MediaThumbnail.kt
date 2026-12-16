@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -122,6 +123,15 @@ private fun bitmapCache(kilobytes: Int) = object : LruCache<ThumbnailCacheKey, B
 
 private const val BYTES_PER_KB = 1_024
 
+/**
+ * How a small thumbnail outside the grid, such as a transfer row's, shows itself: [failureIcon] at its standard size in
+ * place of the tile's failure glyph, and [loadedTag] on the photo once it is drawn, so a test can wait for it.
+ */
+internal data class CompactThumbnail(val failureIcon: ImageVector, val loadedTag: String)
+
+/** Set around a [MediaThumbnail] that is a [CompactThumbnail]; null for grid tiles and the viewer. */
+internal val LocalCompactThumbnail = staticCompositionLocalOf<CompactThumbnail?> { null }
+
 /** The viewer's fitted photos go to their own cache, so they never evict the grid's tiles. */
 private val ThumbnailCacheKey.cache: LruCache<ThumbnailCacheKey, Bitmap>
     get() = if (fullImage) viewerMemoryCache else thumbnailMemoryCache
@@ -145,6 +155,7 @@ fun MediaThumbnail(
     reveal: TileReveal? = null,
 ) {
     val context = LocalContext.current
+    val compact = LocalCompactThumbnail.current
     var decodeFailure by remember(sharedMediaId ?: reference, sourceRevision) { mutableStateOf<ThumbnailFailure?>(null) }
     var localRetry by remember { mutableIntStateOf(0) }
     var decoding by remember { mutableStateOf(false) }
@@ -281,6 +292,7 @@ fun MediaThumbnail(
                     .sharedPhoto(sharedMediaId)
                     .fillMaxSize()
                     .then(if (sharedMediaId != null) Modifier.testTag("photo-${if (contentScale == ContentScale.Fit) "viewer" else "tile"}-$sharedMediaId") else Modifier)
+                    .then(if (compact != null) Modifier.testTag(compact.loadedTag) else Modifier)
                     .then(if (zoomable) Modifier.graphicsLayer {
                         scaleX = zoomState.zoom; scaleY = zoomState.zoom
                         translationX = zoomState.offset.x; translationY = zoomState.offset.y
@@ -301,7 +313,7 @@ fun MediaThumbnail(
                 else -> pageRetry
             }
             ThumbnailStatus(decodeFailure, decoding, hasReference = reference != null, fit = contentScale == ContentScale.Fit,
-                contentDescription, retry = retry)
+                contentDescription, retry = retry, failureIcon = compact?.failureIcon)
         }
     }
 }
@@ -313,7 +325,7 @@ fun MediaThumbnail(
  */
 @Composable
 private fun ThumbnailStatus(failure: ThumbnailFailure?, decoding: Boolean, hasReference: Boolean, fit: Boolean, contentDescription: String?,
-    retry: (() -> Unit)?) {
+    retry: (() -> Unit)?, failureIcon: ImageVector? = null) {
     val storageLow = LocalPreviewStorageLow.current
     val label = stringResource(when (failure) {
         ThumbnailFailure.ACCESS -> R.string.photo_access_lost
@@ -337,6 +349,9 @@ private fun ThumbnailStatus(failure: ThumbnailFailure?, decoding: Boolean, hasRe
     val tileGlyph = failure != null || (storageLow && !hasReference)
     if (fit) {
         if (LocalViewerPhotoPage.current?.statusVisible != false) ViewerPhotoStatus(decoding, icon, description, label, retry, decodeFailed = hasReference)
+    } else if (tileGlyph && failureIcon != null && failure != null) {
+        Icon(failureIcon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("tile-preview-problem"))
     } else if (tileGlyph) Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(12.dp).size(AlbaIconSize.large).testTag("tile-preview-problem"))
 }
