@@ -211,8 +211,8 @@ class DefaultPhotoCompanion(
             UploadInvoker.Round(0, 0)
         } else {
             diagnostics.traced(BackupPhase.ROUND) {
-                invoker.runRound(binding, allowManual, allowAutomatic, maxAutomaticBytes) {
-                    if (allowAutomatic) stageAutomatic(binding) else 0
+                invoker.runRound(binding, allowManual, allowAutomatic, maxAutomaticBytes) { uploading ->
+                    if (allowAutomatic) stageAutomatic(binding, uploading, maxAutomaticBytes) else 0
                 }
             }
         }
@@ -227,8 +227,9 @@ class DefaultPhotoCompanion(
             transferDao.earliestReconciliationDue(binding.accountId, now(), authority.mayUseNetwork()),
             transferDao.earliestRetryDue(binding.accountId, now(), allowAutomatic = authority.mayBackUp(), allowManual = false),
         ).minOrNull()
-        // While paused, queued items wait for the periodic wake rather than asking for another pass at once.
-        val ready = mayStartUpload() &&
+        // While paused, queued items wait for the periodic wake rather than asking for another pass at once. A file
+        // waiting to be converted asks for one too: conversions wait while uploads are in flight.
+        val ready = mayStartUpload() && (
             transferDao.countRunnableReady(
                 binding.accountId,
                 now(),
@@ -236,7 +237,8 @@ class DefaultPhotoCompanion(
                 allowAutomaticVideos = authority.canRun(binding, video = true),
                 allowManual = false,
                 maxAutomaticBytes = maxAutomaticBytes,
-            ) > 0
+            ) > 0 || (authority.mayBackUp() && conversions.hasConvertible(binding, maxAutomaticBytes))
+            )
         val moreWork = dueAt != null || ready
         if (ready) scheduler.scheduleSoon()
         else if (dueAt != null) scheduler.scheduleAt(dueAt)
@@ -245,13 +247,15 @@ class DefaultPhotoCompanion(
 
     /**
      * Queues the next automatic item: what discovery finds first, so new photos never wait behind conversions; then, when
-     * discovery has nothing, one converted copy of a file iCloud refuses.
+     * discovery has nothing and no upload is in flight, one converted copy of a file iCloud refuses. A conversion runs
+     * alone so that a run stopped mid-conversion never cuts an upload short; files over [maxInputBytes] wait for a run
+     * that can finish them.
      */
-    private suspend fun stageAutomatic(binding: AccountBinding): Int {
+    private suspend fun stageAutomatic(binding: AccountBinding, uploading: Boolean, maxInputBytes: Long): Int {
         val discovered = intake.discoverAndStageAutomatic(binding)
-        if (discovered > 0 || !authority.mayBackUp()) return discovered
+        if (discovered > 0 || uploading || !authority.mayBackUp()) return discovered
         val enrollment = authority.currentEnrollment(binding) ?: return 0
-        return conversions.convertNext(binding, enrollment)
+        return conversions.convertNext(binding, enrollment, maxInputBytes)
     }
 
     /** Reads or attaches a few motion photo videos whose stills are backed up. */

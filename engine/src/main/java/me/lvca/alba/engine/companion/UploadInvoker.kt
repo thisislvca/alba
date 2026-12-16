@@ -71,14 +71,15 @@ internal class UploadInvoker(
      * they upload calls [stageNext] to queue the items after them, so the next pass can start at once. [stageNext] is
      * also asked for an item when nothing is queued yet. Each upload is leased here, one after another, so no two take
      * the same item. A failure of one upload never cancels the others: it is rethrown once all have finished. Automatic
-     * items larger than [maxAutomaticBytes] are left queued for a run that can finish them.
+     * items larger than [maxAutomaticBytes] are left queued for a run that can finish them. [stageNext] is told whether
+     * uploads are in flight, so work a stopped run would cut short (a conversion) waits until none are.
      */
     suspend fun runRound(
         binding: AccountBinding,
         allowManual: Boolean,
         allowAutomatic: Boolean,
         maxAutomaticBytes: Long = Long.MAX_VALUE,
-        stageNext: suspend () -> Int,
+        stageNext: suspend (uploading: Boolean) -> Int,
     ): Round = supervisorScope {
         // A remote pause leaves every item queued as it is; nothing is sent, so nothing needs checking afterwards.
         if (isProtocolPaused()) return@supervisorScope Round(0, 0)
@@ -89,7 +90,7 @@ internal class UploadInvoker(
         // Stages items until one can start now; a large item staged first waits for a long run, so a few more are tried.
         suspend fun stageUntilLeasable(): Leased? {
             repeat(MAX_UPLOADS_IN_FLIGHT) {
-                val more = stageNext()
+                val more = stageNext(uploads.isNotEmpty())
                 staged += more
                 if (more == 0) return null
                 leaseNext(binding, allowManual, allowAutomatic, maxAutomaticBytes)?.let { return it }
@@ -102,7 +103,7 @@ internal class UploadInvoker(
         }
         // While those upload, prepare what comes next, a few items ahead at most.
         while (uploads.isNotEmpty() && aheadOfUploads(binding, maxAutomaticBytes) < MAX_UPLOADS_IN_FLIGHT) {
-            val more = stageNext()
+            val more = stageNext(true)
             staged += more
             if (more == 0) break
         }

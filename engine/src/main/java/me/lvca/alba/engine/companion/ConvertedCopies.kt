@@ -7,6 +7,7 @@ import me.lvca.alba.engine.cache.UploadStagingStore
 import me.lvca.alba.engine.convert.ConversionFailedException
 import me.lvca.alba.engine.convert.ConvertibleFormat
 import me.lvca.alba.engine.convert.MediaConverter
+import me.lvca.alba.engine.convert.TooLargeToConvertException
 import me.lvca.alba.engine.database.AlbaDatabase
 import me.lvca.alba.engine.database.BackupEnrollmentEntity
 import me.lvca.alba.engine.database.DiscoveryFailureEntity
@@ -96,19 +97,49 @@ internal class ConvertedCopies(
 
     /**
      * Converts at most one file and queues its copy: those the user asked for first, then, under "Convert", any skipped
-     * file. Returns 1 when it queued a copy.
+     * file. Files tried fewer times go first, so one a run could not finish never holds up the rest. A file over
+     * [maxInputBytes], or a video over a quarter of it, is queued to wait for a run that can finish it, which a foreground
+     * run on an unmetered network is. Returns 1 when it queued a copy.
      */
-    suspend fun convertNext(binding: AccountBinding, enrollment: BackupEnrollmentEntity): Int {
-        val asked = transferDao.findSkippedWith(binding.accountId, listOf(StoredMessage.WAITING_TO_CONVERT.code))
-        val automatic = if (authority.settings.unsupportedFiles == UnsupportedFilesMode.CONVERT) {
-            transferDao.findSkippedWith(binding.accountId, CONVERTIBLE_SKIPS)
-        } else emptyList()
-        return if ((asked + automatic).take(MAX_LOOKS_PER_PASS).any { convertOne(binding, enrollment, it) }) 1 else 0
+    suspend fun convertNext(binding: AccountBinding, enrollment: BackupEnrollmentEntity, maxInputBytes: Long): Int {
+        val attempts = transferDao.findDiscoveryFailures(binding.accountId).associate { it.mediaId to it.failures }
+        val seen = mutableSetOf<String>()
+        // Smallest size class first (any file fits, then photos fit, then files left to sort), each by tries then age.
+        val sizes = listOf(maxInputBytes / BACKGROUND_VIDEO_SHARE to true, maxInputBytes to true, Long.MAX_VALUE to false)
+        val candidates = sizes.flatMap { (limit, withAsked) ->
+            candidates(binding, limit, withAsked).filter { seen.add(it.transferId) }.sortedBy { attempts[it.mediaId] ?: 0 }
+        }
+        return if (candidates.take(MAX_LOOKS_PER_PASS).any { convertOne(binding, enrollment, it, maxInputBytes) }) 1 else 0
     }
 
+    /**
+     * Whether a file is waiting that a run with [maxInputBytes] converts whatever its format. Each such file converts,
+     * gets a reason or uses up a try when looked at, so asking for another pass for it always moves the queue.
+     */
+    suspend fun hasConvertible(binding: AccountBinding, maxInputBytes: Long): Boolean {
+        val limit = maxInputBytes / BACKGROUND_VIDEO_SHARE
+        return transferDao.countSkippedWith(binding.accountId, listOf(StoredMessage.WAITING_TO_CONVERT.code), limit) > 0 ||
+            (convertsAutomatically() && transferDao.countSkippedWith(binding.accountId, CONVERTIBLE_SKIPS, limit) > 0)
+    }
+
+    /**
+     * Files asked for ([withAsked]: one this run cannot finish is not looked at again until a run can), and under
+     * "Convert" any skipped file, of [maxBytes] at most, oldest first.
+     */
+    private suspend fun candidates(binding: AccountBinding, maxBytes: Long, withAsked: Boolean): List<TransferEntity> {
+        val asked = if (!withAsked) emptyList() else {
+            transferDao.findSkippedWith(binding.accountId, listOf(StoredMessage.WAITING_TO_CONVERT.code), maxBytes)
+        }
+        val automatic = if (convertsAutomatically()) transferDao.findSkippedWith(binding.accountId, CONVERTIBLE_SKIPS, maxBytes) else emptyList()
+        return asked + automatic
+    }
+
+    private fun convertsAutomatically() = authority.settings.unsupportedFiles == UnsupportedFilesMode.CONVERT
+
     /** Converts [row]'s file and queues the copy in its place; false when it did not, with the row saying why. */
-    @Suppress("TooGenericExceptionCaught") // Every failure is sorted by [failed]: a pause, a reason on the row, or a later try.
-    private suspend fun convertOne(binding: AccountBinding, enrollment: BackupEnrollmentEntity, row: TransferEntity): Boolean {
+    // Every failure is sorted by [failed]; each early return is a reason not to start, each throw one [failed] sorts.
+    @Suppress("TooGenericExceptionCaught", "ReturnCount", "ThrowsCount")
+    private suspend fun convertOne(binding: AccountBinding, enrollment: BackupEnrollmentEntity, row: TransferEntity, maxInputBytes: Long): Boolean {
         val source = transferDao.findStagedSource(row.stagedSourceId) ?: return false
         val mediaId = row.mediaId ?: return false
         // While an earlier copy of this item may be in iCloud, no other copy is made: it would not be the same bytes.
@@ -116,17 +147,32 @@ internal class ConvertedCopies(
             transferDao.updateSkipReason(row.transferId, StoredMessage.A_PREVIOUS_UPLOAD_OF_THESE_BYTES_IS_UNRESOLVED_AND_WILL_NOT_BE_REPEATED.code, now())
             return false
         }
+        val tried = transferDao.findDiscoveryFailure(binding.accountId, mediaId)
         val workspace = staging.conversionWorkspace()
         return try {
-            val original = File(workspace, "original")
-            val revision = readOriginal(source, original)
-            val format = original.inputStream().use(ConvertibleFormat::classify)
+            // The format is told from the file's first bytes, so a file Alba cannot convert is never copied.
+            val format = originals.openMediaStoreBytes(source.contentUri)?.use(ConvertibleFormat::classify)
+                ?: throw IllegalStateException(StoredMessage.THIS_FILE_IS_NO_LONGER_ON_THE_PHONE.code)
             if (format.group == null || !converter.canConvert(format)) {
                 transferDao.updateSkipReason(row.transferId, StoredMessage.THIS_FORMAT_CANNOT_BE_CONVERTED.code, now())
                 return false
             }
-            // Room for the copy and its staged twin, beyond the reserve; otherwise this is a full phone, a pause.
-            if (staging.freeBytes() - 2 * original.length() < StorageWriteGuard.RESERVE_BYTES) throw InsufficientStorageException()
+            if (source.byteCount > if (format.isVideo) maxInputBytes / BACKGROUND_VIDEO_SHARE else maxInputBytes) {
+                // Too long for this run to finish: it waits, as a large upload does, and counts toward a foreground run.
+                if (row.message != StoredMessage.WAITING_TO_CONVERT.code) {
+                    transferDao.queueConversion(row.transferId, now(), StoredMessage.WAITING_TO_CONVERT.code)
+                }
+                return false
+            }
+            // Room for the original's copy, the converted copy and its staged twin, beyond the reserve; else a pause.
+            val needed = source.byteCount + 2 * estimatedOutputBytes(format, source.byteCount)
+            if (staging.freeBytes() - needed < StorageWriteGuard.RESERVE_BYTES) throw InsufficientStorageException()
+            // Counted before it starts: a run stopped mid-conversion still counts as a try, so no file is copied forever.
+            val failures = (tried?.failures ?: 0) + 1
+            if (failures > MAX_FAILURES) throw ConversionFailedException("Tried $MAX_FAILURES times")
+            transferDao.upsertDiscoveryFailure(DiscoveryFailureEntity(binding.accountId, mediaId, failures, CONVERSION_STARTED, now()))
+            val original = File(workspace, "original")
+            val revision = readOriginal(source, original)
             val converted = File(workspace, "converted")
             val target = convertTraced(format, original, converted, workspace)
             val captureTime = CaptureTimes.read(
@@ -139,7 +185,7 @@ internal class ConvertedCopies(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
-            failed(binding, row, mediaId, error)
+            failed(binding, row, mediaId, tried, error)
             false
         } finally {
             workspace.deleteRecursively()
@@ -184,27 +230,45 @@ internal class ConvertedCopies(
         }
 
     /**
-     * A conversion that failed: a full phone or a refusal of Alba's own goes up, as for staging; a file no conversion can
-     * read or encode ends with "Couldn't convert this file"; anything else (the file moved or changed while read) is tried
-     * on later passes, [MAX_FAILURES] times at most.
+     * A conversion that failed: a full phone or a refusal of Alba's own goes up, as for staging, and the try is not
+     * counted; a file too large to convert, or one no conversion can read or encode, keeps a reason on its row; anything
+     * else (the file moved or changed while read) is tried on later passes, [MAX_FAILURES] times at most.
      */
-    private suspend fun failed(binding: AccountBinding, row: TransferEntity, mediaId: String, error: Throwable) {
+    private suspend fun failed(binding: AccountBinding, row: TransferEntity, mediaId: String, tried: DiscoveryFailureEntity?, error: Throwable) {
         if (error is PhotoCompanionException.Refused && error.reason in PASSED_OVER) {
             // The same bytes are queued or verified already, or held back by an uncertain upload: nothing to convert.
             transferDao.updateSkipReason(row.transferId, error.reason.code, now())
+            transferDao.clearDiscoveryFailure(binding.accountId, mediaId)
             return
         }
-        if (error is InsufficientStorageException || error.isFinalRefusal()) throw error
-        val final = error is ConversionFailedException || error is UnsupportedUploadException ||
-            StoredMessage.decode(error.message) == StoredMessage.THIS_FILE_IS_NO_LONGER_ON_THE_PHONE
-        val failures = (transferDao.findDiscoveryFailure(binding.accountId, mediaId)?.failures ?: 0) + 1
-        if (final || failures >= MAX_FAILURES) {
-            transferDao.updateSkipReason(row.transferId, StoredMessage.COULD_NOT_CONVERT_THIS_FILE.code, now())
+        // Whatever failed, a phone that is out of space now is a full phone (a codec reports it as its own error): a pause.
+        val full = error is InsufficientStorageException || staging.freeBytes() < StorageWriteGuard.RESERVE_BYTES
+        if (full || error.isFinalRefusal()) {
+            if (tried == null) transferDao.clearDiscoveryFailure(binding.accountId, mediaId) else transferDao.upsertDiscoveryFailure(tried)
+            throw if (full && error !is InsufficientStorageException) InsufficientStorageException() else error
+        }
+        val reason = when {
+            error is TooLargeToConvertException -> StoredMessage.THIS_FORMAT_CANNOT_BE_CONVERTED
+            error is ConversionFailedException || error is UnsupportedUploadException -> StoredMessage.COULD_NOT_CONVERT_THIS_FILE
+            StoredMessage.decode(error.message) == StoredMessage.THIS_FILE_IS_NO_LONGER_ON_THE_PHONE -> StoredMessage.COULD_NOT_CONVERT_THIS_FILE
+            (tried?.failures ?: 0) + 1 >= MAX_FAILURES -> StoredMessage.COULD_NOT_CONVERT_THIS_FILE
+            else -> null
+        }
+        if (reason != null) {
+            transferDao.updateSkipReason(row.transferId, reason.code, now())
             transferDao.clearDiscoveryFailure(binding.accountId, mediaId)
         } else {
-            val reason = StoredMessage.decode(error.message)?.code ?: StoredMessage.UPLOAD_STAGE_FAILED.code
-            transferDao.upsertDiscoveryFailure(DiscoveryFailureEntity(binding.accountId, mediaId, failures, reason, now()))
+            val failures = (tried?.failures ?: 0) + 1
+            val code = StoredMessage.decode(error.message)?.code ?: StoredMessage.UPLOAD_STAGE_FAILED.code
+            transferDao.upsertDiscoveryFailure(DiscoveryFailureEntity(binding.accountId, mediaId, failures, code, now()))
         }
+    }
+
+    /** A generous guess at the copy's size: PNG and H.264 can be larger than a compressed TIFF, a GIF or a 3GP. */
+    private fun estimatedOutputBytes(format: ConvertibleFormat, inputBytes: Long): Long = inputBytes * when (format) {
+        ConvertibleFormat.TIFF, ConvertibleFormat.GIF_STILL, ConvertibleFormat.GIF_ANIMATED, ConvertibleFormat.THREE_GP -> GROWTH_LARGE
+        ConvertibleFormat.AVIF, ConvertibleFormat.WEBM, ConvertibleFormat.MATROSKA -> GROWTH_SMALL
+        else -> 1
     }
 
     private companion object {
@@ -216,8 +280,16 @@ internal class ConvertedCopies(
             StoredMessage.A_PREVIOUS_UPLOAD_OF_THESE_BYTES_IS_UNRESOLVED_AND_WILL_NOT_BE_REPEATED,
         )
 
-        /** Passing failures after which a file is not tried again. */
+        /** Tries, each counted as it starts, after which a file is not tried again. */
         const val MAX_FAILURES = 3
+
+        /** What a try records while it runs; a run stopped mid-conversion leaves it. */
+        const val CONVERSION_STARTED = "conversion_started"
+
+        /** Outside a long run on an unmetered network, a video converts only below this share of the large-item size. */
+        const val BACKGROUND_VIDEO_SHARE = 4
+        const val GROWTH_LARGE = 4L
+        const val GROWTH_SMALL = 2L
 
         /**
          * Skips a conversion may replace: files refused for their format. A RAW saved beside its JPEG is left out: the

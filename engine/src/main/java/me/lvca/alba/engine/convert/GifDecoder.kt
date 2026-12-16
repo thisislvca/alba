@@ -15,10 +15,9 @@ class GifDecoder(private val bytes: ByteArray) {
     private val firstBlock: Int
 
     init {
-        if (bytes.size < SCREEN_END || String(bytes, 0, SIGNATURE.length, Charsets.ISO_8859_1) != SIGNATURE) throw UnsupportedGifException("Not a GIF")
+        checkSize(bytes)
         width = u16(WIDTH_AT)
         height = u16(WIDTH_AT + 2)
-        if (width <= 0 || height <= 0 || width.toLong() * height > MAX_PIXELS) throw UnsupportedGifException("Size $width x $height")
         val packed = u8(PACKED_AT)
         globalTable = if (packed and TABLE_FLAG != 0) table(SCREEN_END, packed) else null
         firstBlock = SCREEN_END + (globalTable?.size?.times(RGB_BYTES) ?: 0)
@@ -49,21 +48,24 @@ class GifDecoder(private val bytes: ByteArray) {
                     skipSubBlocks(at + 2)
                 }
                 u8(at) == IMAGE && at + IMAGE_HEADER <= bytes.size -> {
+                    val image = Image(at)
+                    // A frame cut short, or with no colours to draw it in, ends the animation after the last whole one.
+                    val pixels = readImage(image) ?: break
                     // The previous frame's disposal applies before this one is drawn.
                     when (previous?.disposal) {
                         DISPOSE_BACKGROUND -> clear(canvas, requireNotNull(previous))
                         DISPOSE_PREVIOUS -> saved?.copyInto(canvas)
                     }
-                    if (disposal == DISPOSE_PREVIOUS) saved = canvas.copyOf()
-                    val image = Image(at)
-                    val end = drawImage(canvas, image, transparent)
+                    // One buffer for every frame that restores what was under it.
+                    if (disposal == DISPOSE_PREVIOUS) saved = canvas.copyInto(saved ?: IntArray(canvas.size))
+                    draw(canvas, pixels.indices, pixels.colors, image, interlaced = image.packed and INTERLACE_FLAG != 0, transparent)
                     frame(canvas, if (delay < MIN_DELAY_MILLIS) DEFAULT_DELAY_MILLIS else delay)
                     frames += 1
                     previous = Previous(image.left, image.top, image.width, image.height, disposal)
                     delay = 0
                     disposal = 0
                     transparent = -1
-                    end
+                    pixels.end
                 }
                 // The trailer, or anything this reader does not know: the animation ends here.
                 else -> bytes.size
@@ -84,16 +86,18 @@ class GifDecoder(private val bytes: ByteArray) {
         val packed = u8(at + IMAGE_PACKED_AT)
     }
 
-    /** Decodes [image] and draws it over [canvas]; returns the offset after it. */
-    private fun drawImage(canvas: IntArray, image: Image, transparent: Int): Int {
+    /** A frame's colour indices and colours, and the offset after it. */
+    private class Pixels(val indices: ByteArray, val colors: IntArray, val end: Int)
+
+    /** Decodes [image]; null when the file ends inside it or it has no colour table. */
+    private fun readImage(image: Image): Pixels? {
         var data = image.at + IMAGE_HEADER
-        val colors = if (image.packed and TABLE_FLAG != 0) table(data, image.packed).also { data += it.size * RGB_BYTES } else globalTable
-            ?: throw UnsupportedGifException("No colour table")
+        val local = image.packed and TABLE_FLAG != 0
+        if (local && data + tableSize(image.packed) * RGB_BYTES > bytes.size) return null
+        val colors = (if (local) table(data, image.packed).also { data += it.size * RGB_BYTES } else globalTable) ?: return null
         val minCodeSize = u8(data)
-        val end = skipSubBlocks(data + 1)
-        val indices = lzw(subBlocks(data + 1, end), minCodeSize, image.width * image.height)
-        draw(canvas, indices, colors, image, interlaced = image.packed and INTERLACE_FLAG != 0, transparent)
-        return end
+        val end = wholeSubBlocks(data + 1) ?: return null
+        return Pixels(lzw(subBlocks(data + 1, end), minCodeSize, image.width * image.height), colors, end)
     }
 
     private fun clear(canvas: IntArray, area: Previous) {
@@ -122,8 +126,10 @@ class GifDecoder(private val bytes: ByteArray) {
         return order.toIntArray()
     }
 
+    private fun tableSize(packed: Int) = 2 shl (packed and TABLE_SIZE_MASK)
+
     private fun table(at: Int, packed: Int): IntArray {
-        val size = 2 shl (packed and TABLE_SIZE_MASK)
+        val size = tableSize(packed)
         if (at + size * RGB_BYTES > bytes.size) throw UnsupportedGifException("Short colour table")
         return IntArray(size) { i ->
             val entry = at + i * RGB_BYTES
@@ -132,14 +138,17 @@ class GifDecoder(private val bytes: ByteArray) {
     }
 
     /** The offset after the data sub-blocks starting at [from], or the end of the file. */
-    private fun skipSubBlocks(from: Int): Int {
+    private fun skipSubBlocks(from: Int): Int = wholeSubBlocks(from) ?: bytes.size
+
+    /** The offset after the data sub-blocks starting at [from] and their terminator; null when the file ends first. */
+    private fun wholeSubBlocks(from: Int): Int? {
         var at = from
         while (at < bytes.size) {
             val size = u8(at)
             at += 1 + size
             if (size == 0) return at
         }
-        return bytes.size
+        return null
     }
 
     private fun subBlocks(from: Int, end: Int): ByteArray {
@@ -224,42 +233,62 @@ class GifDecoder(private val bytes: ByteArray) {
 
     private fun u16(at: Int): Int = u8(at) or (u8(at + 1) shl BITS_PER_BYTE)
 
-    private companion object {
-        /** 32 MP: a GIF this large is not an animation Alba should hold in memory frame by frame. */
-        const val MAX_PIXELS = 32_000_000L
-        const val SIGNATURE = "GIF"
-        const val RGB_BYTES = 3
-        const val GCE_PACKED_AT = 3
-        const val GCE_DELAY_AT = 4
-        const val GCE_TRANSPARENT_AT = 6
-        const val IMAGE_TOP_AT = 3
-        const val IMAGE_WIDTH_AT = 5
-        const val IMAGE_HEIGHT_AT = 7
-        const val IMAGE_PACKED_AT = 9
-        const val WIDTH_AT = 6
-        const val PACKED_AT = 10
-        const val SCREEN_END = 13
-        const val IMAGE_HEADER = 10
-        const val TABLE_FLAG = 0x80
-        const val INTERLACE_FLAG = 0x40
-        const val TABLE_SIZE_MASK = 0x07
-        const val EXTENSION = 0x21
-        const val IMAGE = 0x2C
-        const val GRAPHIC_CONTROL = 0xF9
-        const val GRAPHIC_CONTROL_SIZE = 4
-        const val DISPOSAL_MASK = 0x07
-        const val DISPOSE_BACKGROUND = 2
-        const val DISPOSE_PREVIOUS = 3
-        const val CENTISECOND = 10
-        const val MIN_DELAY_MILLIS = 20
-        const val DEFAULT_DELAY_MILLIS = 100
-        const val LZW_TABLE = 4096
-        const val MAX_CODE_SIZE = 12
-        const val MAX_MIN_CODE_SIZE = 11
-        const val BYTE_MASK = 0xff
-        const val BITS_PER_BYTE = 8
-        const val OPAQUE = 0xff shl 24
-        const val RED_SHIFT = 16
-        const val GREEN_SHIFT = 8
+    companion object {
+        /** 16 MP: the canvas, its saved copy and the encoder's frames fit in a phone's memory at this size. */
+        const val MAX_PIXELS = 16_000_000L
+
+        /** The largest GIF read, which is held whole while it decodes. */
+        const val MAX_FILE_BYTES = 64L * 1024 * 1024
+
+        /** Bytes [checkSize] reads: the header and the logical screen descriptor. */
+        const val HEADER_BYTES = 13
+
+        /**
+         * Checks the GIF starting with [header] before anything is allocated for it: [UnsupportedGifException] when it is
+         * not a GIF, [TooLargeToConvertException] when its canvas is over [MAX_PIXELS].
+         */
+        fun checkSize(header: ByteArray) {
+            val gif = header.size >= HEADER_BYTES && String(header, 0, SIGNATURE.length, Charsets.ISO_8859_1) == SIGNATURE
+            fun u16(at: Int) = if (gif) (header[at].toInt() and BYTE_MASK) or ((header[at + 1].toInt() and BYTE_MASK) shl BITS_PER_BYTE) else 0
+            val width = u16(WIDTH_AT)
+            val height = u16(WIDTH_AT + 2)
+            if (width <= 0 || height <= 0) throw UnsupportedGifException(if (gif) "Size $width x $height" else "Not a GIF")
+            if (width.toLong() * height > MAX_PIXELS) throw TooLargeToConvertException("GIF of $width x $height")
+        }
+
+        private const val SIGNATURE = "GIF"
+        private const val RGB_BYTES = 3
+        private const val GCE_PACKED_AT = 3
+        private const val GCE_DELAY_AT = 4
+        private const val GCE_TRANSPARENT_AT = 6
+        private const val IMAGE_TOP_AT = 3
+        private const val IMAGE_WIDTH_AT = 5
+        private const val IMAGE_HEIGHT_AT = 7
+        private const val IMAGE_PACKED_AT = 9
+        private const val WIDTH_AT = 6
+        private const val PACKED_AT = 10
+        private const val SCREEN_END = HEADER_BYTES
+        private const val IMAGE_HEADER = 10
+        private const val TABLE_FLAG = 0x80
+        private const val INTERLACE_FLAG = 0x40
+        private const val TABLE_SIZE_MASK = 0x07
+        private const val EXTENSION = 0x21
+        private const val IMAGE = 0x2C
+        private const val GRAPHIC_CONTROL = 0xF9
+        private const val GRAPHIC_CONTROL_SIZE = 4
+        private const val DISPOSAL_MASK = 0x07
+        private const val DISPOSE_BACKGROUND = 2
+        private const val DISPOSE_PREVIOUS = 3
+        private const val CENTISECOND = 10
+        private const val MIN_DELAY_MILLIS = 20
+        private const val DEFAULT_DELAY_MILLIS = 100
+        private const val LZW_TABLE = 4096
+        private const val MAX_CODE_SIZE = 12
+        private const val MAX_MIN_CODE_SIZE = 11
+        private const val BYTE_MASK = 0xff
+        private const val BITS_PER_BYTE = 8
+        private const val OPAQUE = 0xff shl 24
+        private const val RED_SHIFT = 16
+        private const val GREEN_SHIFT = 8
     }
 }

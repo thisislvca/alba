@@ -666,18 +666,28 @@ interface TransferDao {
     suspend fun updateSkipReason(transferId: String, message: String, now: Long): Int
 
     /**
-     * Skipped automatic items with one of [messages], oldest first: the files a conversion may be queued or made for.
-     * Only rows with no attempt: nothing of them is in iCloud.
+     * Skipped automatic items with one of [messages], of [maxBytes] at most, oldest first: the files a conversion may be
+     * queued or made for. Only rows with no attempt: nothing of them is in iCloud.
      */
     @Query(
         """
-        SELECT * FROM transfers
-        WHERE accountId = :accountId AND state = 'UNSUPPORTED' AND authorityType = 'AUTOMATIC' AND activeAttemptId IS NULL
-          AND message IN (:messages)
-        ORDER BY createdAtEpochMillis, transferId
+        SELECT t.* FROM transfers t JOIN staged_sources s ON s.stagedSourceId = t.stagedSourceId
+        WHERE t.accountId = :accountId AND t.state = 'UNSUPPORTED' AND t.authorityType = 'AUTOMATIC' AND t.activeAttemptId IS NULL
+          AND t.message IN (:messages) AND s.byteCount <= :maxBytes
+        ORDER BY t.createdAtEpochMillis, t.transferId
         """,
     )
-    suspend fun findSkippedWith(accountId: String, messages: List<String>): List<TransferEntity>
+    suspend fun findSkippedWith(accountId: String, messages: List<String>, maxBytes: Long = Long.MAX_VALUE): List<TransferEntity>
+
+    /** How many [findSkippedWith] finds. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM transfers t JOIN staged_sources s ON s.stagedSourceId = t.stagedSourceId
+        WHERE t.accountId = :accountId AND t.state = 'UNSUPPORTED' AND t.authorityType = 'AUTOMATIC' AND t.activeAttemptId IS NULL
+          AND t.message IN (:messages) AND s.byteCount <= :maxBytes
+        """,
+    )
+    suspend fun countSkippedWith(accountId: String, messages: List<String>, maxBytes: Long = Long.MAX_VALUE): Int
 
     /**
      * Queues a converted copy of a stopped item that sent nothing (a skipped file, a failed conversion, or a converted
@@ -769,6 +779,9 @@ interface TransferDao {
 
     @Query("SELECT * FROM discovery_failures WHERE accountId = :accountId AND mediaId = :mediaId")
     suspend fun findDiscoveryFailure(accountId: String, mediaId: String): DiscoveryFailureEntity?
+
+    @Query("SELECT * FROM discovery_failures WHERE accountId = :accountId")
+    suspend fun findDiscoveryFailures(accountId: String): List<DiscoveryFailureEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDiscoveryFailure(failure: DiscoveryFailureEntity)

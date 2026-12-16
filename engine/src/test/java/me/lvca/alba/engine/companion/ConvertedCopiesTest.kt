@@ -2,6 +2,9 @@ package me.lvca.alba.engine.companion
 
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import me.lvca.alba.engine.cache.InsufficientStorageException
+import me.lvca.alba.engine.cache.StorageWriteGuard
+import me.lvca.alba.engine.cache.UploadStagingStore
 import me.lvca.alba.engine.convert.ConversionFailedException
 import me.lvca.alba.engine.convert.ConvertibleFormat
 import me.lvca.alba.engine.convert.FormatFixtures
@@ -12,6 +15,7 @@ import me.lvca.alba.engine.model.BackupSettings
 import me.lvca.alba.engine.model.CloudLibraryIndex
 import me.lvca.alba.engine.model.ConversionGroupKind
 import me.lvca.alba.engine.model.ConversionSummary
+import me.lvca.alba.engine.model.LARGE_ITEM_BYTES
 import me.lvca.alba.engine.model.StoredMessage
 import me.lvca.alba.engine.model.TransferView
 import me.lvca.alba.engine.model.TransferViewState
@@ -22,8 +26,11 @@ import me.lvca.alba.engine.source.UploadMediaFormat
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Files iCloud refuses back up as converted copies: under "Convert" as backup finds them, under "Ask" only the groups the
@@ -45,7 +52,18 @@ class ConvertedCopiesTest : BackupHarness() {
         }
     }
 
-    override fun companion() = companion(converter = converter, cloudLibrary = if (withLibrary) library else CloudLibraryIndex.NONE)
+    /** The phone's free space, as staging and conversions read it. */
+    private var free = Long.MAX_VALUE / 4
+    private var largeItemBytes = LARGE_ITEM_BYTES
+
+    override fun companion() = companion(
+        converter = converter, cloudLibrary = if (withLibrary) library else CloudLibraryIndex.NONE, largeItemBytes = largeItemBytes,
+    )
+
+    @Before
+    fun freeSpace() {
+        staging = UploadStagingStore(context, availableBytes = { free })
+    }
 
     @Test
     fun askAndKeepOnPhoneLeaveRefusedFilesSkippedUntilTheUserPicksGroups() = runBlocking {
@@ -162,6 +180,86 @@ class ConvertedCopiesTest : BackupHarness() {
         assertArrayEquals(sent[0], sent[1])
     }
 
+    @Test
+    fun aConversionARunCannotFinishNeitherHoldsUpTheNextFileNorIsTriedForever() = runBlocking {
+        settings = settings.copy(unsupportedFiles = UnsupportedFilesMode.CONVERT)
+        val party = refused(1, "party.gif", FormatFixtures.gif(1, 1, listOf(intArrayOf(1), intArrayOf(2))))
+        converter.cancelOn = ConvertibleFormat.GIF_ANIMATED
+        val photos = enrolled()
+        repeat(3) { if (converter.tries(ConvertibleFormat.GIF_ANIMATED) == 0) runCatching { photos.wake(WakeReason.USER_REQUESTED) } }
+        assertEquals("The run was stopped mid-conversion", 1, converter.tries(ConvertibleFormat.GIF_ANIMATED))
+
+        val scan = refused(2, "scan.tif", FormatFixtures.scan())
+        runCatching { photos.wake(WakeReason.USER_REQUESTED) }
+        assertEquals("A file not tried yet goes before the one a run could not finish", 1, converter.tries(ConvertibleFormat.TIFF))
+        assertEquals(1, converter.tries(ConvertibleFormat.GIF_ANIMATED))
+
+        repeat(6) { runCatching { photos.wake(WakeReason.USER_REQUESTED) } }
+        val rows = rows()
+        assertEquals(TransferViewState.VERIFIED, rows.getValue(scan.id).state)
+        assertEquals("Each stopped try counts: three, then it stays on the phone", 3, converter.tries(ConvertibleFormat.GIF_ANIMATED))
+        assertEquals(StoredMessage.COULD_NOT_CONVERT_THIS_FILE.code, rows.getValue(party.id).message)
+    }
+
+    @Test
+    fun aFileTooLargeForABackgroundRunWaitsForALongRunOnAnUnmeteredNetwork() = runBlocking {
+        settings = settings.copy(unsupportedFiles = UnsupportedFilesMode.CONVERT)
+        val scan = refused(1, "scan.tif", FormatFixtures.scan())
+        largeItemBytes = FormatFixtures.scan().size - 1L
+        val photos = enrolled()
+
+        repeat(2) { photos.wake(WakeReason.BACKGROUND) }
+        assertEquals(0, converter.conversions)
+        assertEquals("It waits, and counts toward a foreground run", TransferViewState.WAITING, rows().getValue(scan.id).state)
+
+        photos.wake(WakeReason.LONG_RUNNING)
+        assertEquals(1, converter.conversions)
+    }
+
+    @Test
+    fun aFileAlbaCannotConvertIsNeverCopiedAndALowPhonePausesBeforeCopying() = runBlocking {
+        settings = settings.copy(unsupportedFiles = UnsupportedFilesMode.CONVERT)
+        free = StorageWriteGuard.RESERVE_BYTES
+        val nef = refused(1, "DSC_1.nef", FormatFixtures.nef())
+        val photos = enrolled()
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
+        assertEquals("Told from its first bytes, with no room for a copy", StoredMessage.THIS_FORMAT_CANNOT_BE_CONVERTED.code, rows().getValue(nef.id).message)
+
+        val scan = refused(2, "scan.tif", FormatFixtures.scan())
+        val paused = runCatching { repeat(2) { photos.wake(WakeReason.USER_REQUESTED) } }.exceptionOrNull()
+        assertTrue("A full phone is a pause, as for staging: $paused", paused is InsufficientStorageException)
+        assertEquals(0, converter.conversions)
+        assertEquals("A pause is not a try", 0, count("SELECT COUNT(*) FROM discovery_failures"))
+
+        free = Long.MAX_VALUE / 4
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
+        assertEquals(TransferViewState.VERIFIED, rows().getValue(scan.id).state)
+    }
+
+    @Test
+    fun anEncoderThatFailsOnAFullPhonePausesInsteadOfGivingUpOnTheFile() = runBlocking {
+        settings = settings.copy(unsupportedFiles = UnsupportedFilesMode.CONVERT)
+        val scan = refused(1, "scan.tif", FormatFixtures.scan())
+        converter.onConvert = {
+            converter.onConvert = {}
+            free = StorageWriteGuard.RESERVE_BYTES - 1
+            // How a codec reports a full disk: its own failure, caused by the write that ran out of space.
+            throw ConversionFailedException("PNG encoder refused", IOException("ENOSPC"))
+        }
+        val photos = enrolled()
+
+        val paused = runCatching { repeat(2) { photos.wake(WakeReason.USER_REQUESTED) } }.exceptionOrNull()
+        assertTrue("$paused", paused is InsufficientStorageException)
+        assertEquals(TransferViewState.UNSUPPORTED, rows().getValue(scan.id).state)
+        assertTrue(rows().getValue(scan.id).message != StoredMessage.COULD_NOT_CONVERT_THIS_FILE.code)
+        assertEquals("A pause is not a try", 0, count("SELECT COUNT(*) FROM discovery_failures"))
+
+        free = Long.MAX_VALUE / 4
+        repeat(2) { photos.wake(WakeReason.USER_REQUESTED) }
+        assertEquals(TransferViewState.VERIFIED, rows().getValue(scan.id).state)
+        assertEquals(2, converter.conversions)
+    }
+
     private suspend fun rows(): Map<String, TransferView> = companion().observeTransfers().first().associateBy { requireNotNull(it.mediaId) }
 
     private fun refused(id: Long, name: String, content: ByteArray, capturedAt: Long = 1_000L + id): DeviceMediaRecord =
@@ -172,10 +270,20 @@ class ConvertedCopiesTest : BackupHarness() {
         var conversions = 0
         var failOn: ConvertibleFormat? = null
 
+        /** A format whose conversion the run is stopped in, as a budget running out stops it. */
+        var cancelOn: ConvertibleFormat? = null
+        var onConvert: () -> Unit = {}
+        private val tried = mutableListOf<ConvertibleFormat>()
+
+        fun tries(format: ConvertibleFormat) = tried.count { it == format }
+
         override fun canConvert(format: ConvertibleFormat) = format.group != null
 
         override suspend fun convert(format: ConvertibleFormat, input: File, output: File, workspace: File): UploadMediaFormat {
             conversions += 1
+            tried += format
+            if (format == cancelOn) throw CancellationException("The run's time is up")
+            onConvert()
             if (format == failOn) throw ConversionFailedException("broken")
             output.writeBytes(TestPhone.jpeg(ENCODER_SEED + conversions, size = 12))
             return UploadMediaFormat.JPEG

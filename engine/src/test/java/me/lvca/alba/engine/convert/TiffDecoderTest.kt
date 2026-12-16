@@ -6,6 +6,7 @@ import me.lvca.alba.engine.convert.FormatFixtures.imageTags
 import me.lvca.alba.engine.convert.FormatFixtures.tiff
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.util.zip.Deflater
@@ -82,13 +83,56 @@ class TiffDecoderTest {
         val tiled = imageTags(1, 1, 3, PHOTOMETRIC_RGB) + (322 to (SHORT to longArrayOf(16)))
         val jpeg = imageTags(1, 1, 3, PHOTOMETRIC_RGB, compression = 7)
         val cmyk = imageTags(1, 1, 4, 5)
-        val huge = imageTags(1, 1, 3, PHOTOMETRIC_RGB) + (256 to (LONG to longArrayOf(100_000))) + (257 to (LONG to longArrayOf(100_000)))
-        listOf(tiled, jpeg, cmyk, huge).forEach { tags ->
+        listOf(tiled, jpeg, cmyk).forEach { tags ->
             assertThrows(UnsupportedTiffException::class.java) { decode(tiff(tags, listOf(bytes(1, 2, 3, 4)))) }
         }
         assertThrows("A strip shorter than its rows", UnsupportedTiffException::class.java) {
             decode(tiff(imageTags(2, 2, 3, PHOTOMETRIC_RGB), listOf(bytes(1, 2, 3))))
         }
+    }
+
+    @Test
+    fun anImageOverTheSizeCapIsRefusedBeforeItsPixelsAreRead() {
+        val huge = imageTags(1, 1, 3, PHOTOMETRIC_RGB) + (256 to (LONG to longArrayOf(6_000))) + (257 to (LONG to longArrayOf(5_000)))
+        val bytes = tiff(huge, listOf(bytes(1, 2, 3)))
+        val reads = mutableListOf<Long>()
+        val source = ByteSource { at, length ->
+            reads += at
+            bytes.copyOfRange(at.toInt().coerceAtMost(bytes.size), minOf(bytes.size, (at + length).toInt()))
+        }
+        assertThrows(TooLargeToConvertException::class.java) { TiffDecoder.decode(source) { _, _ -> error("No row is decoded") } }
+        assertTrue("Only the header and the tags are read, never the strip at 8", 8L !in reads)
+    }
+
+    @Test
+    fun theOrientationIsTurnedIntoThePixelsSinceICloudIgnoresAPngsOrientation() {
+        // Stored as  A B C / D E F.
+        val rows = listOf(bytes(1, 0, 0, 2, 0, 0, 3, 0, 0), bytes(4, 0, 0, 5, 0, 0, 6, 0, 0))
+        val expected = mapOf(
+            1 to (3 to "ABCDEF"), 2 to (3 to "CBAFED"), 3 to (3 to "FEDCBA"), 4 to (3 to "DEFABC"),
+            5 to (2 to "ADBECF"), 6 to (2 to "DAEBFC"), 7 to (2 to "FCEBDA"), 8 to (2 to "CFBEAD"),
+        )
+        expected.forEach { (orientation, upright) ->
+            val tags = imageTags(3, 2, 3, PHOTOMETRIC_RGB) + (278 to (SHORT to longArrayOf(1))) + (274 to (SHORT to longArrayOf(orientation.toLong())))
+            val bytes = tiff(tags, rows)
+            val source = ByteSource { at, length -> bytes.copyOfRange(at.toInt().coerceAtMost(bytes.size), minOf(bytes.size, (at + length).toInt())) }
+            val (width, letters) = upright
+            val grid = IntArray(6)
+            val image = TiffDecoder.decodeUpright(source) { x, y, w, h, pixels ->
+                for (dy in 0 until h) for (dx in 0 until w) grid[(y + dy) * width + x + dx] = pixels[dy * w + dx]
+            }
+            assertEquals("orientation $orientation", TiffImage(width, 6 / width, orientation = 1), image)
+            assertEquals("orientation $orientation", letters, grid.joinToString("") { ('A' + ((it shr 16 and 0xff) - 1)).toString() })
+        }
+    }
+
+    @Test
+    fun aFourthSampleIsAlphaOnlyWhenExtraSamplesSaysSo() {
+        val pixel = listOf(bytes(10, 20, 30, 40))
+        val unspecified = imageTags(1, 1, 4, PHOTOMETRIC_RGB) + (338 to (SHORT to longArrayOf(0)))
+        val unassociated = imageTags(1, 1, 4, PHOTOMETRIC_RGB) + (338 to (SHORT to longArrayOf(2)))
+        assertEquals(listOf(argb(10, 20, 30)), decode(tiff(unspecified, pixel)).second)
+        assertEquals(listOf(argb(10, 20, 30, alpha = 40)), decode(tiff(unassociated, pixel)).second)
     }
 
     /** TIFF LZW as the simplest encoders write it: a clear code before each byte, codes 9 bits wide, high bit first. */

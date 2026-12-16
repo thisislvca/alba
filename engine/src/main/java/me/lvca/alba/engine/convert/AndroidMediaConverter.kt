@@ -34,9 +34,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.lvca.alba.engine.source.UploadMediaFormat
 import java.io.File
 import java.io.RandomAccessFile
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -141,18 +143,22 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
                 val available = (file.length() - at).coerceAtLeast(0).coerceAtMost(length.toLong()).toInt()
                 ByteArray(available).also { file.seek(at); file.readFully(it) }
             }
-            val size = TiffDecoder.size(source)
-            val bitmap = createBitmap(size.width, size.height)
-            val image = try {
-                TiffDecoder.decode(source) { y, row -> bitmap.setPixels(row, 0, size.width, 0, y, size.width, 1) }
+            val size = try {
+                TiffDecoder.uprightSize(source)
+            } catch (unsupported: UnsupportedTiffException) {
+                throw ConversionFailedException("TIFF not readable", unsupported)
+            }
+            // Not premultiplied: the pixels go into the PNG exactly as decoded, translucent ones included.
+            val bitmap = createBitmap(size.width, size.height).apply { isPremultiplied = false }
+            try {
+                TiffDecoder.decodeUpright(source) { x, y, width, height, pixels -> bitmap.setPixels(pixels, 0, width, x, y, width, height) }
             } catch (unsupported: UnsupportedTiffException) {
                 throw ConversionFailedException("TIFF not readable", unsupported)
             }
             writePng(bitmap, output)
-            // The pixels are as stored: the original's orientation still says how to show them.
-            readExif(input)?.let { copyExif(it, output, image.orientation) } ?: if (image.orientation != 1) {
-                runCatching { ExifInterface(output).apply { setAttribute(ExifInterface.TAG_ORIENTATION, image.orientation.toString()) }.saveAttributes() }
-            } else Unit
+            bitmap.recycle()
+            // The pixels are turned upright, since iCloud ignores a PNG's orientation; the copy says orientation 1.
+            readExif(input)?.let { copyExif(it, output, ExifInterface.ORIENTATION_NORMAL) }
         }
         return UploadMediaFormat.PNG
     }
@@ -189,7 +195,13 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
 
     /** Transcodes a video to H.264 and AAC in an MP4 with Media3 Transformer, which runs on the main thread's looper. */
     @OptIn(UnstableApi::class)
-    private suspend fun transcode(input: File, output: File): UploadMediaFormat = withContext(Dispatchers.Main) {
+    private suspend fun transcode(input: File, output: File): UploadMediaFormat = withTimeoutOrNull(TRANSCODE_TIMEOUT_MILLIS) {
+        transcodeOnMain(input, output)
+    } ?: throw ConversionFailedException("Transcode did not finish in ${TRANSCODE_TIMEOUT_MILLIS / MILLIS_PER_MINUTE} minutes")
+
+    /** Runs Transformer until it ends; cancelling the coroutine cancels it, on the main thread it runs on. */
+    @OptIn(UnstableApi::class)
+    private suspend fun transcodeOnMain(input: File, output: File): UploadMediaFormat = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { continuation ->
             val transformer = Transformer.Builder(context)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
@@ -219,11 +231,8 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
      */
     private class GifVideoEncoder(private val input: File, private val output: File) {
         suspend fun encode(): UploadMediaFormat {
-            val gif = try {
-                GifDecoder(input.readBytes())
-            } catch (unsupported: UnsupportedGifException) {
-                throw ConversionFailedException("GIF not readable", unsupported)
-            }
+            val gif = readGif()
+            val context = currentCoroutineContext()
             val (codecName, width, height) = encoderFor(gif.width, gif.height)
             val format = videoFormat(width, height)
             val codec = MediaCodec.createByCodecName(codecName)
@@ -234,13 +243,12 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
             val paint = Paint(Paint.FILTER_BITMAP_FLAG)
             val target = Rect(0, 0, width, height)
             val pixels = IntArray(width * height)
-            val state = EncoderOutput(codec, muxer)
+            val state = EncoderOutput(codec, muxer, context)
             try {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 codec.start()
                 var timeUs = 0L
                 var lastFrameUs = 0L
-                val context = currentCoroutineContext()
                 gif.decode { composited, delayMillis ->
                     context.ensureActive()
                     frame.setPixels(composited, 0, gif.width, 0, 0, gif.width, gif.height)
@@ -265,6 +273,17 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
                 scaled.recycle()
             }
             return UploadMediaFormat.MP4
+        }
+
+        /** The GIF, held whole while it decodes: its size and its canvas's size are checked before it is read. */
+        private fun readGif(): GifDecoder {
+            if (input.length() > GifDecoder.MAX_FILE_BYTES) throw TooLargeToConvertException("GIF of ${input.length()} bytes")
+            return try {
+                GifDecoder.checkSize(input.inputStream().use { it.readUpTo(GifDecoder.HEADER_BYTES) })
+                GifDecoder(input.readBytes())
+            } catch (unsupported: UnsupportedGifException) {
+                throw ConversionFailedException("GIF not readable", unsupported)
+            }
         }
 
         /** An AVC encoder and the even size it takes for a [width] x [height] animation: at most 1920 on its long side. */
@@ -297,16 +316,31 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
             setInteger(MediaFormat.KEY_BIT_RATE, (width.toLong() * height * BITS_PER_PIXEL_SECOND).coerceIn(MIN_BIT_RATE, MAX_BIT_RATE).toInt())
             setInteger(MediaFormat.KEY_FRAME_RATE, NOMINAL_FRAME_RATE)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            // What [Yuv] writes: BT.601, limited range, SDR. Without these a player may guess BT.709 and shift colours.
+            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_PAL)
+            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
         }
 
-        private class EncoderOutput(val codec: MediaCodec, val muxer: MediaMuxer) {
+        private class EncoderOutput(val codec: MediaCodec, val muxer: MediaMuxer, val context: CoroutineContext) {
             var started = false
             var track = -1
             private val info = MediaCodec.BufferInfo()
 
+            /** Fails a wait on the encoder that went on past [STALL_NANOS], and stops at once when the run is cancelled. */
+            fun deadline(): () -> Unit {
+                val until = System.nanoTime() + STALL_NANOS
+                return {
+                    context.ensureActive()
+                    if (System.nanoTime() > until) throw ConversionFailedException("The encoder stopped responding")
+                }
+            }
+
             /** Writes what the encoder has ready; with [untilEnd], waits for its end of stream. */
             fun drain(untilEnd: Boolean) {
+                val check = deadline()
                 while (true) {
+                    check()
                     val index = codec.dequeueOutputBuffer(info, if (untilEnd) TIMEOUT_US else 0)
                     when {
                         index == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!untilEnd) return
@@ -331,7 +365,9 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
         }
 
         private fun inputIndex(codec: MediaCodec, state: EncoderOutput): Int {
+            val check = state.deadline()
             while (true) {
+                check()
                 val index = codec.dequeueInputBuffer(TIMEOUT_US)
                 if (index >= 0) return index
                 state.drain(untilEnd = false)
@@ -389,6 +425,13 @@ class AndroidMediaConverter(context: Context) : MediaConverter {
         const val MIN_BIT_RATE = 1_000_000L
         const val MAX_BIT_RATE = 16_000_000L
         const val TIMEOUT_US = 10_000L
+
+        /** How long the encoder may take to give a buffer back before the conversion is given up. */
+        const val STALL_NANOS = 10_000_000_000L
+
+        /** A transcode that has not finished by then is stuck, or longer than any run should spend on one file. */
+        const val TRANSCODE_TIMEOUT_MILLIS = 30 * 60_000L
+        const val MILLIS_PER_MINUTE = 60_000L
         const val MICROS_PER_MILLI = 1_000L
         const val YUV_BYTES_NUMERATOR = 3
         const val YUV_BYTES_DENOMINATOR = 2

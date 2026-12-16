@@ -15,6 +15,11 @@ class UnsupportedTiffException(message: String, cause: Throwable? = null) : Ille
 /** A decoded TIFF's size, and its EXIF orientation (1 to 8), which the pixels have not been turned by. */
 data class TiffImage(val width: Int, val height: Int, val orientation: Int)
 
+/** Takes a run of ARGB pixels: [width] x [height] at ([x], [y]), one row or one column, [pixels] holding exactly those. */
+fun interface PixelSink {
+    fun put(x: Int, y: Int, width: Int, height: Int, pixels: IntArray)
+}
+
 /**
  * A small baseline TIFF reader, since Android has no TIFF decoder: the first image of the file, in strips, with 1, 4, 8 or
  * 16 bits per sample (gray, gray and alpha, RGB, RGBA or a palette), chunky planar layout, no compression, PackBits, LZW
@@ -22,8 +27,11 @@ data class TiffImage(val width: Int, val height: Int, val orientation: Int)
  * floating point) throws [UnsupportedTiffException], and the file is not converted.
  */
 object TiffDecoder {
-    /** The largest image decoded: 64 MP is 256 MB as ARGB, more than a phone should hold for one conversion. */
-    const val MAX_PIXELS = 64_000_000L
+    /** The largest image decoded: 24 MP is 96 MB as ARGB, about what a phone should hold for one conversion. */
+    const val MAX_PIXELS = 24_000_000L
+
+    /** The largest compressed strip held at once; uncompressed strips are read a row at a time. */
+    const val MAX_STRIP_BYTES = 32 * 1024 * 1024
 
     /**
      * Decodes [source] row by row, top to bottom, each row as ARGB pixels in [rows] (the array is reused between rows).
@@ -36,24 +44,71 @@ object TiffDecoder {
         layout.stripOffsets.forEachIndexed { strip, offset ->
             if (y >= layout.height) return@forEachIndexed
             val stripRows = minOf(layout.rowsPerStrip, layout.height - y)
-            val expected = stripRows * layout.rowBytes
-            val raw = source.read(offset, layout.stripByteCounts.getOrElse(strip) { expected.toLong() }.toIntChecked())
-            val data = decompress(layout.compression, raw, expected)
-            if (data.size < expected) throw UnsupportedTiffException("Strip $strip is short")
+            val expected = stripRows.toLong() * layout.rowBytes
+            val rawBytes = layout.stripByteCounts.getOrElse(strip) { expected }
+            if (layout.compression == NO_COMPRESSION) {
+                if (rawBytes < expected) unsupported("Strip $strip is short")
+                // Read a row at a time: a scan is often one uncompressed strip of hundreds of megabytes.
+                for (r in 0 until stripRows) {
+                    val data = source.read(offset + r.toLong() * layout.rowBytes, layout.rowBytes)
+                    if (data.size < layout.rowBytes) unsupported("Strip $strip is short")
+                    emitRow(layout, data, 0, row) { rows(y, it) }
+                    y += 1
+                }
+                return@forEachIndexed
+            }
+            if (expected > MAX_STRIP_BYTES || rawBytes > MAX_STRIP_BYTES) throw TooLargeToConvertException("Strip $strip of $expected bytes")
+            val data = decompress(layout.compression, source.read(offset, rawBytes.toInt()), expected.toInt())
+            if (data.size < expected) unsupported("Strip $strip is short")
             for (r in 0 until stripRows) {
-                val start = r * layout.rowBytes
-                if (layout.predictor == PREDICTOR_HORIZONTAL) undoPredictor(data, start, layout)
-                layout.toArgb(data, start, row)
-                rows(y, row)
+                emitRow(layout, data, r * layout.rowBytes, row) { rows(y, it) }
                 y += 1
             }
         }
-        if (y < layout.height) throw UnsupportedTiffException("Missing strips")
+        if (y < layout.height) unsupported("Missing strips")
         return TiffImage(layout.width, layout.height, layout.orientation)
+    }
+
+    private inline fun emitRow(layout: Layout, data: ByteArray, start: Int, row: IntArray, emit: (IntArray) -> Unit) {
+        if (layout.predictor == PREDICTOR_HORIZONTAL) undoPredictor(data, start, layout)
+        layout.toArgb(data, start, row)
+        emit(row)
     }
 
     /** Reads the first image's size and orientation without decoding it. */
     fun size(source: ByteSource): TiffImage = layout(source).let { TiffImage(it.width, it.height, it.orientation) }
+
+    /** The size [decodeUpright] gives: width and height swapped for orientations 5 to 8. */
+    fun uprightSize(source: ByteSource): TiffImage = size(source).let { image ->
+        if (image.orientation >= FIRST_TRANSPOSED) TiffImage(image.height, image.width, 1) else image.copy(orientation = 1)
+    }
+
+    /**
+     * Decodes [source] turned upright by its orientation, into [sink] a row or a column at a time; the copy can then say
+     * orientation 1, as a PNG must for viewers that ignore its EXIF. Returns the upright size, with orientation 1.
+     */
+    fun decodeUpright(source: ByteSource, sink: PixelSink): TiffImage {
+        val stored = size(source)
+        val w = stored.width
+        val h = stored.height
+        val reversed = IntArray(w)
+        decode(source) { y, row ->
+            val line = if (stored.orientation in MIRRORED) row.reversedInto(reversed) else row
+            when (stored.orientation) {
+                // Stored row y becomes upright row y, h - 1 - y, or upright column y, h - 1 - y.
+                MIRROR, NORMAL -> sink.put(0, y, w, 1, line)
+                ROTATE_180, FLIP -> sink.put(0, h - 1 - y, w, 1, line)
+                TRANSPOSE, ROTATE_270 -> sink.put(y, 0, 1, w, line)
+                else -> sink.put(h - 1 - y, 0, 1, w, line)
+            }
+        }
+        return uprightSize(source)
+    }
+
+    private fun IntArray.reversedInto(into: IntArray): IntArray {
+        for (i in indices) into[size - 1 - i] = this[i]
+        return into
+    }
 
     @Suppress("LongParameterList") // One value per TIFF tag the reader needs.
     private class Layout(
@@ -73,6 +128,9 @@ object TiffDecoder {
         val bigEndian: Boolean,
     ) {
         val rowBytes = ((width.toLong() * samples * bits + BITS_PER_BYTE - 1) / BITS_PER_BYTE).toIntChecked()
+
+        /** An extra sample is alpha only when ExtraSamples says so (1, associated; 2, unassociated); else it is ignored. */
+        val hasAlpha = alpha == ASSOCIATED_ALPHA || alpha == UNASSOCIATED_ALPHA
 
         /** Sample [index] of the row starting at [start], scaled to 0..255 (a palette index stays as it is). */
         fun sample(data: ByteArray, start: Int, index: Int): Int = when (bits) {
@@ -97,10 +155,10 @@ object TiffDecoder {
                     WHITE_IS_ZERO, BLACK_IS_ZERO -> {
                         val raw = sample(data, start, base)
                         val gray = if (photometric == WHITE_IS_ZERO) BYTE_MASK - raw else raw
-                        argb(if (samples > 1) sample(data, start, base + 1) else OPAQUE, gray, gray, gray)
+                        argb(if (samples > 1 && hasAlpha) sample(data, start, base + 1) else OPAQUE, gray, gray, gray)
                     }
                     else -> argb(
-                        if (samples > RGB_SAMPLES) sample(data, start, base + RGB_SAMPLES) else OPAQUE,
+                        if (samples > RGB_SAMPLES && hasAlpha) sample(data, start, base + RGB_SAMPLES) else OPAQUE,
                         sample(data, start, base), sample(data, start, base + 1), sample(data, start, base + 2),
                     )
                 }
@@ -126,7 +184,8 @@ object TiffDecoder {
         if (TILE_WIDTH in tags) unsupported("Tiled")
         val width = one(IMAGE_WIDTH).toIntChecked()
         val height = one(IMAGE_LENGTH).toIntChecked()
-        if (width <= 0 || height <= 0 || width.toLong() * height > MAX_PIXELS) unsupported("Size $width x $height")
+        if (width <= 0 || height <= 0) unsupported("Size $width x $height")
+        if (width.toLong() * height > MAX_PIXELS) throw TooLargeToConvertException("TIFF of $width x $height")
         val samples = one(SAMPLES_PER_PIXEL, 1).toIntChecked()
         val bitsPerSample = tags[BITS_PER_SAMPLE] ?: longArrayOf(1)
         val bits = bitsPerSample.first().toIntChecked()
@@ -386,8 +445,20 @@ object TiffDecoder {
     private const val PALETTE = 3
     private const val RGB_SAMPLES = 3
     private const val ASSOCIATED_ALPHA = 1
+    private const val UNASSOCIATED_ALPHA = 2
     private const val PREDICTOR_HORIZONTAL = 2
     private const val ORIENTATIONS = 8
+    private const val NORMAL = 1
+    private const val MIRROR = 2
+    private const val ROTATE_180 = 3
+    private const val FLIP = 4
+    private const val TRANSPOSE = 5
+    private const val TRANSVERSE = 7
+    private const val ROTATE_270 = 8
+    private const val FIRST_TRANSPOSED = 5
+
+    /** Orientations whose stored rows run right to left once upright: mirror, 180°, transverse and 270°. */
+    private val MIRRORED = setOf(MIRROR, ROTATE_180, TRANSVERSE, ROTATE_270)
 
     private const val BITS_4 = 4
     private const val BITS_8 = 8

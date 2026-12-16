@@ -4,7 +4,10 @@ import me.lvca.alba.engine.source.UploadMediaFormat
 import java.io.File
 
 /** A conversion did not produce a copy iCloud takes, and trying the same file again would not change that. */
-class ConversionFailedException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class ConversionFailedException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** A file larger than a conversion may hold in memory; refused before its pixels are allocated, and not tried again. */
+class TooLargeToConvertException(message: String) : ConversionFailedException(message)
 
 /**
  * Makes a copy iCloud takes of a file it refuses. The original is only read; the copy is written to a new file, and
