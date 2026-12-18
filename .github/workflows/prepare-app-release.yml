@@ -166,6 +166,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # Sentry needs the R8 mapping to show readable stack traces. This runs in its own job, with no repository permissions
+  # and no other credentials, so the Sentry CLI never shares a runner with the signing key or a writable GitHub token.
+  sentry:
+    name: Upload the R8 mapping to Sentry
+    needs: [build, sign]
+    if: ${{ !inputs.dry_run }}
+    environment: sentry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: alba-${{ needs.build.outputs.version_code }}-signed
+          path: .artifacts/release
+      - name: Upload the mapping under the UUID the build put in the app
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: mannaworks
+          SENTRY_PROJECT: alba-android
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::warning::SENTRY_AUTH_TOKEN is not set, so this release's stack traces will be unreadable in Sentry."
+            exit 0
+          fi
+          uuid="$(unzip -p .artifacts/release/alba.aab base/assets/sentry-debug-meta.properties \
+            | sed -n 's/^io\.sentry\.ProguardUuids=//p' | tr -d '\r')"
+          if [ -z "$uuid" ]; then
+            echo "::error::The bundle has no Sentry ProGuard UUID."
+            exit 1
+          fi
+          npx --yes @sentry/cli@4.8.0 debug-files proguard upload --uuid "$uuid" .artifacts/release/mapping.txt
+
   internal:
     name: Upload to Play internal and closed testing
     needs: [build, sign]
