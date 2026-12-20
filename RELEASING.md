@@ -32,8 +32,9 @@ The Play listing text lives in `fastlane/metadata/android/<locale>/` (`title.txt
 | Each Play environment variable | `GOOGLE_PLAY_SERVICE_ACCOUNT` | Its own Google service identity |
 | Repository variable, optional | `APP_VERSION_CODE_OFFSET` | Default 1000; add workflow run number for versionCode |
 | Repository variable, optional | `ALBA_SENTRY_DSN` | Public diagnostics destination; empty disables diagnostics |
+| `sentry` environment secret, optional | `SENTRY_AUTH_TOKEN` | Sentry organization token (`org:ci`) that uploads each release's R8 mapping |
 
-All three environments allow only the `main` branch. `release-signing` and `play-production` require the owner's approval and disable administrator bypass. Self-review is allowed so the sole maintainer can approve their own manually dispatched release. Account takeover remains a risk; protect Google and GitHub accounts with strong MFA.
+All four environments (`release-signing`, `play-internal`, `play-production` and `sentry`) allow only the `main` branch. `release-signing` and `play-production` require the owner's approval and disable administrator bypass. Self-review is allowed so the sole maintainer can approve their own manually dispatched release. Account takeover remains a risk; protect Google and GitHub accounts with strong MFA.
 
 Google project `lvca-alba-releases` uses Workload Identity Federation. No service-account private JSON key is stored in GitHub. Trust is restricted to the numeric repository and owner IDs, `main`, manual workflow dispatch, and the intended workflow/environment. The internal service account can view and release Alba to testing tracks and edit its store listing; the production service account can view and promote Alba to production. Neither gets account-wide administration, financial or user-management permissions.
 
@@ -54,6 +55,8 @@ Candidate tags use `app/v0.2.0-build.1002`. New workflow runs consume build numb
 GitHub candidate assets contain the upload-signed AAB, R8 mapping, checksums and a source/build manifest. They do not include an installable upload-key-signed APK: it would have a different certificate from the Play app. Install through Play. A future direct APK distribution must use a compatible signing identity and account for the enabled installer check.
 
 The bundle and manifest have GitHub provenance tied to the repository, workflow and source commit. Production verifies both attestations, the tag's commit, file hashes and bundle certificate. No additional SSH signing key or custom manifest signature is needed. Provenance establishes origin; it does not prove the source is free from bugs or malicious changes.
+
+After signing, the **Upload the R8 mapping to Sentry** job uploads the mapping under the UUID the Sentry Gradle plugin put in the bundle, so release stack traces are readable in Sentry. It runs on its own runner with no repository permissions. Without `SENTRY_AUTH_TOKEN` it warns and skips. To fix an older release, download its `alba.aab` and `mapping.txt`, read `io.sentry.ProguardUuids` from `base/assets/sentry-debug-meta.properties` in the bundle and upload the mapping with `npx @sentry/cli debug-files proguard upload --uuid <uuid> mapping.txt`.
 
 Unsigned workflow artifacts expire after seven days; signed ones after 30 days. Draft release assets persist. Temporary signing files are removed in the signing script's `finally` block and an unconditional workflow cleanup step.
 
